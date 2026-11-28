@@ -12,7 +12,7 @@ flowchart LR
 | Host | Do | Gets |
 | --- | --- | --- |
 | Claude desktop, Chat and Code tab | Settings, Developer, Edit Config: add the block below, then restart Claude | Tools |
-| Claude Code or Cowork plugin | `/plugin install linken --marketplace Colorado-Startups/linken` (Claude Code 2.1.275 or later). Its first session installs the two npm dependencies into the plugin's data folder, with install scripts off; if the tools are missing, start one more session | Tools and the 3 skills |
+| Claude Code or Cowork plugin | `/plugin install linken --marketplace Colorado-Startups/linken` (Claude Code 2.1.275 or later). Its first session installs the two npm dependencies into the plugin's data folder, with install scripts off; if the tools are missing, start one more session | Tools and the 4 skills |
 | A project's `.mcp.json` | The block below, in that file | Tools |
 | Skills in Chat | Zip a folder from `skills/`, then Customize, Skills, Upload a skill | Skills |
 
@@ -38,7 +38,7 @@ If Claude cannot find `node`, put its absolute path in `command`. Sources: [conn
 | `LINKEN_HOME` | No | Data folder. Default `~/.linken` |
 | `LINKEN_DRY_RUN` | No | `1` calls no helper and writes no ledger line |
 | `LINKEN_GATES` | No | Commands that read each write as JSON on stdin and can block it |
-| `LINKEN_MCP_SKILLS` | No | `0` stops serving the three skills over MCP. The plugin sets it, since it ships them as plugin skills |
+| `LINKEN_MCP_SKILLS` | No | `0` stops serving the 4 skills over MCP. The plugin sets it, since it ships them as plugin skills |
 
 | Optional file | Meaning |
 | --- | --- |
