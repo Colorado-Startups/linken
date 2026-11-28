@@ -26,3 +26,15 @@ flowchart LR
 | 🖼️ Image and PDF upload | The first of each |
 | #️⃣ Hashtags and brackets show as written | The first post with them |
 | 🪪 You are the post's author | The first post |
+
+## ⬆️ From Link 0.2.0
+
+Linken reads only its new names, so each old one needs a step.
+
+| Link 0.2.0 | Linken | Step |
+| --- | --- | --- |
+| Plugin `link@link` | `linken@linken` | `/plugin marketplace remove link`, then the plugin row in [hosts](setup-hosts.md) |
+| `/usr/local/bin/link-linkedin`, `link-token`, `/usr/local/lib/link/` | `linken-linkedin`, `linken-token`, `/usr/local/lib/linken/` | Step 2. The old files stay until you delete them |
+| Keychain item `link-linkedin` | `linken-linkedin` | Steps 5 and 6, then delete the old item in Keychain Access |
+| Data folder `~/.link` | `~/.linken` | Move its files, or set `LINKEN_HOME` |
+| `LINK_` variables in a host config | `LINKEN_` | Rename each one |
