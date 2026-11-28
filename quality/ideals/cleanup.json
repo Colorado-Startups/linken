@@ -1,7 +1,7 @@
 {
-  "ideal": "Keep everyone who matters; remove clear spam one at a time, paced, on live proof; and check each removal against the page's total.",
+  "ideal": "Keep everyone who matters; remove clear spam one at a time, paced, on live proof; and record each removal in the ledger.",
   "quality": "Core contacts are never queued, nothing goes on the export alone, and the ledger agrees with every mark.",
-  "speed": "Rating an export takes seconds; removals wait 15 to 45 seconds apart on purpose, under daily caps.",
+  "speed": "Rating an export takes seconds; removals are paced on purpose, under daily caps.",
   "consumption": "A checked row costs at most 30 tokens and a summary at most 150, so a screen fits in one read.",
   "sources": [
     {
