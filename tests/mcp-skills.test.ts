@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Skills over MCP (the Skills extension, SEP-2640): the server serves the three skills in skills/ to a client that runs
+// Skills over MCP (the Skills extension, SEP-2640): the server serves the four skills in skills/ to a client that runs
 // it as a plain MCP server, and serves none when LINKEN_MCP_SKILLS=0, as the plugin sets.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -23,7 +23,7 @@ async function rpc(env: Record<string, string | undefined>, method: string, para
   return JSON.parse(data ? data.slice('data: '.length) : text);
 }
 
-test('skills/list serves the three skills, each with its frontmatter and a manifest', async () => {
+test('skills/list serves the four skills, each with its frontmatter and a manifest', async () => {
   const out = await rpc({}, 'skills/list');
   assert.equal(out.error, undefined, JSON.stringify(out.error));
   const skills = out.result.skills as { uri: string; frontmatter: { name: string; description: string }; resources: { uri: string }[] }[];
