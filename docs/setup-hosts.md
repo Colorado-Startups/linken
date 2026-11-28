@@ -12,11 +12,12 @@ flowchart LR
 | Host | Do | Gets |
 | --- | --- | --- |
 | Claude desktop, Chat and Code tab | Settings, Developer, Edit Config: add the block below, then restart Claude | Tools |
-| Claude Code or Cowork plugin | `/plugin install linken --marketplace Colorado-Startups/linken` (Claude Code 2.1.275 or later). Its first session installs the two npm dependencies into the plugin's data folder, with install scripts off; if the tools are missing, start one more session | Tools and the 4 skills |
+| Claude Code plugin | `/plugin install linken --marketplace Colorado-Startups/linken` (Claude Code 2.1.275 or later). Its first session installs the two npm dependencies into the plugin's data folder, with install scripts off; if the tools are missing, start one more session | Tools and the 4 skills |
 | A project's `.mcp.json` | The block below, in that file | Tools |
 | Skills in Chat | Zip a folder from `skills/`, then Customize, Skills, Upload a skill | Skills |
+| Cowork | Not covered here. Cowork takes its plugins from your claude.ai account, not from this Mac ([desktop](https://code.claude.com/docs/en/desktop), read 2026-11-28) | Nothing from these steps |
 
-If Claude cannot find `node`, put its absolute path in `command`. Sources: [connect local servers](https://modelcontextprotocol.io/docs/develop/connect-local-servers), [plugins](https://code.claude.com/docs/en/plugins-reference), [skills](https://support.claude.com/en/articles/12512180-use-skills-in-claude), read 2026-11-13.
+If Claude cannot find `node`, put its absolute path in `command`. The plugin's `command` is fixed at `node`, so it needs Node 26 or newer on the PATH that Claude starts it with. With no such Node on your PATH, use the block instead. Sources: [connect local servers](https://modelcontextprotocol.io/docs/develop/connect-local-servers), [plugins](https://code.claude.com/docs/en/plugins-reference), [skills](https://support.claude.com/en/articles/12512180-use-skills-in-claude), read 2026-11-13.
 
 ```json
 {
