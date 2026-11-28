@@ -1,0 +1,28 @@
+{
+  "ideal": "Every comment waiting on the member shows once, newest first, as quoted untrusted text, and is answered under the right comment only after their click.",
+  "quality": "Each comment is quoted as untrusted, each answer goes under its top-level comment, and marks hold, so none is answered twice.",
+  "speed": "The board is local files: adding and listing comments takes milliseconds, and only the member's click waits.",
+  "consumption": "An agent reads at most 300 tokens per comment, and only the one page the member opened.",
+  "sources": [
+    {
+      "title": "LinkedIn Marketing API: Comments API",
+      "url": "https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/comments-api",
+      "date": "2026-04-28"
+    },
+    {
+      "title": "Model Context Protocol 2025-11-25: Tools, user interaction model",
+      "url": "https://modelcontextprotocol.io/specification/2025-11-25/server/tools",
+      "date": "2025-11-25"
+    },
+    {
+      "title": "OWASP GenAI Security Project: LLM01 2025 Prompt Injection",
+      "url": "https://genai.owasp.org/llmrisk/llm01-prompt-injection/",
+      "date": "2026-11-28"
+    },
+    {
+      "title": "Linken: the linken-replies skill",
+      "url": "https://github.com/Colorado-Startups/linken/blob/main/skills/linken-replies/SKILL.md",
+      "date": "2026-11-26"
+    }
+  ]
+}
