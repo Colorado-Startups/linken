@@ -19,8 +19,8 @@ flowchart LR
 ## 2. Run it
 
 ```bash
-git clone https://github.com/<you>/link
-cd link
+git clone https://github.com/<you>/linken
+cd linken
 npm ci
 npm test
 ```
