@@ -15,6 +15,7 @@
   "settings",
   ["post", "Post"],
   ["inbox", "Inbox"],
+  ["replies", "Replies"],
   ["cleanup", "Clean-up"],
   ["credits", "Credits"],
   ["claude", "Claude"],
