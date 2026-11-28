@@ -26,6 +26,7 @@
       "area_labels": [
         "area: post",
         "area: inbox",
+        "area: replies",
         "area: cleanup",
         "area: grow",
         "area: install",

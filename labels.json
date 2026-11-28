@@ -22,7 +22,12 @@
   {
     "name": "area: inbox",
     "color": "1d76db",
-    "description": "Inbox and replies (linken-inbox)"
+    "description": "Inbox triage (linken-inbox)"
+  },
+  {
+    "name": "area: replies",
+    "color": "1d76db",
+    "description": "Comments waiting on the member (linken-replies)"
   },
   {
     "name": "area: cleanup",
