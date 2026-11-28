@@ -1,0 +1,28 @@
+{
+  "ideal": "Keep everyone who matters; remove clear spam one at a time, paced, on live proof; and record each removal in the ledger.",
+  "quality": "Core contacts are never queued, nothing goes on the export alone, and the ledger agrees with every mark.",
+  "speed": "Rating an export takes seconds; removals are paced on purpose, under daily caps.",
+  "consumption": "A checked row costs at most 30 tokens and a summary at most 150, so a screen fits in one read.",
+  "sources": [
+    {
+      "title": "LinkedIn Help: Remove a connection on LinkedIn",
+      "url": "https://www.linkedin.com/help/linkedin/answer/a541617",
+      "date": "2026-11-28"
+    },
+    {
+      "title": "LinkedIn Help: Download your data",
+      "url": "https://www.linkedin.com/help/linkedin/answer/50191",
+      "date": "2026-11-28"
+    },
+    {
+      "title": "LinkedIn Help: Prohibited software and extensions",
+      "url": "https://www.linkedin.com/help/linkedin/answer/a1341387",
+      "date": "2026-11-28"
+    },
+    {
+      "title": "Linken: Clean up your connections",
+      "url": "https://github.com/Colorado-Startups/linken/blob/main/docs/connections.md",
+      "date": "2026-11-25"
+    }
+  ]
+}

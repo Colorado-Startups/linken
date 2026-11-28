@@ -1,0 +1,28 @@
+{
+  "ideal": "Each post and comment is in the member's voice, rehearsed with no call, and sent by the trusted helper only after their click.",
+  "quality": "A dry run sends and saves nothing, no planned request carries the token, and the halt file stops every write.",
+  "speed": "Planning a post is local work that takes milliseconds; the member's own click is the only wait.",
+  "consumption": "The dry-run answer an agent reads before a live post stays under 200 tokens.",
+  "sources": [
+    {
+      "title": "LinkedIn Marketing API: Posts API",
+      "url": "https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/posts-api",
+      "date": "2026-05-07"
+    },
+    {
+      "title": "LinkedIn Consumer API: Share on LinkedIn",
+      "url": "https://learn.microsoft.com/en-us/linkedin/consumer/integrations/self-serve/share-on-linkedin",
+      "date": "2021-02-05"
+    },
+    {
+      "title": "Model Context Protocol 2025-11-25: Tools, user interaction model",
+      "url": "https://modelcontextprotocol.io/specification/2025-11-25/server/tools",
+      "date": "2025-11-25"
+    },
+    {
+      "title": "Linken spec: rules that never bend",
+      "url": "https://github.com/Colorado-Startups/linken/blob/main/SPEC.md",
+      "date": "2026-11-26"
+    }
+  ]
+}

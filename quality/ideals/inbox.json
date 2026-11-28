@@ -1,0 +1,28 @@
+{
+  "ideal": "Every thread waiting on the member comes from their own export, newest first, as quoted untrusted text, and nothing is sent for them.",
+  "quality": "Each answer flags messages as untrusted, a handled thread leaves the list, and a dry-run reply touches no clipboard or browser.",
+  "speed": "Loading an export takes under a second and listing threads feels instant, since both read local files.",
+  "consumption": "An agent reads under 100 tokens per thread, so five waiting threads fit in one short answer.",
+  "sources": [
+    {
+      "title": "LinkedIn Help: Download your data",
+      "url": "https://www.linkedin.com/help/linkedin/answer/50191",
+      "date": "2026-11-28"
+    },
+    {
+      "title": "LinkedIn Help: Prohibited software and extensions",
+      "url": "https://www.linkedin.com/help/linkedin/answer/a1341387",
+      "date": "2026-11-28"
+    },
+    {
+      "title": "OWASP GenAI Security Project: LLM01 2025 Prompt Injection",
+      "url": "https://genai.owasp.org/llmrisk/llm01-prompt-injection/",
+      "date": "2026-11-28"
+    },
+    {
+      "title": "Linken: the linken-inbox skill",
+      "url": "https://github.com/Colorado-Startups/linken/blob/main/skills/linken-inbox/SKILL.md",
+      "date": "2026-11-19"
+    }
+  ]
+}
