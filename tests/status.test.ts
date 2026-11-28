@@ -8,6 +8,18 @@ import { LinkError } from '../src/core.ts';
 import { helperTransport, keychainStoredAt, linkStatus, tokenExpiry, WARN_DAYS } from '../src/linkedin.ts';
 import { API_VERSION } from '../src/session.ts';
 import { AUTHOR, fakeLinkedIn, liveConfig, reply, tempDir } from './fake-linkedin.ts';
+import { call } from './rpc.ts';
+
+test('the tool names the Linken that answers, the version in package.json: live, dry, and with a rejected token', async () => {
+  const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  const rejected = fakeLinkedIn({ 'GET /v2/userinfo': () => reply(401, { message: 'Invalid access token' }) });
+  const cases = [[liveConfig(), fakeLinkedIn()], [{ ...liveConfig(), dryRun: true }, fakeLinkedIn()], [liveConfig(), rejected]] as const;
+  for (const [config, linkedin] of cases) {
+    const result = await call(config, linkedin.transport, 'linken_status');
+    assert.notEqual(result.isError, true);
+    assert.equal(JSON.parse(result.content[0].text).linken_version, version);
+  }
+});
 
 test('a working token: name, author URN, version, dry-run off and an empty ledger', async () => {
   const linkedin = fakeLinkedIn();
