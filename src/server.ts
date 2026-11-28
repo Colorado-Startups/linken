@@ -28,7 +28,7 @@ import { repliesAdd, repliesMark, repliesNext, repliesSync } from './replies.ts'
 
 const Tier = z.enum(['PROTECTED', 'KEEP', 'REVIEW', 'REMOVE']);
 
-const VERSION = '0.5.0';
+const VERSION = '0.6.0';
 // Sent at initialize, so a client that defers tools (Claude Code tool search) knows when to load these.
 const INSTRUCTIONS = 'LinkedIn for the signed-in member: posts, comments and replies (each sent only after the member clicks Publish in a dialog), plus a board of comments waiting on the member, inbox triage and connection cleanup from their own data export. Call linken_status first: it checks the connection and returns the member\'s voice guide.';
 
