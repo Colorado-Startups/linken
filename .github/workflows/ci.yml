@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   ci:
-    uses: SoulCraft-Org/git-crafter/.github/workflows/ci-standard.yml@8023bd4683416f6d420bd20d137960b09c06b91e # v7.0.2
+    uses: SoulCraft-Org/git-crafter/.github/workflows/ci-standard.yml@6ad6259ac745e3ca4ac3be70177bc7a9a2e719ae # v7.2.0
     with:
       node-version: "26"
       # The whole suite: Node's own test runner against a fake LinkedIn, seconds of work, no network.

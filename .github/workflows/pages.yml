@@ -51,7 +51,7 @@ jobs:
           node-version: 26
           cache: npm
 
-      - uses: SoulCraft-Org/git-crafter/actions/pages@v7.0.2
+      - uses: SoulCraft-Org/git-crafter/actions/pages@v7.2.0
         with:
           pages: process quality
           config: quality/process/config.json
