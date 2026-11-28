@@ -29,6 +29,8 @@ import { repliesAdd, repliesMark, repliesNext, repliesSync } from './replies.ts'
 const Tier = z.enum(['PROTECTED', 'KEEP', 'REVIEW', 'REMOVE']);
 
 const VERSION = '0.6.0';
+/** The carousel template beside src/, where a clone, the plugin and a packaged install all keep it. */
+const CAROUSEL_TEMPLATE = fileURLToPath(new URL('../templates/carousel.html', import.meta.url));
 // Sent at initialize, so a client that defers tools (Claude Code tool search) knows when to load these.
 const INSTRUCTIONS = 'LinkedIn for the signed-in member: posts, comments and replies (each sent only after the member clicks Publish in a dialog), plus a board of comments waiting on the member, inbox triage and connection cleanup from their own data export. Call linken_status first: it checks the connection and returns the member\'s voice guide.';
 
@@ -83,10 +85,14 @@ function registerPostTools(deps: Deps): void {
   const { config, transport, env, storedAt } = deps;
   tool(deps, 'linken_status', {
     title: 'Linken status',
-    description: "Checks the LinkedIn connection with one read call (GET /v2/userinfo), sent through the trusted helper. Returns Linken's own version (linken_version, so an update shows), the member's name, the author URN (urn:li:person:{sub}), whether the token works, the pinned LinkedIn API version, whether dry-run is on, the last 5 ledger lines, and the member's voice guide (LINKEN_HOME/voice.md as text, null when there is none), to follow when drafting. When it can read the Keychain item's date, it adds when the token expires (60 days after it was stored) and a warning 7 days ahead that names the fix. With LINKEN_DRY_RUN=1 it sends nothing and returns the request it would send. It publishes nothing and returns no token.",
+    description: "Checks the LinkedIn connection with one read call (GET /v2/userinfo), sent through the trusted helper. Returns Linken's own version (linken_version, so an update shows), the absolute path of the carousel template (carousel_template, null when it is missing), the member's name, the author URN (urn:li:person:{sub}), whether the token works, the pinned LinkedIn API version, whether dry-run is on, the last 5 ledger lines, and the member's voice guide (LINKEN_HOME/voice.md as text, null when there is none), to follow when drafting. When it can read the Keychain item's date, it adds when the token expires (60 days after it was stored) and a warning 7 days ahead that names the fix. With LINKEN_DRY_RUN=1 it sends nothing and returns the request it would send. It publishes nothing and returns no token.",
     inputSchema: z.strictObject({}),
     annotations: { readOnlyHint: true, openWorldHint: true },
-  }, async () => ({ linken_version: VERSION, ...(await linkStatus(config, transport, storedAt)) }));
+  }, async () => ({
+    linken_version: VERSION,
+    carousel_template: existsSync(CAROUSEL_TEMPLATE) ? CAROUSEL_TEMPLATE : null,
+    ...(await linkStatus(config, transport, storedAt)),
+  }));
 
   tool(deps, 'post_publish', {
     title: 'Publish a LinkedIn post',
