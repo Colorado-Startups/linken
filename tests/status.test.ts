@@ -2,8 +2,9 @@
 // linken_status against a fake LinkedIn: who the token is, whether it works, and the ledger tail.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { isAbsolute, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { LinkError } from '../src/core.ts';
 import { helperTransport, keychainStoredAt, linkStatus, tokenExpiry, WARN_DAYS } from '../src/linkedin.ts';
 import { API_VERSION } from '../src/session.ts';
@@ -19,6 +20,13 @@ test('the tool names the Linken that answers, the version in package.json: live,
     assert.notEqual(result.isError, true);
     assert.equal(JSON.parse(result.content[0].text).linken_version, version);
   }
+});
+
+test('the tool gives the carousel template as an absolute path to the file beside src/, so no repo checkout is needed', async () => {
+  const result = await call({ ...liveConfig(), dryRun: true }, fakeLinkedIn().transport, 'linken_status');
+  const path = JSON.parse(result.content[0].text).carousel_template;
+  assert.equal(path, fileURLToPath(new URL('../templates/carousel.html', import.meta.url)));
+  assert.ok(isAbsolute(path) && existsSync(path), path);
 });
 
 test('a working token: name, author URN, version, dry-run off and an empty ledger', async () => {

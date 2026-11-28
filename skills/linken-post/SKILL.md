@@ -36,7 +36,7 @@ Rehearse: `LINKEN_DRY_RUN=1` returns the requests and sends nothing.
 
 ## Carousel
 
-A PDF, one page per slide, 1080 × 1350 px. Copy `templates/carousel.html` out of the repo, replace the text (one `<section class="slide">` per page), then render with absolute paths:
+A PDF, one page per slide, 1080 × 1350 px. Copy the file at `carousel_template`, the absolute path `linken_status` returns, to a working folder. When it is `null`, this install has no template. Replace the text (one `<section class="slide">` per page), then render with absolute paths:
 
 ```sh
 "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless --no-pdf-header-footer \

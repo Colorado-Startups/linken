@@ -156,7 +156,7 @@ export function tokenExpiry(stored: Date, now = Date.now()): Record<string, unkn
  * check), the pinned API version, whether dry-run is on, the last 5 ledger lines, and the member's voice guide (null
  * without one). With a working token and a known store date, it adds when the token expires, and a warning WARN_DAYS
  * ahead. A missing or rejected token is an answer, not an error. Any other failure is thrown. The server adds Linken's
- * own version as linken_version, since VERSION lives in server.ts.
+ * own version as linken_version and the carousel template's path as carousel_template, since both live in server.ts.
  */
 export async function linkStatus(
   config: Config,
