@@ -8,6 +8,9 @@
   "engines": {
     "node": ">=26"
   },
+  "bin": {
+    "linken": "./src/cli.ts"
+  },
   "scripts": {
     "start": "node src/server.ts",
     "sample": "node tools/sample-export.mjs",

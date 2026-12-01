@@ -2,64 +2,65 @@
 
 <p align="center"><img src="docs/linken.jpg" alt="Linken, an elf hero in a LinkedIn-blue tunic" width="320"></p>
 
-Your LinkedIn, run by Claude. Nothing posts until you click.
+Host-agnostic LinkedIn MCP server and local workspace tools for Antigravity, OpenCode, Zed, Goose, Ollama/MCP clients, and Claude. Nothing publishes until you click Publish in your own approval dialog.
 
-| ✍️ Post | 💬 Replies | 📥 Inbox | 🧹 Clean up |
-| --- | --- | --- | --- |
-| Posts, comments and replies you approve | A board of comments waiting on you, answered after your click | Drafts replies from your own data export | Keeps who matters, removes clear spam, paced |
+| Post | Replies | Inbox | Clean up | Grow |
+| --- | --- | --- | --- | --- |
+| Score human wit, dryness, and mission fit before your click | 3-step Boss Battle rebuttal check (intent, fact risk, witty move) | Triage threads by mission value vs spam from your export | Keep allies, check live profiles, track 30k capacity headroom | Rank dormant export allies and follow-ups with zero scraping |
 
 ```mermaid
 flowchart LR
-  A[🤖 Your AI tool] --> B[📝 Draft]
-  B --> C{👤 You approve?}
-  C -->|yes| D[✅ LinkedIn API]
-  C -->|no| E[🛑 Nothing sent]
+  H[AI host: Antigravity / OpenCode / Zed / Goose / Ollama / Claude] -->|stdio MCP| S[Linken CLI & server]
+  S -->|LINKEN_GATES| G[Host-neutral gates]
+  G -->|LINKEN_HELPER_CMD| K[Trusted helper + Keychain token]
+  K -->|Publish dialog = yes| L[LinkedIn API]
 ```
 
-## 🎒 Try it in 2 minutes
+## Try it in 2 minutes
 
-| # | |
+| Step | Command |
 | --- | --- |
 | 1 | `npm run sample` |
-| 2 | Claude: `archive_load` `~/.linken-sample` |
-| 3 | `connections_summary` |
+| 2 | Start via `npx linken` or add to your MCP host ([setup-hosts.md](docs/setup-hosts.md)) |
+| 3 | Call `archive_load` on `~/.linken-sample`, then `connections_summary` and `people_suggest` |
 
 ## Install
 
-macOS, Node 26 or newer. Install first: step 2 needs the `linken-token` that step 1 installs. If `install.sh` refuses your Node (Homebrew, nvm, Volta), see [setup](docs/setup.md) step 2.
+macOS with Node 26 or newer (`./install.sh` supports Homebrew, nvm, and Volta by default without `sudo`; add `sudo ./install.sh --hardened` for root-owned `/usr/local`).
 
-| # | Do |
+| Step | Do |
 | --- | --- |
-| 1️⃣ | `git clone https://github.com/Colorado-Startups/linken && cd linken && npm ci && sudo ./install.sh` |
-| 2️⃣ | Make a LinkedIn app on a Page you administer, add its 2 products, generate a token, then run `linken-token`: [setup](docs/setup.md) |
-| 3️⃣ | `/plugin install linken --marketplace Colorado-Startups/linken`, then ask Claude to call `linken_status` |
+| 1 | `git clone https://github.com/Colorado-Startups/linken && cd linken && npm ci && ./install.sh` |
+| 2 | Create a LinkedIn app on a Page you administer, add its 2 products, generate a token, then run `linken-token`: [docs/setup.md](docs/setup.md) |
+| 3 | Connect `npx linken` (or `/abs/path/src/cli.ts`) in your MCP host and ask it to call `linken_status` |
 
 | Learned the hard way | Do |
 | --- | --- |
-| 🪪 Several Pages share a name | Pick the Page by its URL. The app's Page cannot change after you save |
-| ⏳ The token lasts 60 days | Generate it only after step 1, and repeat step 2 to renew |
+| Several Pages share a name | Pick the Page by its URL before saving your LinkedIn app |
+| The token expires every 60 days | Generate it only after step 1, and rerun `linken-token` to renew |
 
-## 🛡️ Safety
+## Safety
 
-| Guard | |
+| Guard | Mechanism |
 | --- | --- |
-| 👤 Approval | Every post waits for your click |
-| 🛑 Halt | `~/.linken/halt` stops everything |
-| ⏱️ Pace | Daily caps, random gaps |
-| 🏠 Local | Token in the Keychain, data in `~/.linken` |
-| 🔎 Proof | Nobody is removed on old data: the live profile decides |
+| Approval | Every post, comment, and file upload waits for your dialog click |
+| Halt | `~/.linken/halt` stops writes and queues immediately |
+| Pace | Local-date daily caps, sitting caps, and random delays |
+| Local | Token stays in macOS Keychain; data and `.agents/skills/` stay local |
+| Proof | Nobody is removed on stale CSV rows; the live profile decides |
 
 ## Links
 
-| Page | |
+| Page | Link |
 | --- | --- |
-| 📊 Quality | <https://colorado-startups.github.io/linken/> |
-| ⚙️ Process | <https://colorado-startups.github.io/linken/process.html> |
-| 🔧 Setup | [docs/setup.md](docs/setup.md) |
-| 🎯 Spec | [SPEC.md](SPEC.md) |
-| 🧭 How it decides | [docs/decide.md](docs/decide.md) |
-| 🧹 Clean-up guide | [docs/connections.md](docs/connections.md) |
-| 🧩 Code | `src/` server · `rules/` word lists · `tests/` · `quality/` scores |
-| 📜 Legal | [Apache-2.0](LICENSE), [trademarks](TRADEMARKS.md) |
+| Quality | <https://colorado-startups.github.io/linken/> |
+| Process | <https://colorado-Startups.github.io/linken/process.html> |
+| Setup | [docs/setup.md](docs/setup.md) |
+| Multi-host MCP setup | [docs/setup-hosts.md](docs/setup-hosts.md) |
+| Spec | [SPEC.md](SPEC.md) |
+| Decision rules | [docs/decide.md](docs/decide.md) |
+| Clean-up guide | [docs/connections.md](docs/connections.md) |
+| Code | `src/` server & CLI, `.agents/skills/` & `skills/`, `rules/`, `tests/`, `quality/` |
+| Legal | [Apache-2.0](LICENSE), [TRADEMARKS.md](TRADEMARKS.md) |
 
-Open source from Colorado Startups. Not affiliated with LinkedIn or Anthropic.
+Open source from Colorado Startups under Apache-2.0. Not affiliated with LinkedIn.

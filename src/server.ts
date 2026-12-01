@@ -364,9 +364,14 @@ export async function serverSkills(env: Env, dir = SKILLS_DIR): Promise<SkillCat
   }
 }
 
+/** Starts the stdio MCP server with config and bundled skills loaded from `env`. */
+export async function startServer(env: Env = process.env): Promise<void> {
+  const config = configFrom(env);
+  const skills = await serverSkills(env);
+  serveStdio(() => buildServer(config, { skills }));
+}
+
 // Started as a program, not imported by a test: serve over stdio until the client closes stdin.
 if (process.argv[1] && realpathSync(process.argv[1]) === import.meta.filename) {
-  const config = configFrom(process.env);
-  const skills = await serverSkills(process.env);
-  serveStdio(() => buildServer(config, { skills }));
+  await startServer(process.env);
 }
