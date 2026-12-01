@@ -18,8 +18,8 @@ flowchart LR
 | Step | Do |
 |---|---|
 | 0 · Try | `npm run sample`, then `archive_load` `~/.linken-sample` |
-| 1 · Load | `archive_load` the full export (Connections.csv is not in the fast one) |
-| 2 · Show | Draw `connections_summary`: levels as bars, queue, today against its cap |
+| 1 · Load | `archive_load` the full export (Connections.csv is not in the fast one; `Profile.csv` anchors owner identity; corrupt state JSON stops safely via `StateCorruptError`) |
+| 2 · Show | Draw `connections_summary`: levels as bars, `capacity` headroom toward the 30,000 limit (`active`, `headroom`, `prune`), queue, today against its cap |
 | 3 · Sample | Show the member the first names `connections_next` would bring, with title and reason. Start on their OK |
 | 4 · Next | `connections_next`: spam first, then borderline, then sellers if opted in |
 | 5 · Read | Open the profile. Pass exactly what the top card shows: name, degree, headline, location, current company, mutuals (0 if none) |

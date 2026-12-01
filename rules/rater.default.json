@@ -31,8 +31,12 @@
     "digital marketing", "growth hacking"
   ],
   "bare_mutuals": 10,
+  "connection_limit": 30000,
   "also_remove": [],
   "mission": [],
+  "vision": [],
+  "products": [],
+  "company": [],
   "places": [],
   "keep_files": []
 }

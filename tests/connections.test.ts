@@ -8,7 +8,8 @@ import { existsSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSy
 import { join } from 'node:path';
 import { parseCsv, records } from '../src/csv.ts';
 import { gapRange, pace } from '../src/connections.ts';
-import { loadKeep, loadRules, rate, type Row, type Rules } from '../src/rater.ts';
+import { loadKeep, loadRules, rate, scoreMissionValue, utcDaysBetween, type Row, type Rules } from '../src/rater.ts';
+import { StateCorruptError } from '../src/store.ts';
 import { liveConfig, tempDir } from './fake-linkedin.ts';
 import { call } from './rpc.ts';
 
@@ -273,4 +274,43 @@ test('keep-list headers match with spaces or underscores, in any case', async ()
   writeFileSync(overlay, JSON.stringify({ keep_files: [keep] }));
   const rules = loadRules({ LINKEN_RATER: overlay });
   assert.equal(loadKeep(rules).names.has('kay keep'), true);
+});
+
+test('Profile.csv identifies archive owner even when a spammer sends more messages', async () => {
+  const { tool } = setup();
+  const dir = join(tempDir(), 'export-profile');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'Profile.csv'), 'First Name,Last Name,Headline\nOlive,Owner,Founder\n');
+  writeFileSync(join(dir, 'Connections.csv'), `First Name,Last Name,URL,Email Address,Company,Position,Connected On\nSyd,Spammer,${URL_OF('syd')},,Sales Co,SDR,${ago(400)}\n`);
+  const rows = [
+    ['c1', 'Syd Spammer', URL_OF('syd'), 'Olive Owner', URL_OF('olive'), '2026-01-01 10:00:00 UTC', 'hi', 'INBOX'].join(','),
+    ['c2', 'Syd Spammer', URL_OF('syd'), 'Olive Owner', URL_OF('olive'), '2026-01-02 10:00:00 UTC', 'book a call', 'INBOX'].join(','),
+    ['c3', 'Syd Spammer', URL_OF('syd'), 'Olive Owner', URL_OF('olive'), '2026-01-03 10:00:00 UTC', 'following up', 'INBOX'].join(','),
+  ];
+  writeFileSync(join(dir, 'messages.csv'), ['CONVERSATION ID,FROM,SENDER PROFILE URL,TO,RECIPIENT PROFILE URLS,DATE,CONTENT,FOLDER', ...rows, ''].join('\n'));
+  const loaded = (await tool('archive_load', { path: dir })).json;
+  assert.equal(loaded.inbox_waiting, 3, 'all 3 threads wait on Olive even though Syd sent more messages');
+});
+
+test('archive_load refuses to overwrite corrupt connections.json state', async () => {
+  const { config, tool } = setup();
+  mkdirSync(config.home, { recursive: true });
+  writeFileSync(join(config.home, 'connections.json'), '{corrupt-state');
+  const res = await tool('archive_load', { path: exportFolder() });
+  assert.equal(res.isError, true);
+  assert.match(res.text, /not readable JSON/);
+  assert.throws(() => { throw new StateCorruptError('/tmp/x.json'); }, StateCorruptError);
+});
+
+test('connections_summary reports 30k capacity headroom, utcDaysBetween avoids drift, and scoreMissionValue ranks allies', async () => {
+  assert.equal(utcDaysBetween('2026-10-20', new Date('2026-11-13T23:59:59Z')), 24);
+  const ally = scoreMissionValue(row({ position: 'Fusion Lead', company: 'Colorado Tech', sent: 2, tier: 'PROTECTED' }), ['fusion']);
+  assert.equal(ally.valueTier, 'ally');
+  assert.ok(ally.missionScore >= 75);
+  const prune = scoreMissionValue(row({ tier: 'REMOVE' }), ['fusion']);
+  assert.equal(prune.valueTier, 'prune_candidate');
+  const { tool } = setup();
+  await tool('archive_load', { path: exportFolder() });
+  const summary = (await tool('connections_summary')).json;
+  assert.deepEqual(summary.capacity, { limit: 30000, active: 9, headroom: 29991, pct: 0, prune: 2 });
 });

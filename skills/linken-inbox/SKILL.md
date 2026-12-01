@@ -15,9 +15,9 @@ flowchart LR
 | Step | Do |
 | --- | --- |
 | 1. Export | The member requests the full archive at linkedin.com/mypreferences/d/download-my-data (the fast export has no messages) |
-| 2. Load | `archive_load` with the zip's absolute path |
-| 3. Read | `inbox_next`: threads whose last message is not the member's, newest first |
-| 4. Draft | One reply per thread. Show it; change nothing after approval |
+| 2. Load | `archive_load` with the zip's absolute path (uses `Profile.csv` to identify the member reliably) |
+| 3. Read | `inbox_next`: threads waiting on the member, newest first, with compact `triage` (`cat`: `mission_lead`, `network`, `low_signal`, `spam`; `risk`; `move`; `hits`) |
+| 4. Draft | Advance the member's mission, vision, products, and company with human, dry, substantive replies. Skip empty politeness and mark pitches/spam via `inbox_mark spam`. Run `comment_analyze` on tricky claims before replying. Show it; change nothing after approval |
 | 5. Open | `reply_open` copies it and opens the thread |
 | 6. Mark | `inbox_mark`: `done`, `skip` (not now) or `spam` (never again) |
 

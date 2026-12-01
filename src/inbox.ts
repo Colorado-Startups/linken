@@ -4,6 +4,7 @@
 // (600), so a re-load keeps them; reply_open puts a reply on the clipboard and opens the thread. LinkedIn has no
 // messaging API for this app and its User Agreement 8.2 bars bots that send messages, so the member presses Enter.
 import { join } from 'node:path';
+import { analyzeCommentRebuttal, extractMissionTerms, loadMissionProfile, type FactAssessment, type MissionProfile } from './analyze.ts';
 import { refuseWhileHalted } from './connections.ts';
 import type { Desk } from './desk.ts';
 import { LinkError, type Config } from './core.ts';
@@ -71,10 +72,45 @@ function waiting(config: Config): Thread[] {
 export const threadLink = (id: string) =>
   /^2-[\w+/=-]+$/.test(id) ? `https://www.linkedin.com/messaging/thread/${encodeURIComponent(id)}/` : 'https://www.linkedin.com/messaging/';
 
-/** The waiting threads, newest first, up to `limit`, each with its link and a warning that its text is untrusted. */
+export type InboxCategory = 'mission_lead' | 'network' | 'low_signal' | 'spam';
+
+export interface ThreadTriage {
+  cat: InboxCategory;
+  risk: FactAssessment;
+  move: string;
+  hits?: string[];
+}
+
+const LOW_SIGNAL_RE = /^(hi+|hello|hey|thanks|thank you|congrats|congratulations|happy birthday|great post)[!. ]*$/i;
+
+/** Classifies an incoming inbox thread for mission alignment, spam, low-signal politeness, and misinformation risk. */
+export function triageThread(thread: Pick<Thread, 'title' | 'messages'>, profile: MissionProfile): ThreadTriage {
+  const latestText = thread.messages.at(-1)?.text ?? '';
+  const body = `${thread.title} ${thread.messages.map((m) => m.text).join(' ')}`.trim();
+  const analysis = analyzeCommentRebuttal({ comment: latestText || body, postContext: thread.title, profile });
+  const lower = body.toLowerCase();
+  const hits = extractMissionTerms(profile).filter((term) => lower.includes(term)).slice(0, 3);
+  let cat: InboxCategory = 'network';
+  if (analysis.intent.kind === 'spam') cat = 'spam';
+  else if (hits.length > 0) cat = 'mission_lead';
+  else if (LOW_SIGNAL_RE.test(latestText.trim()) || latestText.trim().length < 8) cat = 'low_signal';
+  return {
+    cat,
+    risk: analysis.factCheck.assessment,
+    move: analysis.rebuttalStrategy.recommendedMove,
+    ...(hits.length > 0 ? { hits } : {}),
+  };
+}
+
+/** The waiting threads, newest first, up to `limit`, with thread link, untrusted warning, and compact triage hints. */
 export function inboxNext(input: { limit: number }, config: Config) {
   const all = waiting(config);
-  return { waiting: all.length, untrusted: UNTRUSTED, threads: all.slice(0, input.limit).map((t) => ({ ...t, link: threadLink(t.id) })) };
+  const profile = loadMissionProfile(config.home);
+  return {
+    waiting: all.length,
+    untrusted: UNTRUSTED,
+    threads: all.slice(0, input.limit).map((t) => ({ ...t, link: threadLink(t.id), triage: triageThread(t, profile) })),
+  };
 }
 
 /** Marks one thread done, skip or spam, so inboxNext leaves it out. */

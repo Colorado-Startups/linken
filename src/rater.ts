@@ -26,6 +26,10 @@ export interface Rules {
   bare_mutuals: number;
   /** Opt-in levels to remove beyond spam and borderline; today only "seller". */
   also_remove: string[];
+  vision?: string[];
+  products?: string[];
+  company?: string[];
+  connection_limit?: number;
 }
 
 /** What the export says about one connection. `connected` is YYYY-MM-DD or empty. */
@@ -152,9 +156,50 @@ const RULES: Rule[] = [
   when((row, rules, days) => row.sent + row.received === 0 && days > rules.low_days, 'REMOVE', 'low'), // 10
 ];
 
-/** Rates one connection at time `now`. */
+/** Integer UTC calendar days between `fromIsoDate` (`YYYY-MM-DD`) and `now`. */
+export function utcDaysBetween(fromIsoDate: string, now: Date): number {
+  if (!fromIsoDate) return Infinity;
+  const fromMs = Date.parse(`${fromIsoDate}T00:00:00Z`);
+  if (Number.isNaN(fromMs)) return Infinity;
+  const todayMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  return Math.floor((todayMs - fromMs) / 86_400_000);
+}
+
+export type MissionValueTier = 'ally' | 'useful' | 'neutral' | 'prune_candidate';
+
+export interface MissionValue {
+  missionScore: number;
+  valueTier: MissionValueTier;
+  matched: string[];
+}
+
+function hasWarmSignal(row: Pick<Row, 'sent' | 'received' | 'endorsed' | 'invited' | 'keep' | 'mark'>): boolean {
+  return row.endorsed || row.invited || row.keep || row.mark === 'keep' || row.sent > 0 || row.received > 0;
+}
+
+function toValueTier(missionScore: number, tier?: string): MissionValueTier {
+  if (tier === 'PROTECTED' || tier === 'KEEP' || missionScore >= 75) return 'ally';
+  if (tier === 'REMOVE' || missionScore < 30) return 'prune_candidate';
+  return missionScore >= 50 ? 'useful' : 'neutral';
+}
+
+/** Scores how strongly a connection aligns with configured mission, vision, product, and company terms. */
+export function scoreMissionValue(
+  row: Pick<Row, 'position' | 'company' | 'sent' | 'received' | 'endorsed' | 'invited' | 'keep' | 'mark'> & { tier?: string },
+  terms: readonly string[],
+): MissionValue {
+  const matched = terms.filter((t) => hasWord(`${row.position} ${row.company}`, [t]));
+  let score = 40 + Math.min(35, matched.length * 18);
+  if (row.sent > 0 || row.received > 0) score += 10;
+  if (hasWarmSignal(row)) score += 12;
+  if (row.tier === 'REMOVE' || row.mark === 'remove') score -= 30;
+  const missionScore = Math.max(0, Math.min(100, score));
+  return { missionScore, valueTier: toValueTier(missionScore, row.tier), matched };
+}
+
+/** Rates one connection at time `now` using integer UTC calendar days. */
 export function rate(row: Row, rules: Rules, now: Date): Rating {
-  const days = row.connected ? (now.getTime() - Date.parse(`${row.connected}T00:00:00Z`)) / 86_400_000 : Infinity;
+  const days = utcDaysBetween(row.connected, now);
   for (const rule of RULES) {
     const rating = rule(row, rules, days);
     if (rating) return rating;

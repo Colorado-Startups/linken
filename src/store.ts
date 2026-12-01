@@ -18,12 +18,31 @@ export interface Connection extends Row {
 /** The path of the stored connections, LINKEN_HOME/connections.json. */
 export const connectionsFile = (config: Config) => join(config.home, 'connections.json');
 
-/** The stored connections, or a LinkError that says to run archive_load first. */
+/** Thrown when an existing Linken state JSON file cannot be read or parsed as JSON, preventing silent state loss. */
+export class StateCorruptError extends LinkError {
+  path: string;
+  constructor(path: string) {
+    super(`${path} is not readable JSON. Fix or delete it.`);
+    this.path = path;
+  }
+}
+
+/** The stored connections: ENOENT throws a setup LinkError; corrupt JSON throws StateCorruptError. */
 export function readConnections(config: Config): Connection[] {
+  const path = connectionsFile(config);
+  let raw: string;
   try {
-    return JSON.parse(readFileSync(connectionsFile(config), 'utf8')) as Connection[];
+    raw = readFileSync(path, 'utf8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      throw new LinkError('No connections loaded yet. Run archive_load with the path to your LinkedIn data export first.');
+    }
+    throw new StateCorruptError(path);
+  }
+  try {
+    return JSON.parse(raw) as Connection[];
   } catch {
-    throw new LinkError('No connections loaded yet. Run archive_load with the path to your LinkedIn data export first.');
+    throw new StateCorruptError(path);
   }
 }
 
@@ -36,12 +55,18 @@ export function writeJson(path: string, value: unknown): void {
   renameSync(temp, path);
 }
 
-/** Reads JSON. Only a missing file gives `missing()`: a corrupt one is a LinkError naming the file, so the next write cannot drop what it held. */
+/** Reads JSON. Only a missing file gives `missing()`: a corrupt one throws StateCorruptError naming the file. */
 export function readJson<T>(path: string, missing: () => T): T {
+  let raw: string;
   try {
-    return JSON.parse(readFileSync(path, 'utf8')) as T;
+    raw = readFileSync(path, 'utf8');
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw new LinkError(`${path} is not readable JSON. Fix or delete it.`);
-    return missing();
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return missing();
+    throw new StateCorruptError(path);
+  }
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    throw new StateCorruptError(path);
   }
 }
