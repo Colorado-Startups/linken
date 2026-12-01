@@ -72,6 +72,20 @@ test('on a 403 it copies and opens the post, and later calls skip the endpoint',
   assert.deepEqual(desk, [`copy Agreed`, `open ${POST_PAGE}`, `copy Again`, `open ${POST_PAGE}`]);
 });
 
+test('a per-post 403 falls back to the clipboard without blocking future API comments', async () => {
+  let count = 0;
+  const { linkedin, config, desk, tool } = setup({
+    'POST /v2/socialActions/': () => (++count === 1 ? reply(403, { message: 'Comments are disabled on this post' }) : reply(201, null, { 'x-restli-id': '7000000000000000010' })),
+  });
+  const first = (await tool({ post: POST, text: 'First' })).json;
+  assert.deepEqual([first.sent, first.opened], [false, POST_PAGE]);
+  assert.equal(existsSync(join(config.home, 'comments-api-refused')), false);
+  const second = (await tool({ post: POST, text: 'Second' })).json;
+  assert.equal(second.sent, true);
+  assert.equal(linkedin.calls.length, 4);
+  assert.deepEqual(desk, ['copy First', `open ${POST_PAGE}`]);
+});
+
 test('a dry run, a blocking gate and the halt file each stop it before any request or desk action', async () => {
   const { linkedin, config, desk, halt, tool } = setup();
   const dry = (await tool({ post: POST, text: 'Hi' }, { ...config, dryRun: true })).json;

@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
-// Replies: a board of comments waiting on the member, on their posts and under their comments. replies_sync reads
-// them through LinkedIn's comments endpoint; replies_add takes comment links the member pastes, or rows read from one
-// page they opened. replies_next lists what is open, replies_mark records done, skip or hide, and the member answers
-// with comment_create, which waits for their click. Everything lives in LINKEN_HOME/replies.json (600).
+// Replies: a board of comments waiting on the member, on their posts and under their comments. replies_add takes
+// comment links the member pastes or reads from one opened page (primary path while r_member_social is closed);
+// replies_sync optionally reads through LinkedIn's comments endpoint. Everything lives in LINKEN_HOME/replies.json (600).
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { LinkError, type Config, type Transport } from './core.ts';
 import { readJson, writeJson } from './store.ts';
-import { API, apiHeaders, openSession, whoAmI } from './session.ts';
+import { API, apiHeaders, openSession, whoAmI, type Session } from './session.ts';
 
 type Kind = 'comment_on_my_post' | 'reply_to_my_comment';
 
@@ -57,7 +56,6 @@ function longComment(urn: string | null | undefined): { urn: string; post: strin
 
 /**
  * What a "Copy link to comment" URL names: the post, the top-level comment, and the reply under it, if any.
- * `…/feed/update/urn:li:activity:P/?commentUrn=urn:li:comment:(activity:P,C)&replyUrn=urn:li:comment:(activity:P,R)`.
  */
 export function commentLink(link: string): { post: string; top: string; reply?: string } {
   const text = decoded(link.trim());
@@ -83,25 +81,33 @@ export interface Added {
   post_excerpt?: string;
 }
 
+/** Builds a board Item from one added comment link row. */
+function toAddedItem(row: Added, existing: Item | undefined, now: Date): Item {
+  const { post, top, reply } = commentLink(row.link);
+  const id = reply ?? top;
+  const replyQuery = reply ? `&replyUrn=${encodeURIComponent(reply)}` : '';
+  return {
+    id,
+    kind: reply ? 'reply_to_my_comment' : 'comment_on_my_post',
+    source: 'added',
+    link: `${postUrl(post)}?commentUrn=${encodeURIComponent(top)}${replyQuery}`,
+    post: { urn: post, url: postUrl(post), excerpt: row.post_excerpt ? clip(row.post_excerpt) : null },
+    comment: { urn: id, author_name: row.author_name ?? null, author_headline: row.author_headline ?? null, text: clip(row.text), created_at: stamp(row.created_at) },
+    parent: reply ? { urn: top, text: row.parent_text ? clip(row.parent_text) : null } : null,
+    reply_to: { post, parent: top },
+    added: existing?.added ?? now.toISOString(),
+  };
+}
+
 /** Adds comments the member pasted or read from one page they opened. A comment already on the board keeps its mark. */
 export function repliesAdd(input: { items: Added[] }, config: Config, now = new Date()) {
   const all = board(config);
   let added = 0;
   for (const row of input.items) {
-    const { post, top, reply } = commentLink(row.link);
+    const { top, reply } = commentLink(row.link);
     const id = reply ?? top;
     if (!all.items[id]) added += 1;
-    all.items[id] = {
-      id,
-      kind: reply ? 'reply_to_my_comment' : 'comment_on_my_post',
-      source: 'added',
-      link: `${postUrl(post)}?commentUrn=${encodeURIComponent(top)}${reply ? `&replyUrn=${encodeURIComponent(reply)}` : ''}`,
-      post: { urn: post, url: postUrl(post), excerpt: row.post_excerpt ? clip(row.post_excerpt) : null },
-      comment: { urn: id, author_name: row.author_name ?? null, author_headline: row.author_headline ?? null, text: clip(row.text), created_at: stamp(row.created_at) },
-      parent: reply ? { urn: top, text: row.parent_text ? clip(row.parent_text) : null } : null,
-      reply_to: { post, parent: top },
-      added: all.items[id]?.added ?? now.toISOString(),
-    };
+    all.items[id] = toAddedItem(row, all.items[id], now);
   }
   writeJson(boardFile(config), all);
   return { added, updated: input.items.length - added, waiting: open(all).length };
@@ -129,6 +135,19 @@ export function repliesMark(input: { id: string; action: Mark['action'] }, confi
   return { marked: input.action, id: input.id, waiting: open(all).length };
 }
 
+/** Classifies one JSON line from ledger.jsonl into a post or comment target. */
+function parseLedgerTarget(line: string, posts: string[], comments: string[]): boolean {
+  try {
+    const entry = JSON.parse(line) as { kind?: string; urn?: string };
+    const comment = longComment(entry.urn);
+    if (entry.kind === 'comment' && comment) return (comments.push(comment.urn), true);
+    if (entry.kind !== 'comment' && entry.urn && POST.test(entry.urn)) return (posts.push(entry.urn), true);
+  } catch {
+    return false;
+  }
+  return false;
+}
+
 /** The member's posts and comments in the ledger, newest last. */
 function ledgerTargets(config: Config): { posts: string[]; comments: string[]; skipped: number } {
   const file = join(config.home, 'ledger.jsonl');
@@ -137,21 +156,13 @@ function ledgerTargets(config: Config): { posts: string[]; comments: string[]; s
   const comments: string[] = [];
   let skipped = 0;
   for (const line of readFileSync(file, 'utf8').split('\n')) {
-    if (!line.trim()) continue;
-    try {
-      const entry = JSON.parse(line) as { kind?: string; urn?: string };
-      const comment = longComment(entry.urn);
-      if (entry.kind === 'comment' && comment) comments.push(comment.urn);
-      else if (entry.kind !== 'comment' && entry.urn && POST.test(entry.urn)) posts.push(entry.urn);
-      else skipped += 1;
-    } catch {
-      skipped += 1;
-    }
+    if (line.trim() && !parseLedgerTarget(line, posts, comments)) skipped += 1;
   }
   return { posts, comments, skipped };
 }
 
 type Element = { actor?: unknown; message?: { text?: unknown }; created?: { time?: unknown }; id?: unknown; commentUrn?: unknown; $URN?: unknown };
+type Target = { urn: string; kind: Kind };
 
 /** The comment URN of one element of a comments answer, in long form. */
 function elementUrn(element: Element, on: string): string | undefined {
@@ -163,70 +174,114 @@ function elementUrn(element: Element, on: string): string | undefined {
   return typeof element.id === 'string' && /^\d+$/.test(element.id) ? `urn:li:comment:(${post},${element.id})` : undefined;
 }
 
+/** Parses explicit post URNs or URLs passed to replies_sync. */
+function namedPosts(posts: string[] | undefined): string[] {
+  return (posts ?? []).map((p) => {
+    const urn = POST.exec(decoded(p))?.[0];
+    if (!urn) throw new LinkError(`${p.slice(0, 120)} names no post: pass a post URN or URL.`);
+    return urn;
+  });
+}
+
+/** Builds unique post and comment targets to sync. */
+function syncTargets(posts: string[] | undefined, mine: ReturnType<typeof ledgerTargets>): Target[] {
+  const postUrns = [...new Set([...namedPosts(posts), ...mine.posts.slice(-20)])];
+  return [
+    ...postUrns.map((urn) => ({ urn, kind: 'comment_on_my_post' as Kind })),
+    ...mine.comments.slice(-20).map((urn) => ({ urn, kind: 'reply_to_my_comment' as Kind })),
+  ];
+}
+
+/** Merges one API comment element into the board; returns true when it is a new item. */
+function mergeElement(all: Board, element: Element, target: Target, author: string, now: Date): boolean {
+  const urn = elementUrn(element, target.urn);
+  if (!urn || element.actor === author) return false;
+  const post = longComment(urn)?.post ?? target.urn;
+  const top = target.kind === 'reply_to_my_comment' ? target.urn : urn;
+  const isNew = !all.items[urn];
+  const prev = all.items[urn];
+  all.items[urn] = {
+    id: urn,
+    kind: target.kind,
+    source: 'api',
+    link: `${postUrl(post)}?commentUrn=${encodeURIComponent(top)}${top === urn ? '' : `&replyUrn=${encodeURIComponent(urn)}`}`,
+    post: { urn: post, url: postUrl(post), excerpt: prev?.post.excerpt ?? null },
+    comment: { urn, author_name: prev?.comment.author_name ?? null, author_headline: prev?.comment.author_headline ?? null, text: clip(element.message?.text), created_at: stamp(element.created?.time) },
+    parent: top === urn ? null : { urn: top, text: prev?.parent?.text ?? null },
+    reply_to: { post, parent: top },
+    added: prev?.added ?? now.toISOString(),
+  };
+  return isNew;
+}
+
+/** Fetches one target's comments, returning its elements or `'forbidden'` on a 403. */
+async function fetchTargetComments(session: Session, urn: string): Promise<Element[] | 'forbidden'> {
+  try {
+    const { json } = await session.send({
+      method: 'GET',
+      url: `${API}/v2/socialActions/${encodeURIComponent(urn)}/comments?count=${PAGE}`,
+      headers: apiHeaders(false),
+    });
+    return ((json as { elements?: Element[] } | null)?.elements ?? []) as Element[];
+  } catch (error) {
+    if (error instanceof LinkError && error.status === 403) return 'forbidden';
+    throw error;
+  }
+}
+
+/** Applies one target's fetched elements to the board and returns `{ found, truncated }`. */
+function applyTarget(all: Board, elements: Element[], target: Target, author: string, now: Date) {
+  let found = 0;
+  for (const element of elements) if (mergeElement(all, element, target, author, now)) found += 1;
+  return { found, truncated: elements.length >= PAGE };
+}
+
+/** Formats the final replies_sync summary payload. */
+function syncSummary(all: Board, total: number, skipped: string[], found: number, truncated: boolean, ledgerSkipped: number) {
+  return {
+    synced: true,
+    read: total - skipped.length,
+    found,
+    waiting: open(all).length,
+    ...(skipped.length ? { skipped } : {}),
+    ...(truncated ? { truncated: `A post had ${PAGE} or more comments; only its first page was read.` } : {}),
+    ...(ledgerSkipped ? { ledger_lines_skipped: ledgerSkipped } : {}),
+  };
+}
+
 /**
- * Reads comments through GET /v2/socialActions/{urn}/comments (comments-api, read 2026-11-26): on each post named and
- * each Linken post in the ledger, and the replies under each Linken comment. A read needs r_member_social, which
- * LinkedIn keeps closed to new apps, so a 403 writes LINKEN_HOME/comments-read-refused, and from then on this returns
- * the reason without a call. The member's own comments are left out. A dry run returns the requests.
+ * Reads comments through GET /v2/socialActions/{urn}/comments (comments-api, read 2026-11-26). A read needs
+ * r_member_social, which LinkedIn keeps closed to new apps, so a 403 writes LINKEN_HOME/comments-read-refused and
+ * directs members to replies_add, the primary supported workflow.
  */
 export async function repliesSync(input: { posts?: string[] }, config: Config, transport: Transport, now = new Date()) {
   const refused = refusedFile(config);
   const next = 'Paste comment links with replies_add: in LinkedIn, open the comment menu, Copy link to comment.';
   if (existsSync(refused)) return { synced: false, reason: `LinkedIn refused reading comments before. Delete ${refused} to try again.`, next };
   const mine = ledgerTargets(config);
-  const named = (input.posts ?? []).map((p) => {
-    const urn = POST.exec(decoded(p))?.[0];
-    if (!urn) throw new LinkError(`${p.slice(0, 120)} names no post: pass a post URN or URL.`);
-    return urn;
-  });
-  const targets = [...new Set([...named, ...mine.posts.slice(-20)])].map((urn) => ({ urn, kind: 'comment_on_my_post' as Kind }));
-  targets.push(...mine.comments.slice(-20).map((urn) => ({ urn, kind: 'reply_to_my_comment' as Kind })));
+  const targets = syncTargets(input.posts, mine);
   if (targets.length === 0) return { synced: false, reason: 'No posts to read: pass posts, or publish with Linken first.', next };
   const session = openSession(config, transport);
   const { author } = await whoAmI(session);
   const all = board(config);
   let found = 0;
   let readOne = false;
-  const skipped: string[] = [];
   let truncated = false;
+  const skipped: string[] = [];
   for (const target of targets) {
-    let json: unknown;
-    try {
-      ({ json } = await session.send({ method: 'GET', url: `${API}/v2/socialActions/${encodeURIComponent(target.urn)}/comments?count=${PAGE}`, headers: apiHeaders(false) }));
-    } catch (error) {
-      if (!(error instanceof LinkError) || error.status !== 403) throw error;
-      // A 403 before any read succeeded is the app lacking the scope; after one, it is this target only.
-      if (readOne) {
-        skipped.push(target.urn);
-        continue;
-      }
+    const elements = await fetchTargetComments(session, target.urn);
+    if (elements === 'forbidden') {
+      if (readOne) { skipped.push(target.urn); continue; }
       mkdirSync(config.home, { recursive: true, mode: 0o700 });
       writeFileSync(refused, `${now.toISOString()}\n`, { mode: 0o600 });
       return { synced: false, reason: 'LinkedIn does not let this app read comments (403: r_member_social is closed to new apps).', next };
     }
     readOne = true;
-    const elements = ((json as { elements?: Element[] } | null)?.elements ?? []) as Element[];
-    if (elements.length >= PAGE) truncated = true;
-    for (const element of elements) {
-      const urn = elementUrn(element, target.urn);
-      if (!urn || element.actor === author) continue;
-      const post = longComment(urn)?.post ?? target.urn;
-      const top = target.kind === 'reply_to_my_comment' ? target.urn : urn;
-      if (!all.items[urn]) found += 1;
-      all.items[urn] = {
-        id: urn,
-        kind: target.kind,
-        source: 'api',
-        link: `${postUrl(post)}?commentUrn=${encodeURIComponent(top)}${top === urn ? '' : `&replyUrn=${encodeURIComponent(urn)}`}`,
-        post: { urn: post, url: postUrl(post), excerpt: all.items[urn]?.post.excerpt ?? null },
-        comment: { urn, author_name: all.items[urn]?.comment.author_name ?? null, author_headline: all.items[urn]?.comment.author_headline ?? null, text: clip(element.message?.text), created_at: stamp(element.created?.time) },
-        parent: top === urn ? null : { urn: top, text: all.items[urn]?.parent?.text ?? null },
-        reply_to: { post, parent: top },
-        added: all.items[urn]?.added ?? now.toISOString(),
-      };
-    }
+    const res = applyTarget(all, elements, target, author, now);
+    found += res.found;
+    truncated = truncated || res.truncated;
   }
   if (session.planned) return { dry_run: true, requests: session.planned };
   writeJson(boardFile(config), all);
-  return { synced: true, read: targets.length - skipped.length, found, waiting: open(all).length, ...(skipped.length ? { skipped } : {}), ...(truncated ? { truncated: `A post had ${PAGE} or more comments; only its first page was read.` } : {}), ...(mine.skipped ? { ledger_lines_skipped: mine.skipped } : {}) };
+  return syncSummary(all, targets.length, skipped, found, truncated, mine.skipped);
 }
