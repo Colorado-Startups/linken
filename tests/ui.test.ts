@@ -61,8 +61,12 @@ test('UI HUD serves HTML without SVG, enforces asset traversal boundaries, and r
   }
 });
 
-test('bundled ui/index.html contains zero em dashes or SVG tags', () => {
+test('bundled ui/index.html contains zero em dashes, zero SVG tags, real textarea newlines, vertical drag, and dynamic risk styling', () => {
   const html = readFileSync(new URL('../ui/index.html', import.meta.url), 'utf8');
   assert.equal(/\u2014| \u2013 /.test(html), false);
   assert.equal(/<svg/i.test(html), false);
+  const textareaMatch = html.match(/<textarea id="postText"[^>]*>([\s\S]*?)<\/textarea>/);
+  assert.ok(textareaMatch && !textareaMatch[1].includes('\\n'), 'default #postText must use real newlines');
+  assert.match(html, /rotX\s*=\s*Math\.max/);
+  assert.match(html, /badge danger/);
 });

@@ -51,7 +51,10 @@ const WIT_PIVOTS = ['turns out', 'meanwhile', 'except', 'instead', 'ironically',
 const ABSOLUTIST_WORDS = ['always', 'never', '100%', 'impossible', 'guaranteed', 'everybody knows', 'proven fact', 'zero'];
 const HOSTILE_WORDS = ['scam', 'fake', 'clueless', 'zero clue', 'naive', 'nonsense', 'garbage', 'stupid'];
 const SPAM_PHRASES = ['dm me', 'check my profile', 'whatsapp', 'telegram', 'crypto signal', 'guaranteed returns', 'backlinks'];
-const STOP_WORDS = new Set(['that', 'this', 'with', 'from', 'your', 'have', 'more', 'will', 'about', 'what', 'when', 'into', 'they', 'their', 'make', 'build']);
+const STOP_WORDS = new Set([
+  'and', 'for', 'the', 'our', 'are', 'but', 'not', 'you', 'all', 'can', 'has', 'its', 'was', 'one', 'who', 'how',
+  'that', 'this', 'with', 'from', 'your', 'have', 'more', 'will', 'about', 'what', 'when', 'into', 'they', 'their', 'make', 'build',
+]);
 
 /** Clamps a numeric score cleanly into 0..100. */
 function clamp(value: number): number {

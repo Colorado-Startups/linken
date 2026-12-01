@@ -77,6 +77,15 @@ test('comment analyzer flags spam separately from genuine questions', () => {
   assert.equal(question.intent.kind, 'question');
   assert.equal(question.factCheck.assessment, 'opinion');
   assert.equal(question.rebuttalStrategy.recommendedMove, 'pivot_with_wit');
+
+  const cleanAngles = analyzeCommentRebuttal({
+    comment: 'This looks wrong.',
+    profile: { company: 'Guild and Labs', mission: 'Build open AI literacy for founders and builders in the city' },
+  });
+  const firstAngle = cleanAngles.rebuttalStrategy.missionAngles[0] ?? '';
+  for (const sw of ['and', 'for', 'the', 'our']) {
+    assert.equal(new RegExp(`\\b${sw}\\b`).test(firstAngle.replace(/^Bridge back to:\s*/i, '')), false, `stopword leaked: ${sw}`);
+  }
 });
 
 test('MCP server exposes post_analyze and comment_analyze over tools/call', async () => {
