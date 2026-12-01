@@ -42,6 +42,12 @@
           ]
         },
         {
+          "doc": "skills/linken-groups/SKILL.md",
+          "area": [
+            "src/groups.ts"
+          ]
+        },
+        {
           "doc": ".agents/skills/linken-post/SKILL.md",
           "area": [
             "src/linkedin.ts",
@@ -76,6 +82,12 @@
           "doc": ".agents/skills/linken-grow/SKILL.md",
           "area": [
             "src/grow.ts"
+          ]
+        },
+        {
+          "doc": ".agents/skills/linken-groups/SKILL.md",
+          "area": [
+            "src/groups.ts"
           ]
         },
         {

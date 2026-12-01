@@ -11,7 +11,7 @@ import { loadRules, normUrl, type Rules } from './rater.ts';
 import { levelOf, liveVerdict, queueLevels } from './levels.ts';
 
 type Env = Record<string, string | undefined>;
-interface Event {
+export interface Event {
   time: string;
   url: string;
   action: string;
@@ -24,7 +24,7 @@ const IDLE_MS = 30 * 60_000;
 const events = (config: Config): Event[] => readJson<Event[]>(removalsFile(config), () => []);
 
 /** The halt file: LINKEN_HALT_FILE, or `halt` in LINKEN_HOME when it is unset. */
-const haltPath = (env: Env, config: Config): string => env.LINKEN_HALT_FILE || join(config.home, 'halt');
+export const haltPath = (env: Env, config: Config): string => env.LINKEN_HALT_FILE || join(config.home, 'halt');
 
 /** Throws while the halt file exists: every LinkedIn action stops until a person deletes it. */
 export function refuseWhileHalted(env: Env, config: Config): void {
@@ -51,7 +51,7 @@ export function connectionsList(input: { tier?: string; reason?: string; limit: 
 }
 
 /** Writes the halt file: every LinkedIn action stops until a person deletes it. */
-function writeHalt(time: string, note: string | undefined, config: Config, env: Env): void {
+export function writeHalt(time: string, note: string | undefined, config: Config, env: Env): void {
   const file = haltPath(env, config);
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
   writeFileSync(file, `${time}\n${note ?? 'LinkedIn warning'}\n`, { mode: 0o600 });
@@ -88,10 +88,10 @@ export function connectionsMark(input: { url: string; action: string; note?: str
 const lowered = (raw: string | undefined, builtin: number): number => (/^[1-9]\d*$/.test(raw ?? '') ? Math.min(builtin, Number(raw)) : builtin);
 
 /** The pace: day 1 to 3 since the last warning 25 a day, 4 to 7 50, 8 on 80; a sitting is 25, or 40 from day 8. */
-export function pace(all: Event[], now: Date, env: Env = {}) {
+export function pace(all: Event[], now: Date, env: Env = {}, actions = ['removed']) {
   const warned = all.findLastIndex((e) => e.action === 'warning');
   const since = all.slice(warned + 1);
-  const removed = since.filter((e) => e.action === 'removed');
+  const removed = since.filter((e) => actions.includes(e.action));
   const today = day(now);
   const days = new Set(removed.map((e) => day(e.time)));
   days.add(today);
