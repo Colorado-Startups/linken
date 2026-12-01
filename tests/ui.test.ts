@@ -2,7 +2,7 @@
 // Zelda 3D Visual HUD HTTP server tests: loopback binding, zero SVG rule, asset path safety, and live/dry API endpoints.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { startUiServer } from '../src/ui.ts';
 import { liveConfig } from './fake-linkedin.ts';
@@ -93,8 +93,61 @@ test('UI HUD serves HTML without SVG, enforces asset traversal boundaries, and r
       body: JSON.stringify({ comment: 'ShopBot always fails in 90% of factories.' }),
     });
     assert.equal(commentRes.status, 200);
-    const comment = (await commentRes.json()) as { factCheck: { assessment: string } };
+    const comment = (await commentRes.json()) as {
+      factCheck: { assessment: string };
+      trollCombat: { bossHp: number; moves: Array<{ id: string; hpDelta: number; heartDelta: number; trap: boolean }> };
+    };
     assert.equal(comment.factCheck.assessment, 'unverified_claim');
+    assert.equal(comment.trollCombat.bossHp, 100);
+    assert.ok(comment.trollCombat.moves.some((m) => m.hpDelta === -65 && !m.trap));
+    assert.ok(comment.trollCombat.moves.some((m) => m.heartDelta === -1 && m.trap));
+
+    const hookRes = await fetch(`${srv.url}/api/hookshot`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text: 'Read more https://example.com/guide today' }),
+    });
+    assert.equal(hookRes.status, 200);
+    const hook = (await hookRes.json()) as { cleanedText: string; firstComment: string; urls: string[] };
+    assert.equal(hook.cleanedText, 'Read more today');
+    assert.deepEqual(hook.urls, ['https://example.com/guide']);
+    assert.match(hook.firstComment, /https:\/\/example\.com\/guide/);
+
+    const logSave = await fetch(`${srv.url}/api/post-log`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ title: 'Hyrule Trial', pillar: 'ShopBot', impressions: 650, comments: 4, reactions: 19 }),
+    });
+    assert.equal(logSave.status, 200);
+    const saved = (await logSave.json()) as { summary: { posts: number; rareDrops: number } };
+    assert.equal(saved.summary.posts, 1);
+    assert.equal(saved.summary.rareDrops, 1);
+    assert.equal(statSync(join(config.home, 'post-log.json')).mode & 0o777, 0o600);
+    const logGet = await (await fetch(`${srv.url}/api/post-log`)).json() as { entries: Array<{ title: string }> };
+    assert.equal(logGet.entries[0]?.title, 'Hyrule Trial');
+
+    const hookEmpty = await (await fetch(`${srv.url}/api/hookshot`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text: 'Pure note with zero links' }),
+    })).json() as { urls: string[]; firstComment: string };
+    assert.deepEqual(hookEmpty.urls, []);
+    assert.equal(hookEmpty.firstComment, '');
+
+    for (const [sample, expectId] of [
+      ['DM me on whatsapp for crypto signal!', 'spam_bot'],
+      ['Total garbage scam and clueless post.', 'bad_faith_bait'],
+      ['Great point, curious how that ran offline?', 'allied_signal'],
+    ] as const) {
+      const tcRes = await (await fetch(`${srv.url}/api/analyze-comment`, {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ comment: sample }),
+      })).json() as { trollCombat: { archetypeId: string } };
+      assert.equal(tcRes.trollCombat.archetypeId, expectId);
+    }
+
+    writeFileSync(join(config.home, 'post-log.json'), '{bad json');
+    const badLog = await fetch(`${srv.url}/api/post-log`);
+    assert.equal(badLog.status, 400);
   } finally {
     await srv.close();
   }
