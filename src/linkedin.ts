@@ -9,7 +9,7 @@
 import { execFile, spawn } from 'node:child_process';
 import { childEnv, LinkError, type Config, type HelperResult, type Transport } from './core.ts';
 import { lastLedgerLines, readHomeText } from './ledger.ts';
-import { API_VERSION, TOKEN_INVALID, openSession, whoAmI, where } from './session.ts';
+import { API_VERSION, openSession, whoAmI, where } from './session.ts';
 
 const TOKEN_MISSING =
   "The LinkedIn helper had no usable token. Generate one in LinkedIn's Token Generator and store it (about 1 minute), and check that LINKEN_HELPER_CMD starts the helper through the key tool.";
