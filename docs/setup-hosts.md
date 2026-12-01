@@ -57,6 +57,28 @@ Or invoke directly from a local clone without `npx`, or open the local Linken 3D
 }
 ```
 
+## Ollama Desktop, Microsoft Copilot & Harvey Recipes
+
+| Client / Workflow | How to Connect Linken | Notes |
+| --- | --- | --- |
+| **Ollama Desktop** (Open-Weight) | Configure `~/.ollama/mcp_config.json` (or `mcphost`) with the standard `mcpServers.linken` entry below so local open-weight models read `.agents/skills/` with zero cloud LLM keys. | Auto-detected by Linken Pro `--all-hosts`. |
+| **Microsoft Copilot** | Register Linken as a local stdio MCP server (`npx linken`) in Copilot's MCP server configuration. | Keeps Keychain tokens isolated in `linken-linkedin`. |
+| **Harvey** (Enterprise Legal) | Attach Linken as a local stdio MCP server (`mcpServers.linken`) inside Harvey's workspace MCP settings with `LINKEN_DRY_RUN=1` during dry runs. | Every live send still requires clicking Publish in the approval dialog. |
+
+```json
+{
+  "mcpServers": {
+    "linken": {
+      "command": "npx",
+      "args": ["-y", "linken"],
+      "env": {
+        "LINKEN_HELPER_CMD": "[\"/bin/sh\",\"-c\",\"LINKEDIN_ACCESS_TOKEN=\\\"$(/usr/bin/security find-generic-password -s linken-linkedin -w)\\\" exec /usr/local/bin/linken-linkedin\"]"
+      }
+    }
+  }
+}
+```
+
 ## Environment & Optional Files
 
 | Variable | Needed | Meaning |
