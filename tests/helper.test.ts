@@ -18,7 +18,7 @@ const POST = {
 
 interface Sent {
   url: string;
-  init: { method: string; headers: Record<string, string>; body: unknown; redirect: string };
+  init: { method: string; headers: Record<string, string>; body: unknown; redirect: string; signal?: AbortSignal };
 }
 
 /** The three things the helper touches, faked, with a record of what it did with each. */
@@ -142,7 +142,7 @@ test('a caller-supplied Authorization is rejected in any case, and the helper ad
   assert.equal(sent[0].init.body, JSON.stringify(POST.json));
 });
 
-test('the gate: reads, upload registrations and file uploads pass; every other request needs approval', () => {
+test('the gate: reads and upload registrations pass; every other request (including file uploads) needs approval', () => {
   const api = 'https://api.linkedin.com';
   const share = 'urn%3Ali%3Ashare%3A1';
   const table: [boolean, Record<string, unknown>][] = [
@@ -153,8 +153,8 @@ test('the gate: reads, upload registrations and file uploads pass; every other r
     [false, { method: 'POST', url: `${api}/rest/videos?action=initializeUpload`, json: {} }],
     [false, { method: 'POST', url: `${api}/rest/videos?action=finalizeUpload`, json: {} }],
     [false, { method: 'POST', url: `${api}/v2/assets?action=registerUpload`, json: {} }],
-    [false, { method: 'PUT', url: 'https://www.linkedin.com/dms-uploads/IMG1/uploaded-image/0?ut=x', file: '/tmp/a.png' }],
-    [false, { method: 'PUT', url: `${api}/mediaUpload/IMG1/feedshare-uploadedImage/0?ca=x`, file: '/tmp/a.png' }],
+    [true, { method: 'PUT', url: 'https://www.linkedin.com/dms-uploads/IMG1/uploaded-image/0?ut=x', file: '/tmp/a.png' }],
+    [true, { method: 'PUT', url: `${api}/mediaUpload/IMG1/feedshare-uploadedImage/0?ca=x`, file: '/tmp/a.png' }],
     [true, { method: 'POST', url: `${api}/rest/posts`, json: {} }],
     [true, { method: 'DELETE', url: `${api}/rest/posts/${share}` }],
     [true, { method: 'POST', url: `${api}/rest/posts/${share}`, json: { patch: {} } }],
@@ -194,7 +194,7 @@ test('the dialog arguments: a fixed script, then the message and the title as se
   assert.ok(!args[1].includes('publish" & left'), 'the text is never inside the script');
   assert.match(args[1], /^on run argv\nset answer to display dialog \(item 1 of argv\) with title \(item 2 of argv\)/);
   assert.match(args[1], /buttons \{"Cancel", "Publish"\} default button "Cancel" cancel button "Cancel"/);
-  assert.match(args[1], /giving up after 600/);
+  assert.match(args[1], /giving up after 120/);
   assert.ok(args[2].endsWith(hostile), 'quotes, backslashes and newlines arrive unchanged');
   assert.ok(!args[2].startsWith('-') && !args[3].startsWith('-'), 'no argument can be read as an option');
   assert.equal(args[3], 'Linken: send this to LinkedIn?');
@@ -217,14 +217,19 @@ test('the dialog message names the request, the author, the media and the text w
   );
 
   const withMedia = { ...POST.json, content: { media: { id: 'urn:li:document:DOC1', title: 'Deck' } } };
-  assert.match(dialogArgs(validateSpec({ ...POST, json: withMedia }))[2], /\nMedia: attached \(urn:li:document:DOC1\)\n/);
+  assert.match(dialogArgs(validateSpec({ ...POST, json: withMedia }))[2], /\nMedia: attached \(urn:li:document:DOC1, title: Deck\)\n/);
 });
 
-test('a long text shows its first 700 characters and its full length; control characters are replaced', () => {
-  const long = `${'é'.repeat(699)}🚀${'x'.repeat(300)}`;
+test('a long text shows up to 3,000 characters and its full length; control characters are replaced', () => {
+  const full3000 = 'a'.repeat(3000);
+  const [, , fullMsg] = dialogArgs(validateSpec({ ...POST, json: { ...POST.json, commentary: full3000 } }));
+  assert.match(fullMsg, /\nText, 3000 characters:\n/);
+  assert.ok(fullMsg.endsWith(full3000));
+
+  const long = `${'é'.repeat(2999)}🚀${'x'.repeat(300)}`;
   const [, , message] = dialogArgs(validateSpec({ ...POST, json: { ...POST.json, commentary: long } }));
-  assert.match(message, /\nText, first 700 of 1000 characters:\n/);
-  assert.ok(message.endsWith(`${'é'.repeat(699)}🚀`), 'cut on a character, never inside one');
+  assert.match(message, /\nText, first 3000 of 3300 characters:\n/);
+  assert.ok(message.endsWith(`${'é'.repeat(2999)}🚀`), 'cut on a character, never inside one');
 
   const [, , odd] = dialogArgs(validateSpec({ ...POST, json: { ...POST.json, commentary: 'a\u0000b\u001bc\td\ne' } }));
   assert.ok(odd.endsWith('a\uFFFDb\uFFFDc\td\ne'));
@@ -272,7 +277,7 @@ test('askHuman runs /usr/bin/osascript without a shell or the token, and only "P
       done(error, stdout);
     };
     assert.equal(await askHuman(['-e', 'script', 'message', 'title'], fake as never), expected, JSON.stringify(stdout));
-    assert.deepEqual(calls, [['/usr/bin/osascript', ['-e', 'script', 'message', 'title'], { env: {}, timeout: 630_000 }]]);
+    assert.deepEqual(calls, [['/usr/bin/osascript', ['-e', 'script', 'message', 'title'], { env: {}, timeout: 130_000 }]]);
   }
 });
 
@@ -292,16 +297,16 @@ test('approved: the request is sent once, and the result carries the post URN', 
   assert.equal(code, 0);
   assert.deepEqual(output, { status: 201, headers: { 'x-restli-id': 'urn:li:share:1' }, body: null });
   assert.equal(sent.length, 1);
+  assert.ok(sent[0].init.signal instanceof AbortSignal);
   assert.equal(asked.length, 1);
 });
 
-test('a read, an upload registration and a file upload are sent without a dialog', async () => {
+test('a read and an upload registration are sent without a dialog; a file upload requires approval', async () => {
   const registration = { value: { uploadUrl: 'https://www.linkedin.com/dms-uploads/IMG1/uploaded-image/0?ut=x', image: 'urn:li:image:IMG1' } };
-  const { deps, sent, asked, read } = world({ file: 'png bytes', respond: () => Response.json(registration) });
+  const { deps, sent, asked, read } = world({ approve: true, file: 'png bytes', respond: () => Response.json(registration) });
   const specs = [
     { method: 'GET', url: 'https://api.linkedin.com/v2/userinfo' },
     { method: 'POST', url: 'https://api.linkedin.com/rest/images?action=initializeUpload', json: { initializeUploadRequest: { owner: 'urn:li:person:x' } } },
-    { method: 'PUT', url: 'https://www.linkedin.com/dms-uploads/IMG1/uploaded-image/0?ut=x', file: '/tmp/chart.png' },
   ];
   for (const spec of specs) {
     const { code, output } = await helper(spec, deps);
@@ -309,11 +314,19 @@ test('a read, an upload registration and a file upload are sent without a dialog
     assert.deepEqual(output.body, registration, 'the registration body, with its upload URL, is kept');
   }
   assert.equal(asked.length, 0);
+
+  const upload = { method: 'PUT', url: 'https://www.linkedin.com/dms-uploads/IMG1/uploaded-image/0?ut=x', file: '/tmp/chart.png' };
+  assert.equal((await helper(upload, deps)).code, 0);
+  assert.equal(asked.length, 1);
+  assert.match(asked[0][2], /File: \/tmp\/chart\.png \(9 bytes\)/);
   assert.equal(sent.length, 3);
   assert.deepEqual(read, ['/tmp/chart.png']);
   assert.equal(Buffer.from(sent[2].init.body as Uint8Array).toString(), 'png bytes');
   assert.deepEqual(sent[2].init.headers, { Authorization: `Bearer ${TOKEN}` });
   assert.equal(sent[1].init.headers['Content-Type'], 'application/json', 'a JSON body gets its content type');
+
+  const refusedUpload = await helper(upload, world({ approve: false, file: 'png bytes' }).deps);
+  assert.equal(refusedUpload.code, EXIT.notApproved);
 });
 
 test('the token never appears in the output, whatever LinkedIn or the network says', async () => {
