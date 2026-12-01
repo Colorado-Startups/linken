@@ -8,7 +8,7 @@ import { parseCsv, records } from './csv.ts';
 import { waitingThreads, writeInbox } from './inbox.ts';
 import { childEnv, LinkError, type Config } from './core.ts';
 import { hasWord, loadKeep, loadRules, normUrl, rate, type Keep, type Row, type Rules } from './rater.ts';
-import { connectionsFile, readConnections, writeJson, type Connection } from './store.ts';
+import { connectionsFile, readConnections, StateCorruptError, writeJson, type Connection } from './store.ts';
 
 type Env = Record<string, string | undefined>;
 
@@ -72,9 +72,25 @@ async function exportDir(path: string, config: Config, env: Env): Promise<string
   return dir;
 }
 
-/** Who the owner is: LINKEN_OWNER_URL, or the most frequent sender in the messages. */
-function ownerOf(messages: Message[], env: Env): string {
+/** Finds a sender or recipient URL matching `fullName` in `messages`, or falls back to `fullName`. */
+function findOwnerKeyInMessages(messages: Message[], fullName: string): string {
+  const senderMatch = messages.find((m) => (m.from ?? '').trim().toLowerCase() === fullName);
+  if (senderMatch) return keyOf(senderMatch);
+  for (const m of messages) {
+    if ((m.to ?? '').trim().toLowerCase() !== fullName) continue;
+    const to = (m['recipient profile urls'] ?? '').split(',').map(normUrl).filter(Boolean);
+    if (to.length === 1) return to[0];
+  }
+  return fullName;
+}
+
+/** Who the owner is: LINKEN_OWNER_URL, Profile.csv First+Last name, or most frequent sender in messages. */
+function ownerOf(messages: Message[], env: Env, profileRows: Message[] = []): string {
   if (env.LINKEN_OWNER_URL) return normUrl(env.LINKEN_OWNER_URL);
+  const first = (profileRows[0]?.['first name'] ?? '').trim();
+  const last = (profileRows[0]?.['last name'] ?? '').trim();
+  const fullName = `${first} ${last}`.trim().toLowerCase();
+  if (fullName) return findOwnerKeyInMessages(messages, fullName);
   const counts = new Map<string, number>();
   for (const m of messages) counts.set(keyOf(m), (counts.get(keyOf(m)) ?? 0) + 1);
   return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '';
@@ -143,13 +159,13 @@ function endorsedIn(files: Map<string, string>): Set<string> {
   return endorsed;
 }
 
-/** The connections of an earlier load by URL, so a re-load keeps the owner's marks and states; none on a first load. */
+/** The connections of an earlier load by URL, so a re-load keeps marks/states; propagates StateCorruptError. */
 function priorConnections(config: Config): Map<string, Connection> {
   const prior = new Map<string, Connection>();
   try {
     for (const c of readConnections(config)) if (c.url) prior.set(c.url, c);
-  } catch {
-    // a first load
+  } catch (error) {
+    if (error instanceof StateCorruptError) throw error;
   }
   return prior;
 }
@@ -206,9 +222,10 @@ export async function archiveLoad(input: { path: string }, config: Config, env: 
   const carries = (key: string) => people.some((p) => (p[key] ?? '') !== '');
   const has = { company: carries('company'), position: carries('position') };
 
-  // Messages: who the owner is (the most frequent sender, or LINKEN_OWNER_URL), then per person what was sent and received.
+  // Messages: owner from LINKEN_OWNER_URL, Profile.csv, or most frequent sender; then per-person signals.
+  const profileRows = table('profile.csv', 'first name');
   const messages = table('messages.csv', 'conversation id');
-  const owner = ownerOf(messages, env);
+  const owner = ownerOf(messages, env, profileRows);
   const threads = groupThreads(messages);
   const { signals, dates } = messageSignals(threads, owner, rules);
   const inbox = waitingThreads(threads, (m) => keyOf(m) === owner);

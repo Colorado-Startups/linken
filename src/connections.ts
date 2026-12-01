@@ -7,7 +7,7 @@ import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { LinkError, type Config } from './core.ts';
 import { connectionsFile, readConnections, readJson, writeJson, type Connection } from './store.ts';
-import { loadRules, normUrl } from './rater.ts';
+import { loadRules, normUrl, utcDaysBetween, type Rules } from './rater.ts';
 import { levelOf, liveVerdict, queueLevels } from './levels.ts';
 
 type Env = Record<string, string | undefined>;
@@ -33,11 +33,8 @@ export function refuseWhileHalted(env: Env, config: Config): void {
 }
 
 const name = (c: Connection) => `${c.first} ${c.last}`.trim();
-/** The LOCAL calendar date (YYYY-MM-DD) of a time, so a day ends at the owner's midnight, not at UTC midnight. */
-const day = (time: string | Date) => {
-  const d = new Date(time);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-};
+/** The UTC calendar date (YYYY-MM-DD) of a time so cap ramps and day counts stay timezone-independent. */
+const day = (time: string | Date) => new Date(time).toISOString().slice(0, 10);
 
 /** One page of the loaded connections that have no state, optionally only one tier or one reason. */
 export function connectionsList(input: { tier?: string; reason?: string; limit: number; offset: number }, config: Config) {
@@ -145,48 +142,59 @@ function notThisProfile(c: Connection, page: Page): string | undefined {
   return undefined;
 }
 
-/** REMOVE or SKIP for one page against its stored connection (undefined when the URL is not loaded). */
-function verdictFor(c: Connection | undefined, page: Page, env: Env) {
+/** REMOVE or SKIP for one page against its stored connection using pre-loaded rules. */
+function verdictFor(c: Connection | undefined, page: Page, rules: Rules) {
   const skip = (reason: string) => ({ verdict: 'SKIP', reason });
   if (!c) return skip('not in the loaded connections');
   if (c.state) return skip(`already ${c.state}`);
   const mismatch = notThisProfile(c, page);
   if (mismatch) return skip(mismatch);
-  return liveVerdict(c, page, loadRules(env));
+  return liveVerdict(c, page, rules);
 }
 
 /** REMOVE or SKIP for one profile page, from what the page shows. The export has no location or headline. */
 export function connectionsCheck(input: Page, config: Config, env: Env) {
-  return verdictFor(readConnections(config).find((r) => r.url === normUrl(input.url)), input, env);
+  return verdictFor(readConnections(config).find((r) => r.url === normUrl(input.url)), input, loadRules(env));
 }
 
-/** One verdict per row of one screen of the Connections list. List rows are 1st degree by definition, and a missing location is allowed. Records nothing. */
+/** One verdict per row of one screen of the Connections list using a single rules load. */
 export function connectionsCheckList(input: { rows: Omit<Page, 'degree'>[] }, config: Config, env: Env) {
   const all = readConnections(config);
-  return { verdicts: input.rows.map((r) => ({ url: r.url, ...verdictFor(all.find((c) => c.url === normUrl(r.url)), r, env) })) };
+  const rules = loadRules(env);
+  return { verdicts: input.rows.map((r) => ({ url: r.url, ...verdictFor(all.find((c) => c.url === normUrl(r.url)), r, rules) })) };
 }
 
 const countOf = (values: string[]) => values.reduce<Record<string, number>>((n, v) => ((n[v] = (n[v] ?? 0) + 1), n), {});
 
-/** The state of the clean-up in one call: counts, the queue, today's and this sitting's progress against the caps, and the last warning. */
+/** The state of the clean-up in one call: counts, queue, 30k capacity headroom, caps, and last warning. */
 export function connectionsSummary(config: Config, env: Env) {
   const rows = readConnections(config);
   const rules = loadRules(env);
   const all = events(config);
-  const p = pace(all, new Date(), env);
+  const now = new Date();
+  const p = pace(all, now, env);
   const warning = all.findLast((e) => e.action === 'warning')?.time;
-  const days = (iso: string) => Math.round((Date.parse(`${day(new Date())}T00:00:00Z`) - Date.parse(`${day(iso)}T00:00:00Z`)) / 86_400_000);
+  const active = rows.filter((c) => !c.state).length;
+  const queue = rows.filter((c) => !c.state && c.url && queueLevels(rules).includes(levelOf(c, rules)[0])).length;
+  const limit = rules.connection_limit ?? 30_000;
   return {
     by_tier: countOf(rows.map((c) => c.tier)),
     by_reason: countOf(rows.map((c) => c.reason)),
     by_state: countOf(rows.flatMap((c) => (c.state ? [c.state] : []))),
     by_level: countOf(rows.filter((c) => !c.state).map((c) => levelOf(c, rules)[0])),
-    queue: rows.filter((c) => !c.state && c.url && queueLevels(rules).includes(levelOf(c, rules)[0])).length,
+    queue,
+    capacity: {
+      limit,
+      active,
+      headroom: Math.max(0, limit - active),
+      pct: Math.round((active / limit) * 1000) / 10,
+      prune: Math.max(queue, Math.max(0, active - (limit - 500))),
+    },
     today: { done: p.doneToday, cap: p.dailyCap },
     sitting: { done: p.doneSitting, cap: p.sittingCap },
     last_removed: all.findLast((e) => e.action === 'removed')?.time ?? null,
     last_warning: warning ?? null,
-    days_since_warning: warning ? days(warning) : null,
+    days_since_warning: warning ? utcDaysBetween(day(warning), now) : null,
     halted: existsSync(haltPath(env, config)),
   };
 }

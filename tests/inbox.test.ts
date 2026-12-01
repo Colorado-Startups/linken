@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { threadLink } from '../src/inbox.ts';
+import { threadLink, triageThread } from '../src/inbox.ts';
 import { liveConfig, tempDir } from './fake-linkedin.ts';
 import { call } from './rpc.ts';
 
@@ -83,4 +83,24 @@ test('reply_open copies and opens, falls back to messaging search, honours dry r
   assert.match((await tool('reply_open', { thread: 'c2', text: 'Hi' })).text, /Halted/);
   assert.equal(opened.length, 4, 'neither the dry run nor the halted call touched the desk');
   assert.equal(threadLink('../x'), 'https://www.linkedin.com/messaging/');
+});
+
+test('triageThread and inbox_next flag spam, mission leads, low-signal notes, and unverified claims', async () => {
+  const { dir, load, config, tool } = setup();
+  mkdirSync(config.home, { recursive: true });
+  writeFileSync(join(config.home, 'mission.json'), JSON.stringify({ company: 'Northstar', products: ['ShopBot'] }));
+  load([
+    msg('m1', 'Cy', 'Olive', '08', 'Want a ShopBot pilot at our factory? 95% of shops always fail without it.'),
+    msg('s1', 'Sal', 'Olive', '09', 'Crypto signal guaranteed returns! DM me on WhatsApp.'),
+  ]);
+  await tool('archive_load', { path: dir });
+  const out = (await tool('inbox_next', { limit: 10 })).json;
+  const spam = out.threads.find((t: { id: string }) => t.id === 's1');
+  const lead = out.threads.find((t: { id: string }) => t.id === 'm1');
+  assert.equal(spam.triage.cat, 'spam');
+  assert.equal(spam.triage.move, 'ignore_or_archive');
+  assert.equal(lead.triage.cat, 'mission_lead');
+  assert.equal(lead.triage.risk, 'unverified_claim');
+  assert.ok(lead.triage.hits.includes('shopbot'));
+  assert.equal(triageThread({ title: '', messages: [{ from: 'A', date: '', text: 'Congrats!' }] }, {}).cat, 'low_signal');
 });
