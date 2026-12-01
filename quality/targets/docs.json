@@ -101,6 +101,8 @@
           "doc": "docs/setup-hosts.md",
           "area": [
             "src/cli.ts",
+            "src/ui.ts",
+            "ui/index.html",
             "src/gates.ts",
             "src/server.ts",
             "src/session.ts",

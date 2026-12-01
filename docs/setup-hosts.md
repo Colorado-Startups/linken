@@ -38,7 +38,7 @@ Use the installed `linken-linkedin` path (`~/.local/bin/linken-linkedin` for def
 }
 ```
 
-Or invoke directly from a local clone without `npx`:
+Or invoke directly from a local clone without `npx`, or open the local Zelda 3D Visual HUD (`npx linken ui` -> `http://127.0.0.1:4173`):
 
 ```json
 {

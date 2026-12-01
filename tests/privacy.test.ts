@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 
 const files = execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8' }).split('\0').filter(Boolean);
 const BAD_PATH = /(^|\/)(Connections|messages|Invitations)\.csv$|\.zip$/i;
-const IMAGE = /\.(png|jpe?g|gif|webp|ico|icns|pdf)$/i;
+const IMAGE = /\.(png|jpe?g|gif|webp|ico|icns|pdf|mp4|webm|glb)$/i;
 const PROFILE = /linkedin\.com\/in\/(?!example-)[^\s"'`)\]/?]/i;
 
 test('no tracked export file', () => {

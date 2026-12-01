@@ -2,15 +2,26 @@
 // SPDX-License-Identifier: Apache-2.0
 // Host-agnostic Linken CLI entry (`npx linken` / `linken serve` / `--version` / `--help`).
 import { readFileSync, realpathSync } from 'node:fs';
+import { configFrom } from './core.ts';
 import { startServer } from './server.ts';
+import { startUiServer } from './ui.ts';
 
 const HELP = `Linken: host-agnostic LinkedIn MCP server & tools (Node >= 26)
 
 Usage:
   linken              Start the MCP server over stdio
   linken serve        Start the MCP server over stdio
+  linken ui [--port]  Start the local Zelda 3D Visual HUD (default port 4173)
   linken --version    Print the installed version
   linken --help       Show this help table`;
+
+/** Parses optional `--port <number>` from CLI args. */
+function parsePort(args: string[]): number {
+  const idx = args.indexOf('--port');
+  if (idx < 0 || !args[idx + 1]) return 4173;
+  const parsed = Number(args[idx + 1]);
+  return Number.isInteger(parsed) && parsed >= 0 && parsed <= 65535 ? parsed : 4173;
+}
 
 /** Reads the package version from package.json beside src/. */
 export function readPackageVersion(): string {
@@ -18,7 +29,7 @@ export function readPackageVersion(): string {
   return (JSON.parse(raw) as { version: string }).version;
 }
 
-/** Executes one CLI invocation; returns exit code (or null when stdio server keeps running). */
+/** Executes one CLI invocation; returns exit code (or null when server/HUD keeps running). */
 export async function runCli(
   argv: string[],
   io: { out: (s: string) => void; err: (s: string) => void } = { out: console.log, err: console.error },
@@ -34,6 +45,11 @@ export async function runCli(
   }
   if (!cmd || cmd === 'serve') {
     await startServer(process.env);
+    return null;
+  }
+  if (cmd === 'ui') {
+    const hud = await startUiServer({ config: configFrom(process.env), env: process.env, port: parsePort(argv.slice(1)) });
+    io.out(`Linken Zelda 3D HUD listening at ${hud.url}`);
     return null;
   }
   io.err(`Unknown command "${cmd}". Run "linken --help" for usage.`);
