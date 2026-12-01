@@ -2,10 +2,10 @@
 // One tool call's way to reach LinkedIn: live through a transport, or a dry run that only collects the specs. Also the
 // pieces every request shares: the pinned API version, the headers, the error for a failed answer, and whoAmI, the
 // signed-in member. Like linkedin.ts, it never calls fetch and never holds the token.
-import apiVersion from '../quality/api-version.json' with { type: 'json' };
+import apiVersion from './api-version.json' with { type: 'json' };
 import { LinkError, type Config, type Spec, type Transport } from './core.ts';
 
-/** The pinned `Linkedin-Version`, from quality/api-version.json (tests/version.test.ts watches its sunset). */
+/** The pinned `Linkedin-Version`, from src/api-version.json (tests/version.test.ts watches its sunset). */
 export const API_VERSION: string = apiVersion.version;
 
 /** The host every API call goes to. */
@@ -73,7 +73,7 @@ async function sendLive(transport: Transport, spec: Spec): Promise<Reply> {
   if (result.status >= 200 && result.status < 300) {
     return { id: result.headers['x-restli-id'] ?? null, json: result.body };
   }
-  if (result.status === 401) throw new LinkError(TOKEN_INVALID, 401);
+  if (result.status === 401) throw new LinkError(TOKEN_INVALID, 401, 'TOKEN_INVALID');
   const said = (field(result.body, 'message') ?? 'nothing').slice(0, 300);
   if (result.status === 403 && new URL(spec.url).pathname.startsWith('/rest/')) {
     throw new LinkError(

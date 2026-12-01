@@ -8,13 +8,17 @@ import { join } from 'node:path';
 /** The only variables a process the server starts gets from it. Never the token, NODE_OPTIONS, BASH_ENV or ENV. */
 const CHILD_ENV = ['HOME', 'USER', 'LOGNAME', 'PATH', 'TMPDIR'];
 
+export type LinkErrorCode = 'TOKEN_MISSING' | 'TOKEN_INVALID' | 'TOKEN_IN_ENV' | 'HELPER_ERROR' | 'API_ERROR' | 'HALTED';
+
 /** A failure whose message is safe to show and names the fix. `status` is LinkedIn's HTTP status, when there was one. */
 export class LinkError extends Error {
   status: number | undefined;
+  code: LinkErrorCode | undefined;
 
-  constructor(message: string, status?: number) {
+  constructor(message: string, status?: number, code?: LinkErrorCode) {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 

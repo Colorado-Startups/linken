@@ -9,7 +9,7 @@
 import { execFile, spawn } from 'node:child_process';
 import { childEnv, LinkError, type Config, type HelperResult, type Transport } from './core.ts';
 import { lastLedgerLines, readHomeText } from './ledger.ts';
-import { API_VERSION, TOKEN_INVALID, openSession, whoAmI, where } from './session.ts';
+import { API_VERSION, openSession, whoAmI, where } from './session.ts';
 
 const TOKEN_MISSING =
   "The LinkedIn helper had no usable token. Generate one in LinkedIn's Token Generator and store it (about 1 minute), and check that LINKEN_HELPER_CMD starts the helper through the key tool.";
@@ -39,7 +39,7 @@ function helperCommand(raw: string | undefined): string[] {
  * with it.
  */
 export function refuseToken(env: Record<string, string | undefined>): void {
-  if (env.LINKEDIN_ACCESS_TOKEN) throw new LinkError(TOKEN_IN_SERVER_ENV);
+  if (env.LINKEDIN_ACCESS_TOKEN) throw new LinkError(TOKEN_IN_SERVER_ENV, undefined, 'TOKEN_IN_ENV');
 }
 
 /** What the helper wrote on stdout, parsed; empty when there was no JSON, so the exit code alone decides. */
@@ -86,7 +86,7 @@ function helperExit(code: number | null, result: Partial<HelperResult> & { error
     case 3:
       throw new LinkError('You cancelled in the approval dialog. Nothing was sent.');
     case 4:
-      throw new LinkError(TOKEN_MISSING);
+      throw new LinkError(TOKEN_MISSING, undefined, 'TOKEN_MISSING');
     case 5:
       throw new LinkError(
         `Could not reach LinkedIn (${where(spec)}). Check the network. If this was the post itself, check the profile before trying again.`,
@@ -173,7 +173,7 @@ export async function linkStatus(
     const stored = await storedAt();
     return { ...me, token_works: true, ...(stored && tokenExpiry(stored)), ...fixed };
   } catch (error) {
-    if (!(error instanceof LinkError) || ![TOKEN_MISSING, TOKEN_INVALID].includes(error.message)) throw error;
+    if (!(error instanceof LinkError) || (error.code !== 'TOKEN_MISSING' && error.code !== 'TOKEN_INVALID')) throw error;
     return { ...nobody, token_works: false, problem: error.message, ...fixed };
   }
 }
