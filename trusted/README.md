@@ -49,4 +49,4 @@ Each guarantee and the test that proves it: [GUARANTEES.md](GUARANTEES.md).
 
 ## Limits
 
-The dialog shows the first 700 characters, then the length. macOS only: without `/usr/bin/osascript` every write is refused. The untested real dialog and dialog-free uploads are accepted risks in [THREAT-MODEL.md](../THREAT-MODEL.md).
+The dialog shows up to 3,000 characters, then the length, and waits 120 seconds before timing out (network requests time out at 30 seconds). macOS only: without `/usr/bin/osascript` every write or upload is refused. The untested real dialog is an accepted risk in [THREAT-MODEL.md](../THREAT-MODEL.md).
