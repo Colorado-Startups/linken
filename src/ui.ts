@@ -15,6 +15,7 @@ import { readHomeText } from './ledger.ts';
 import { publishPost } from './publish.ts';
 import { repliesNext } from './replies.ts';
 import { API_VERSION } from './session.ts';
+import { appendOutcomeLedger, buildCompassPillars, buildTrollEncounter, extractHookshotUrls, readOutcomeLedger } from './ui-rpg.ts';
 
 type Env = Record<string, string | undefined>;
 const MAX_BODY = 32_768;
@@ -151,7 +152,9 @@ async function collectHudState(config: Config, env: Env, roots: string[], stored
   const allies = safeRead(() => peopleSuggest({ limit: 8 }, config, env), { totalEligible: 0, limit: 8, suggestions: [] });
   const mission = loadMissionProfile(config.home);
   const health = await collectHealthStatus(config, storedAt);
-  return { summary, inbox, replies, allies, mission, health, assets: listAssets(roots) };
+  const compass = buildCompassPillars(mission);
+  const postLog = readOutcomeLedger(config.home);
+  return { summary, inbox, replies, allies, mission, health, compass, postLog, assets: listAssets(roots) };
 }
 
 /** Handles POST /api/analyze-post requests. */
@@ -168,23 +171,35 @@ function handleAnalyzeComment(body: Record<string, unknown>, home: string) {
   if (!comment.trim()) throw new LinkError('Comment text is required.', 400);
   const postContext = typeof body.postContext === 'string' ? body.postContext : undefined;
   const knownFacts = Array.isArray(body.knownFacts) ? body.knownFacts.filter((f): f is string => typeof f === 'string') : undefined;
-  return analyzeCommentRebuttal({ comment, postContext, knownFacts, home });
+  const analysis = analyzeCommentRebuttal({ comment, postContext, knownFacts, home });
+  return { ...analysis, trollCombat: buildTrollEncounter(analysis, knownFacts) };
+}
+
+/** Handles POST /api/hookshot requests to move external URLs to a first comment. */
+function handleHookshot(body: Record<string, unknown>) {
+  const text = typeof body.text === 'string' ? body.text : '';
+  if (!text.trim()) throw new LinkError('Draft text is required for Hookshot.', 400);
+  return extractHookshotUrls(text);
+}
+
+/** Handles POST /api/post-log requests to append one local post outcome entry. */
+function handlePostLog(body: Record<string, unknown>, home: string) {
+  return appendOutcomeLedger(home, {
+    title: typeof body.title === 'string' ? body.title : undefined,
+    pillar: typeof body.pillar === 'string' ? body.pillar : undefined,
+    impressions: typeof body.impressions === 'number' ? body.impressions : Number(body.impressions),
+    comments: typeof body.comments === 'number' ? body.comments : Number(body.comments),
+    reactions: typeof body.reactions === 'number' ? body.reactions : Number(body.reactions),
+  });
 }
 
 /** Handles POST HUD API requests. */
 async function handlePostApi(pathname: string, req: IncomingMessage, res: ServerResponse, config: Config): Promise<boolean> {
-  if (pathname === '/api/analyze-post') {
-    sendJson(res, 200, handleAnalyzePost(await readJsonBody(req), config.home));
-    return true;
-  }
-  if (pathname === '/api/analyze-comment') {
-    sendJson(res, 200, handleAnalyzeComment(await readJsonBody(req), config.home));
-    return true;
-  }
-  if (pathname === '/api/practice-dispatch') {
-    sendJson(res, 200, await runPracticeRehearsal(await readJsonBody(req), config));
-    return true;
-  }
+  if (pathname === '/api/analyze-post') return sendJson(res, 200, handleAnalyzePost(await readJsonBody(req), config.home)), true;
+  if (pathname === '/api/analyze-comment') return sendJson(res, 200, handleAnalyzeComment(await readJsonBody(req), config.home)), true;
+  if (pathname === '/api/hookshot') return sendJson(res, 200, handleHookshot(await readJsonBody(req))), true;
+  if (pathname === '/api/post-log') return sendJson(res, 200, handlePostLog(await readJsonBody(req), config.home)), true;
+  if (pathname === '/api/practice-dispatch') return sendJson(res, 200, await runPracticeRehearsal(await readJsonBody(req), config)), true;
   return false;
 }
 
@@ -199,6 +214,7 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse, config: 
     }
     if (pathname.startsWith('/assets/')) return serveAsset(pathname.slice('/assets/'.length), roots, res);
     if (pathname === '/api/state') return sendJson(res, 200, await collectHudState(config, env, roots, storedAt));
+    if (pathname === '/api/post-log') return sendJson(res, 200, readOutcomeLedger(config.home));
   }
   if (req.method === 'POST' && (await handlePostApi(pathname, req, res, config))) return;
   res.writeHead(404).end('Not found');

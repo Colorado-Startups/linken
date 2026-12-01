@@ -84,6 +84,7 @@
         <canvas id="sky3d" width="640" height="290"></canvas>
         <div class="hud-overlay">
           <span class="pill">Linken 3D HUD · Local Sanctuary</span>
+          <span class="pill" id="rpgHeartsPill">Hearts 5/5 | Elixir 2h | 0 XP</span>
           <span class="pill" id="haltPill">Safe Pace Active</span>
         </div>
       </div>
@@ -134,12 +135,14 @@ What did you delete this week?</textarea>
       <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
           <button id="runPostBtn" type="button">Open Chest Score</button>
+          <button id="hookshotBtn" type="button">Hookshot URLs</button>
           <button id="rehearsalBtn" type="button">Dry-Run Rehearsal</button>
         </div>
         <span class="badge" id="postVerdict">Ready</span>
       </div>
       <div id="postBars" style="display:grid; gap:7px;"></div>
       <div class="muted" id="postTips"></div>
+      <pre id="hookshotOut" class="mono muted" style="margin:0; padding:8px; background:#061019; border-radius:8px; border:1px solid rgba(56,189,248,0.28); overflow:auto; max-height:110px; display:none;"></pre>
       <pre id="rehearsalOut" class="mono muted" style="margin:0; padding:8px; background:#061019; border-radius:8px; border:1px solid rgba(147,175,196,0.2); overflow:auto; max-height:140px; display:none;"></pre>
     </article>
 
@@ -150,11 +153,19 @@ What did you delete this week?</textarea>
       </div>
       <input type="text" id="knownFacts" placeholder="Known facts comma-separated (optional, e.g. ShopBot ran 3 pilot shops offline)">
       <textarea id="commentText" placeholder="Paste the comment or DM to dissect...">Local workflows never work in real teams and 90% always fail week one.</textarea>
-      <div style="display:flex; justify-content:space-between; align-items:center;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
         <button id="runCommentBtn" type="button">Analyze Boss Move</button>
+        <span class="badge warn" id="trollArchetype">Boss Ready</span>
         <span class="badge warn" id="commentRisk">Check claim</span>
       </div>
+      <div class="score-row"><span>Boss HP</span><div class="bar-wrap" style="margin:0"><div class="bar-fill" id="bossHpBar" style="width:100%"></div></div><span class="mono" id="bossHpVal">100</span></div>
+      <div id="trollMoves" style="display:flex; gap:6px; flex-wrap:wrap;"></div>
       <div id="commentOut" class="muted"></div>
+      <textarea id="trollReply" style="min-height:60px;" placeholder="Select a combat move to load a voice-safe reply..."></textarea>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button id="copyReplyBtn" type="button">Copy Reply</button>
+        <button id="dryReplyBtn" type="button">Dry-Run Reply</button>
+      </div>
     </article>
   </section>
 
@@ -166,6 +177,25 @@ What did you delete this week?</textarea>
     <article class="panel">
       <div class="panel-head"><h2 class="panel-title">Export Allies Board</h2><span class="muted">Ranked strictly from local CSV</span></div>
       <table><thead><tr><th>Name</th><th>Role</th><th>Score</th><th>Reason</th></tr></thead><tbody id="allyRows"></tbody></table>
+    </article>
+  </section>
+
+  <section class="cols-2">
+    <article class="panel">
+      <div class="panel-head"><h2 class="panel-title">Overworld 5-Pillar Compass &amp; Elixir</h2><span class="badge">Reply &lt; 2h = +20 XP</span></div>
+      <div id="compassList" style="display:grid; gap:6px; font-size:13px;"></div>
+    </article>
+    <article class="panel">
+      <div class="panel-head"><h2 class="panel-title">Local Outcome Ledger (`post-log.json`)</h2><span class="badge" id="postLogSummary">0 Posts | 0 Rare Drops</span></div>
+      <div style="display:grid; grid-template-columns:2fr 1.2fr 1fr 1fr 1fr; gap:6px;">
+        <input type="text" id="logTitle" placeholder="Post title">
+        <input type="text" id="logPillar" placeholder="Pillar">
+        <input type="text" id="logImpr" value="620" placeholder="Views">
+        <input type="text" id="logComm" value="4" placeholder="Comments">
+        <input type="text" id="logReact" value="18" placeholder="Likes">
+      </div>
+      <button id="logSaveBtn" type="button">Save Local Outcome (0600)</button>
+      <table><thead><tr><th>Date</th><th>Title</th><th>Pillar</th><th>Impr / Comm / React</th></tr></thead><tbody id="postLogRows"></tbody></table>
     </article>
   </section>
 </main>
@@ -255,19 +285,46 @@ async function runPost() {
   renderScoreBars(await res.json());
 }
 
-async function runRehearsal() {
+let rpgState = { hearts: 5, xp: 0, bossHp: 100 };
+
+function updateHeroRpg(xpDelta, heartDelta) {
+  rpgState.xp = Math.max(0, rpgState.xp + xpDelta);
+  rpgState.hearts = Math.max(0, Math.min(5, rpgState.hearts + heartDelta));
+  $('rpgHeartsPill').textContent = `Hearts ${rpgState.hearts}/5 | Elixir 2h | ${rpgState.xp} XP`;
+}
+
+async function runRehearsal(action = 'post_publish', text = $('postText').value) {
   const out = $('rehearsalOut');
   out.style.display = 'block';
   try {
     const res = await fetch('/api/practice-dispatch', {
       method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ action: 'post_publish', text: $('postText').value }),
+      body: JSON.stringify({ action, text }),
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
     out.textContent = JSON.stringify(data, null, 2);
   } catch (err) {
     out.textContent = err instanceof Error ? err.message : 'Unable to run dry-run rehearsal.';
+  }
+}
+
+async function runHookshot() {
+  const out = $('hookshotOut');
+  out.style.display = 'block';
+  try {
+    const res = await fetch('/api/hookshot', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text: $('postText').value }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || `Hookshot failed (${res.status})`);
+    if (data.urls?.length) $('postText').value = data.cleanedText;
+    out.textContent = data.urls?.length
+      ? `Moved ${data.urls.length} URL(s) to First Comment:\n${data.firstComment}`
+      : 'No external URLs detected in draft.';
+  } catch (err) {
+    out.textContent = err instanceof Error ? err.message : 'Unable to run Hookshot.';
   }
 }
 
@@ -287,6 +344,59 @@ function renderHealth(health) {
   $('healthWarning').textContent = kc.warning || '';
 }
 
+function renderTrollCombat(tc) {
+  if (!tc) return;
+  rpgState.bossHp = Number(tc.bossHp) || 100;
+  $('trollArchetype').textContent = tc.archetypeName || 'Troll';
+  $('bossHpBar').style.width = `${rpgState.bossHp}%`;
+  $('bossHpVal').textContent = String(rpgState.bossHp);
+  const host = $('trollMoves');
+  host.innerHTML = '';
+  (tc.moves || []).forEach((m) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = m.label;
+    if (m.trap) btn.style.background = 'linear-gradient(135deg, #be123c, #881337)';
+    btn.addEventListener('click', () => {
+      rpgState.bossHp = Math.max(0, rpgState.bossHp + (Number(m.hpDelta) || 0));
+      $('bossHpBar').style.width = `${rpgState.bossHp}%`;
+      $('bossHpVal').textContent = String(rpgState.bossHp);
+      $('trollReply').value = m.reply || m.note || '';
+      updateHeroRpg(m.trap ? 0 : 15, Number(m.heartDelta) || 0);
+    });
+    host.appendChild(btn);
+  });
+}
+
+function renderPostLog(pl) {
+  const sum = pl?.summary || { posts: 0, rareDrops: 0 };
+  $('postLogSummary').textContent = `${sum.posts} Posts | ${sum.rareDrops} Rare Drops`;
+  $('postLogRows').innerHTML = (pl?.entries || []).slice(0, 6).map((e) =>
+    `<tr><td class="mono">${esc(e.time)}</td><td>${esc(e.title)}${e.rareDrop ? ' *' : ''}</td><td>${esc(e.pillar)}</td><td class="mono">${Number(e.impressions)} / ${Number(e.comments)} / ${Number(e.reactions)}</td></tr>`
+  ).join('') || '<tr><td colspan="4" class="muted">No post outcomes logged in ~/.linken/post-log.json yet.</td></tr>';
+}
+
+async function savePostLog() {
+  try {
+    const res = await fetch('/api/post-log', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        title: $('logTitle').value || 'Weekly Dispatch',
+        pillar: $('logPillar').value || 'Build Proof',
+        impressions: Number($('logImpr').value) || 0,
+        comments: Number($('logComm').value) || 0,
+        reactions: Number($('logReact').value) || 0,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || `Save failed (${res.status})`);
+    renderPostLog(data);
+    updateHeroRpg(20, 0);
+  } catch (err) {
+    $('postLogSummary').textContent = err instanceof Error ? err.message : 'Save error';
+  }
+}
+
 async function runComment() {
   const knownFacts = $('knownFacts').value.split(',').map((s) => s.trim()).filter(Boolean);
   const res = await fetch('/api/analyze-comment', {
@@ -303,6 +413,7 @@ async function runComment() {
     `<div><strong>1. Move:</strong> ${esc(data.rebuttalStrategy.recommendedMove)}</div>` +
     `<div><strong>2. Signals:</strong> ${esc((data.factCheck.signals || []).join(', ') || 'none')}</div>` +
     `<div><strong>3. Mission Angle:</strong> ${esc((data.rebuttalStrategy.missionAngles || []).join(' · '))}</div>`;
+  renderTrollCombat(data.trollCombat);
 }
 
 async function loadState() {
@@ -323,6 +434,11 @@ async function loadState() {
     ? [m.company, m.mission, ...(m.products || [])].filter(Boolean).join(' · ')
     : 'No mission.json found yet in ~/.linken (optional).';
   renderHealth(s.health);
+  $('compassList').innerHTML = (s.compass || []).map((p, i) =>
+    `<label style="display:flex; gap:8px; align-items:center;"><input type="checkbox"> <span>Pillar ${i + 1}: ${esc(p)}</span></label>`
+  ).join('');
+  if (!$('logPillar').value && s.compass?.length) $('logPillar').value = s.compass[0];
+  renderPostLog(s.postLog);
   $('inboxRows').innerHTML = (s.inbox?.threads || []).slice(0, 6).map((t) =>
     `<tr><td>${esc((t.with || []).join(', '))}</td><td class="mono">${esc(t.triage?.cat || 'network')}</td><td>${esc(t.triage?.risk || 'opinion')}</td><td class="mono">${esc(t.triage?.move || 'reply')}</td></tr>`
   ).join('') || '<tr><td colspan="4" class="muted">No waiting inbox threads loaded.</td></tr>';
@@ -333,8 +449,12 @@ async function loadState() {
 
 initScene3d();
 $('runPostBtn').addEventListener('click', runPost);
-$('rehearsalBtn').addEventListener('click', runRehearsal);
+$('hookshotBtn').addEventListener('click', runHookshot);
+$('rehearsalBtn').addEventListener('click', () => runRehearsal('post_publish', $('postText').value));
 $('runCommentBtn').addEventListener('click', runComment);
+$('copyReplyBtn').addEventListener('click', () => void navigator.clipboard?.writeText($('trollReply').value));
+$('dryReplyBtn').addEventListener('click', () => runRehearsal('comment_create', $('trollReply').value));
+$('logSaveBtn').addEventListener('click', savePostLog);
 void loadState();
 void runPost();
 void runComment();
