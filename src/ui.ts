@@ -11,6 +11,7 @@ import type { Desk } from './desk.ts';
 import { peopleSuggest } from './grow.ts';
 import { inboxNext } from './inbox.ts';
 import { keychainStoredAt, refuseToken, tokenExpiry, type StoredAt } from './linkedin.ts';
+import { readHomeText } from './ledger.ts';
 import { publishPost } from './publish.ts';
 import { repliesNext } from './replies.ts';
 import { API_VERSION } from './session.ts';
@@ -119,12 +120,10 @@ const NOOP_DESK: Desk = { copy: async () => {}, open: async () => {} };
 /** Reads non-secret connection, voice.md, and dry-run readiness for the HUD. */
 async function collectHealthStatus(config: Config, storedAt: StoredAt) {
   const stored = await storedAt();
-  const voicePath = join(config.home, 'voice.md');
-  const voiceLoaded = existsSync(voicePath);
-  const voiceChars = voiceLoaded ? readFileSync(voicePath, 'utf8').trim().length : 0;
+  const voice = readHomeText(config.home, 'voice.md');
   return {
     keychain: stored ? { status: 'configured', ...tokenExpiry(stored) } : { status: 'missing', token_expires: null, token_days_left: null },
-    voice: { loaded: voiceLoaded, chars: voiceChars },
+    voice: { loaded: voice !== null, chars: voice ? voice.trim().length : 0 },
     dryRun: config.dryRun,
     apiVersion: API_VERSION,
   };
@@ -155,30 +154,35 @@ async function collectHudState(config: Config, env: Env, roots: string[], stored
   return { summary, inbox, replies, allies, mission, health, assets: listAssets(roots) };
 }
 
+/** Handles POST /api/analyze-post requests. */
+function handleAnalyzePost(body: Record<string, unknown>, home: string) {
+  const text = typeof body.text === 'string' ? body.text : '';
+  if (!text.trim()) throw new LinkError('Draft post text is required.', 400);
+  const goal = typeof body.goal === 'string' ? body.goal : undefined;
+  return analyzePostDraft({ text, goal, home });
+}
+
+/** Handles POST /api/analyze-comment requests. */
+function handleAnalyzeComment(body: Record<string, unknown>, home: string) {
+  const comment = typeof body.comment === 'string' ? body.comment : '';
+  if (!comment.trim()) throw new LinkError('Comment text is required.', 400);
+  const postContext = typeof body.postContext === 'string' ? body.postContext : undefined;
+  const knownFacts = Array.isArray(body.knownFacts) ? body.knownFacts.filter((f): f is string => typeof f === 'string') : undefined;
+  return analyzeCommentRebuttal({ comment, postContext, knownFacts, home });
+}
+
 /** Handles POST HUD API requests. */
 async function handlePostApi(pathname: string, req: IncomingMessage, res: ServerResponse, config: Config): Promise<boolean> {
-  const home = config.home;
   if (pathname === '/api/analyze-post') {
-    const body = await readJsonBody(req);
-    const text = typeof body.text === 'string' ? body.text : '';
-    if (!text.trim()) throw new LinkError('Draft post text is required.', 400);
-    const goal = typeof body.goal === 'string' ? body.goal : undefined;
-    sendJson(res, 200, analyzePostDraft({ text, goal, home }));
+    sendJson(res, 200, handleAnalyzePost(await readJsonBody(req), config.home));
     return true;
   }
   if (pathname === '/api/analyze-comment') {
-    const body = await readJsonBody(req);
-    const comment = typeof body.comment === 'string' ? body.comment : '';
-    if (!comment.trim()) throw new LinkError('Comment text is required.', 400);
-    const postContext = typeof body.postContext === 'string' ? body.postContext : undefined;
-    const rawFacts = body.knownFacts;
-    const knownFacts = Array.isArray(rawFacts) ? rawFacts.filter((f): f is string => typeof f === 'string') : undefined;
-    sendJson(res, 200, analyzeCommentRebuttal({ comment, postContext, knownFacts, home }));
+    sendJson(res, 200, handleAnalyzeComment(await readJsonBody(req), config.home));
     return true;
   }
   if (pathname === '/api/practice-dispatch') {
-    const body = await readJsonBody(req);
-    sendJson(res, 200, await runPracticeRehearsal(body, config));
+    sendJson(res, 200, await runPracticeRehearsal(await readJsonBody(req), config));
     return true;
   }
   return false;

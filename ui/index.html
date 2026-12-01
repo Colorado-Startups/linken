@@ -256,14 +256,19 @@ async function runPost() {
 }
 
 async function runRehearsal() {
-  const res = await fetch('/api/practice-dispatch', {
-    method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ action: 'post_publish', text: $('postText').value }),
-  });
-  const data = await res.json();
   const out = $('rehearsalOut');
   out.style.display = 'block';
-  out.textContent = JSON.stringify(data, null, 2);
+  try {
+    const res = await fetch('/api/practice-dispatch', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'post_publish', text: $('postText').value }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+    out.textContent = JSON.stringify(data, null, 2);
+  } catch (err) {
+    out.textContent = err instanceof Error ? err.message : 'Unable to run dry-run rehearsal.';
+  }
 }
 
 function renderHealth(health) {

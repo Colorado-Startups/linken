@@ -71,6 +71,13 @@ test('UI HUD serves HTML without SVG, enforces asset traversal boundaries, and r
     assert.equal(commentDry.dry_run, true);
     assert.ok(commentDry.requests.some((r) => r.method === 'POST' && r.url.includes('/v2/socialActions/')));
 
+    const emptyRehearsal = await fetch(`${srv.url}/api/practice-dispatch`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'post_publish', text: '   ' }),
+    });
+    assert.equal(emptyRehearsal.status, 400);
+
     const postRes = await fetch(`${srv.url}/api/analyze-post`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -105,18 +112,31 @@ test('bundled ui/index.html contains zero em dashes, zero SVG tags, real textare
   assert.match(html, /id="rehearsalBtn"/);
 });
 
-test('UI HUD reports missing Keychain and voice.md cleanly when unconfigured', async () => {
+test('UI HUD reports missing Keychain and expiring <= 7 day token warning cleanly', async () => {
   const config = liveConfig();
   mkdirSync(config.home, { recursive: true });
-  const srv = await startUiServer({ config, env: { PATH: process.env.PATH, HOME: process.env.HOME }, port: 0, storedAt: async () => null });
+  const srvMissing = await startUiServer({ config, env: { PATH: process.env.PATH, HOME: process.env.HOME }, port: 0, storedAt: async () => null });
   try {
-    const state = (await (await fetch(`${srv.url}/api/state`)).json()) as {
+    const state = (await (await fetch(`${srvMissing.url}/api/state`)).json()) as {
       health: { keychain: { status: string }; voice: { loaded: boolean; chars: number } };
     };
     assert.equal(state.health.keychain.status, 'missing');
     assert.equal(state.health.voice.loaded, false);
     assert.equal(state.health.voice.chars, 0);
   } finally {
-    await srv.close();
+    await srvMissing.close();
+  }
+
+  const expiringAt = async () => new Date(Date.now() - 56 * 86_400_000);
+  const srvWarn = await startUiServer({ config, env: { PATH: process.env.PATH, HOME: process.env.HOME }, port: 0, storedAt: expiringAt });
+  try {
+    const state = (await (await fetch(`${srvWarn.url}/api/state`)).json()) as {
+      health: { keychain: { status: string; token_days_left: number; warning?: string } };
+    };
+    assert.equal(state.health.keychain.status, 'configured');
+    assert.ok(state.health.keychain.token_days_left <= 7);
+    assert.match(state.health.keychain.warning ?? '', /linken-token/);
+  } finally {
+    await srvWarn.close();
   }
 });
