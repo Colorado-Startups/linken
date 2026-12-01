@@ -7,7 +7,7 @@ import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { LinkError, type Config } from './core.ts';
 import { connectionsFile, readConnections, readJson, writeJson, type Connection } from './store.ts';
-import { loadRules, normUrl, utcDaysBetween, type Rules } from './rater.ts';
+import { loadRules, normUrl, type Rules } from './rater.ts';
 import { levelOf, liveVerdict, queueLevels } from './levels.ts';
 
 type Env = Record<string, string | undefined>;
@@ -33,8 +33,11 @@ export function refuseWhileHalted(env: Env, config: Config): void {
 }
 
 const name = (c: Connection) => `${c.first} ${c.last}`.trim();
-/** The UTC calendar date (YYYY-MM-DD) of a time so cap ramps and day counts stay timezone-independent. */
-const day = (time: string | Date) => new Date(time).toISOString().slice(0, 10);
+/** The LOCAL calendar date (YYYY-MM-DD) of a time, so a day ends at the owner's midnight, not at UTC midnight. */
+const day = (time: string | Date) => {
+  const d = new Date(time);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
 
 /** One page of the loaded connections that have no state, optionally only one tier or one reason. */
 export function connectionsList(input: { tier?: string; reason?: string; limit: number; offset: number }, config: Config) {
@@ -174,6 +177,7 @@ export function connectionsSummary(config: Config, env: Env) {
   const now = new Date();
   const p = pace(all, now, env);
   const warning = all.findLast((e) => e.action === 'warning')?.time;
+  const days = (iso: string) => Math.round((Date.parse(`${day(now)}T00:00:00Z`) - Date.parse(`${day(iso)}T00:00:00Z`)) / 86_400_000);
   const active = rows.filter((c) => !c.state).length;
   const queue = rows.filter((c) => !c.state && c.url && queueLevels(rules).includes(levelOf(c, rules)[0])).length;
   const limit = rules.connection_limit ?? 30_000;
@@ -194,7 +198,7 @@ export function connectionsSummary(config: Config, env: Env) {
     sitting: { done: p.doneSitting, cap: p.sittingCap },
     last_removed: all.findLast((e) => e.action === 'removed')?.time ?? null,
     last_warning: warning ?? null,
-    days_since_warning: warning ? utcDaysBetween(day(warning), now) : null,
+    days_since_warning: warning ? days(warning) : null,
     halted: existsSync(haltPath(env, config)),
   };
 }
