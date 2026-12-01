@@ -42,9 +42,12 @@ test('post analyzer penalizes AI filler, em dashes, buzzwords, and hashtag spam'
   assert.equal(sloppy.breakdown.missionAlignment, null);
 });
 
-test('loadMissionProfile returns empty on ENOENT and throws LinkError on corrupt JSON', () => {
+test('loadMissionProfile returns empty on ENOENT, throws LinkError on corrupt JSON, and guards non-array fields', () => {
   const dir = mkdtempSync(join(tmpdir(), 'linken-mission-bad-'));
   assert.deepEqual(loadMissionProfile(dir), {});
+  writeFileSync(join(dir, 'mission.json'), JSON.stringify({ company: 'Northstar', products: 'not-an-array', keywords: 42 }));
+  const res = analyzePostDraft({ home: dir, text: 'Northstar shipped 2 local tools.\nWhat broke this week?' });
+  assert.ok(res.matchedTerms.includes('northstar'));
   writeFileSync(join(dir, 'mission.json'), '{not-valid-json');
   assert.throws(() => loadMissionProfile(dir), LinkError);
 });

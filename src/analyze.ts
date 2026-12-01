@@ -93,13 +93,15 @@ export function loadMissionProfile(home: string): MissionProfile {
 
 /** Collects normalized terms >= 3 chars from a MissionProfile and optional goal text. */
 export function extractMissionTerms(profile: MissionProfile, goal?: string): string[] {
+  const products = Array.isArray(profile.products) ? profile.products.filter((v): v is string => typeof v === 'string') : [];
+  const keywords = Array.isArray(profile.keywords) ? profile.keywords.filter((v): v is string => typeof v === 'string') : [];
   const rawParts = [
-    profile.company ?? '',
-    profile.mission ?? '',
-    profile.vision ?? '',
+    typeof profile.company === 'string' ? profile.company : '',
+    typeof profile.mission === 'string' ? profile.mission : '',
+    typeof profile.vision === 'string' ? profile.vision : '',
     goal ?? '',
-    ...(profile.products ?? []),
-    ...(profile.keywords ?? []),
+    ...products,
+    ...keywords,
   ];
   const tokens = rawParts.join(' ').toLowerCase().match(/[a-z0-9][a-z0-9-]{2,}/g) ?? [];
   return [...new Set(tokens.filter((word) => !STOP_WORDS.has(word)))];
@@ -248,19 +250,24 @@ function findFactConflict(lowerComment: string, knownFacts: readonly string[]): 
   return hits;
 }
 
+/** Maps detected factual signals and intent to a FactAssessment label. */
+function classifyAssessment(intent: CommentIntentKind, hasConflicts: boolean, hasAbsolutist: boolean, hasUnsourcedStats: boolean): FactAssessment {
+  if (hasConflicts) return 'misinformation';
+  if (intent === 'troll' && hasAbsolutist) return 'misleading';
+  if (hasUnsourcedStats || (intent === 'claim' && hasAbsolutist)) return 'unverified_claim';
+  return 'opinion';
+}
+
 /** Assesses misinformation risk and produces verification prompts without calling external APIs. */
 function assessFactCheck(text: string, lower: string, intent: CommentIntentKind, knownFacts: readonly string[]): CommentAnalysis['factCheck'] {
   const signals: string[] = [];
   const absolutists = matchingPhrases(lower, ABSOLUTIST_WORDS);
-  const hasStatsWithoutLink = /\d+%|\$\d+[kmb]?/i.test(text) && !/https?:\/\//i.test(text);
+  const hasUnsourcedStats = /\d+%|\$\d+[kmb]?/i.test(text) && !/https?:\/\//i.test(text);
   const conflicts = findFactConflict(lower, knownFacts);
   if (absolutists.length > 0) signals.push(`absolutist_language:${absolutists.join(',')}`);
-  if (hasStatsWithoutLink) signals.push('unsourced_numeric_claim');
+  if (hasUnsourcedStats) signals.push('unsourced_numeric_claim');
   signals.push(...conflicts);
-  let assessment: FactAssessment = 'opinion';
-  if (conflicts.length > 0) assessment = 'misinformation';
-  else if (intent === 'troll' && absolutists.length > 0) assessment = 'misleading';
-  else if (hasStatsWithoutLink || (intent === 'claim' && absolutists.length > 0)) assessment = 'unverified_claim';
+  const assessment = classifyAssessment(intent, conflicts.length > 0, absolutists.length > 0, hasUnsourcedStats);
   const verificationPrompts = signals.length > 0
     ? ['Verify numeric claims against primary sources before quoting.', 'Separate the commenter\'s premise from verifiable evidence.']
     : ['Check if the commenter\'s point needs data or just a crisp human reply.'];
