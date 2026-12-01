@@ -132,7 +132,7 @@ function firstString(...values) {
 /**
  * The arguments for /usr/bin/osascript that show the approval dialog for a validated spec: the fixed script, then the
  * message, then the title. The message names the request, the author, the target URN, any media, and the text that
- * will be sent: a post's `commentary` or a comment's `message.text`, its first 700 characters and its full length.
+ * will be sent: a post's `commentary` or a comment's `message.text`, its first 3,000 characters and its full length.
  * `fileBytes` is the size of the file a spec uploads.
  */
 export function dialogArgs(spec, fileBytes) {
