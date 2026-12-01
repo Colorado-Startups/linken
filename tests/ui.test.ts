@@ -11,7 +11,9 @@ test('UI HUD serves HTML without SVG, enforces asset traversal boundaries, and r
   const config = liveConfig();
   mkdirSync(config.home, { recursive: true });
   writeFileSync(join(config.home, 'mission.json'), JSON.stringify({ company: 'Northstar', products: ['ShopBot'] }));
-  const srv = await startUiServer({ config, env: { PATH: process.env.PATH, HOME: process.env.HOME }, port: 0 });
+  writeFileSync(join(config.home, 'voice.md'), 'Keep posts dry, grounded, and curious.');
+  const storedAt = async () => new Date(Date.now() - 5 * 86_400_000);
+  const srv = await startUiServer({ config, env: { PATH: process.env.PATH, HOME: process.env.HOME }, port: 0, storedAt });
   try {
     assert.match(srv.url, /^http:\/\/127\.0\.0\.1:\d+$/);
 
@@ -34,10 +36,47 @@ test('UI HUD serves HTML without SVG, enforces asset traversal boundaries, and r
 
     const stateRes = await fetch(`${srv.url}/api/state`);
     assert.equal(stateRes.status, 200);
-    const state = (await stateRes.json()) as { summary: { loaded: boolean }; assets: { png: string[]; video: string[] } };
+    const state = (await stateRes.json()) as {
+      summary: { loaded: boolean };
+      health: { keychain: { status: string; token_days_left: number | null }; voice: { loaded: boolean; chars: number }; dryRun: boolean; apiVersion: string };
+      assets: { png: string[]; video: string[] };
+    };
     assert.equal(state.summary.loaded, false);
+    assert.equal(state.health.keychain.status, 'configured');
+    assert.ok((state.health.keychain.token_days_left ?? 0) >= 50);
+    assert.equal(state.health.voice.loaded, true);
+    assert.ok(state.health.voice.chars > 10);
+    assert.equal(state.health.dryRun, false);
+    assert.ok(state.health.apiVersion.length >= 4);
     assert.ok(state.assets.png.includes('/assets/meshy/island.png'));
     assert.ok(state.assets.video.includes('/assets/video/title.mp4'));
+
+    const postRehearsal = await fetch(`${srv.url}/api/practice-dispatch`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'post_publish', text: 'Rehearsal post with zero network side effects.' }),
+    });
+    assert.equal(postRehearsal.status, 200);
+    const postDry = (await postRehearsal.json()) as { dry_run: boolean; requests: Array<{ method: string; url: string }> };
+    assert.equal(postDry.dry_run, true);
+    assert.ok(postDry.requests.some((r) => r.method === 'POST' && r.url.includes('/rest/posts')));
+
+    const commentRehearsal = await fetch(`${srv.url}/api/practice-dispatch`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'comment_create', target: 'urn:li:activity:999', text: 'Appreciative reply.' }),
+    });
+    assert.equal(commentRehearsal.status, 200);
+    const commentDry = (await commentRehearsal.json()) as { dry_run: boolean; requests: Array<{ method: string; url: string }> };
+    assert.equal(commentDry.dry_run, true);
+    assert.ok(commentDry.requests.some((r) => r.method === 'POST' && r.url.includes('/v2/socialActions/')));
+
+    const emptyRehearsal = await fetch(`${srv.url}/api/practice-dispatch`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'post_publish', text: '   ' }),
+    });
+    assert.equal(emptyRehearsal.status, 400);
 
     const postRes = await fetch(`${srv.url}/api/analyze-post`, {
       method: 'POST',
@@ -69,4 +108,35 @@ test('bundled ui/index.html contains zero em dashes, zero SVG tags, real textare
   assert.ok(textareaMatch && !textareaMatch[1].includes('\\n'), 'default #postText must use real newlines');
   assert.match(html, /rotX\s*=\s*Math\.max/);
   assert.match(html, /badge danger/);
+  assert.match(html, /id="healthKeychain"/);
+  assert.match(html, /id="rehearsalBtn"/);
+});
+
+test('UI HUD reports missing Keychain and expiring <= 7 day token warning cleanly', async () => {
+  const config = liveConfig();
+  mkdirSync(config.home, { recursive: true });
+  const srvMissing = await startUiServer({ config, env: { PATH: process.env.PATH, HOME: process.env.HOME }, port: 0, storedAt: async () => null });
+  try {
+    const state = (await (await fetch(`${srvMissing.url}/api/state`)).json()) as {
+      health: { keychain: { status: string }; voice: { loaded: boolean; chars: number } };
+    };
+    assert.equal(state.health.keychain.status, 'missing');
+    assert.equal(state.health.voice.loaded, false);
+    assert.equal(state.health.voice.chars, 0);
+  } finally {
+    await srvMissing.close();
+  }
+
+  const expiringAt = async () => new Date(Date.now() - 56 * 86_400_000);
+  const srvWarn = await startUiServer({ config, env: { PATH: process.env.PATH, HOME: process.env.HOME }, port: 0, storedAt: expiringAt });
+  try {
+    const state = (await (await fetch(`${srvWarn.url}/api/state`)).json()) as {
+      health: { keychain: { status: string; token_days_left: number; warning?: string } };
+    };
+    assert.equal(state.health.keychain.status, 'configured');
+    assert.ok(state.health.keychain.token_days_left <= 7);
+    assert.match(state.health.keychain.warning ?? '', /linken-token/);
+  } finally {
+    await srvWarn.close();
+  }
 });

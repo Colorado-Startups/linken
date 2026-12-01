@@ -4,12 +4,17 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { extname, join, relative, resolve, sep } from 'node:path';
 import { analyzeCommentRebuttal, analyzePostDraft, loadMissionProfile } from './analyze.ts';
+import { commentCreate } from './comments.ts';
 import { connectionsSummary } from './connections.ts';
-import { LinkError, type Config } from './core.ts';
+import { LinkError, type Config, type Transport } from './core.ts';
+import type { Desk } from './desk.ts';
 import { peopleSuggest } from './grow.ts';
 import { inboxNext } from './inbox.ts';
-import { refuseToken } from './linkedin.ts';
+import { keychainStoredAt, refuseToken, tokenExpiry, type StoredAt } from './linkedin.ts';
+import { readHomeText } from './ledger.ts';
+import { publishPost } from './publish.ts';
 import { repliesNext } from './replies.ts';
+import { API_VERSION } from './session.ts';
 
 type Env = Record<string, string | undefined>;
 const MAX_BODY = 32_768;
@@ -107,42 +112,84 @@ function serveAsset(subpath: string, roots: string[], res: ServerResponse): void
   res.writeHead(404).end('Not found');
 }
 
+const DRY_TRANSPORT: Transport = async () => {
+  throw new LinkError('UI rehearsal runs strictly in dry-run mode.', 400);
+};
+const NOOP_DESK: Desk = { copy: async () => {}, open: async () => {} };
+
+/** Reads non-secret connection, voice.md, and dry-run readiness for the HUD. */
+async function collectHealthStatus(config: Config, storedAt: StoredAt) {
+  const stored = await storedAt();
+  const voice = readHomeText(config.home, 'voice.md');
+  return {
+    keychain: stored ? { status: 'configured', ...tokenExpiry(stored) } : { status: 'missing', token_expires: null, token_days_left: null },
+    voice: { loaded: voice !== null, chars: voice ? voice.trim().length : 0 },
+    dryRun: config.dryRun,
+    apiVersion: API_VERSION,
+  };
+}
+
+/** Runs a non-destructive dry-run rehearsal for post_publish or comment_create without network or desk side effects. */
+async function runPracticeRehearsal(body: Record<string, unknown>, config: Config): Promise<Record<string, unknown>> {
+  const text = typeof body.text === 'string' ? body.text.trim() : '';
+  if (!text) throw new LinkError('Rehearsal text is required.', 400);
+  const dryConfig: Config = { ...config, dryRun: true };
+  const action = body.action === 'comment_create' ? 'comment_create' : 'post_publish';
+  if (action === 'comment_create') {
+    const post = typeof body.target === 'string' && body.target.trim() ? body.target.trim() : 'urn:li:share:1234567890';
+    return commentCreate({ post, text }, dryConfig, DRY_TRANSPORT, NOOP_DESK);
+  }
+  return publishPost({ text, visibility: 'PUBLIC' }, dryConfig, DRY_TRANSPORT);
+}
+
 /** Collects read-only HUD state from local Linken stores. */
-function collectHudState(config: Config, env: Env, roots: string[]) {
+async function collectHudState(config: Config, env: Env, roots: string[], storedAt: StoredAt) {
   refuseToken(env);
   const summary = safeRead(() => ({ loaded: true, ...connectionsSummary(config, env) }), { loaded: false });
   const inbox = safeRead(() => inboxNext({ limit: 8 }, config), { waiting: 0, untrusted: '', threads: [] });
   const replies = safeRead(() => repliesNext({ limit: 8 }, config), { waiting: 0, items: [] });
   const allies = safeRead(() => peopleSuggest({ limit: 8 }, config, env), { totalEligible: 0, limit: 8, suggestions: [] });
   const mission = loadMissionProfile(config.home);
-  return { summary, inbox, replies, allies, mission, assets: listAssets(roots) };
+  const health = await collectHealthStatus(config, storedAt);
+  return { summary, inbox, replies, allies, mission, health, assets: listAssets(roots) };
 }
 
-/** Handles POST /api/analyze-post and POST /api/analyze-comment requests. */
-async function handlePostApi(pathname: string, req: IncomingMessage, res: ServerResponse, home: string): Promise<boolean> {
+/** Handles POST /api/analyze-post requests. */
+function handleAnalyzePost(body: Record<string, unknown>, home: string) {
+  const text = typeof body.text === 'string' ? body.text : '';
+  if (!text.trim()) throw new LinkError('Draft post text is required.', 400);
+  const goal = typeof body.goal === 'string' ? body.goal : undefined;
+  return analyzePostDraft({ text, goal, home });
+}
+
+/** Handles POST /api/analyze-comment requests. */
+function handleAnalyzeComment(body: Record<string, unknown>, home: string) {
+  const comment = typeof body.comment === 'string' ? body.comment : '';
+  if (!comment.trim()) throw new LinkError('Comment text is required.', 400);
+  const postContext = typeof body.postContext === 'string' ? body.postContext : undefined;
+  const knownFacts = Array.isArray(body.knownFacts) ? body.knownFacts.filter((f): f is string => typeof f === 'string') : undefined;
+  return analyzeCommentRebuttal({ comment, postContext, knownFacts, home });
+}
+
+/** Handles POST HUD API requests. */
+async function handlePostApi(pathname: string, req: IncomingMessage, res: ServerResponse, config: Config): Promise<boolean> {
   if (pathname === '/api/analyze-post') {
-    const body = await readJsonBody(req);
-    const text = typeof body.text === 'string' ? body.text : '';
-    if (!text.trim()) throw new LinkError('Draft post text is required.', 400);
-    const goal = typeof body.goal === 'string' ? body.goal : undefined;
-    sendJson(res, 200, analyzePostDraft({ text, goal, home }));
+    sendJson(res, 200, handleAnalyzePost(await readJsonBody(req), config.home));
     return true;
   }
   if (pathname === '/api/analyze-comment') {
-    const body = await readJsonBody(req);
-    const comment = typeof body.comment === 'string' ? body.comment : '';
-    if (!comment.trim()) throw new LinkError('Comment text is required.', 400);
-    const postContext = typeof body.postContext === 'string' ? body.postContext : undefined;
-    const rawFacts = body.knownFacts;
-    const knownFacts = Array.isArray(rawFacts) ? rawFacts.filter((f): f is string => typeof f === 'string') : undefined;
-    sendJson(res, 200, analyzeCommentRebuttal({ comment, postContext, knownFacts, home }));
+    sendJson(res, 200, handleAnalyzeComment(await readJsonBody(req), config.home));
+    return true;
+  }
+  if (pathname === '/api/practice-dispatch') {
+    sendJson(res, 200, await runPracticeRehearsal(await readJsonBody(req), config));
     return true;
   }
   return false;
 }
 
 /** Handles one HTTP request for the local HUD server. */
-async function handleRequest(req: IncomingMessage, res: ServerResponse, config: Config, env: Env, roots: string[]): Promise<void> {
+async function handleRequest(req: IncomingMessage, res: ServerResponse, config: Config, env: Env, roots: string[], storedAt: StoredAt): Promise<void> {
   const { pathname } = new URL(req.url ?? '/', 'http://127.0.0.1');
   if (req.method === 'GET') {
     if (pathname === '/') {
@@ -151,9 +198,9 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse, config: 
       return;
     }
     if (pathname.startsWith('/assets/')) return serveAsset(pathname.slice('/assets/'.length), roots, res);
-    if (pathname === '/api/state') return sendJson(res, 200, collectHudState(config, env, roots));
+    if (pathname === '/api/state') return sendJson(res, 200, await collectHudState(config, env, roots, storedAt));
   }
-  if (req.method === 'POST' && (await handlePostApi(pathname, req, res, config.home))) return;
+  if (req.method === 'POST' && (await handlePostApi(pathname, req, res, config))) return;
   res.writeHead(404).end('Not found');
 }
 
@@ -162,12 +209,14 @@ export async function startUiServer(options: {
   config: Config;
   env?: Env;
   port?: number;
+  storedAt?: StoredAt;
 }): Promise<{ url: string; close: () => Promise<void> }> {
   const env = options.env ?? process.env;
+  const storedAt = options.storedAt ?? keychainStoredAt(env);
   const extraAssets = env.LINKEN_ASSETS_DIR ? [resolve(env.LINKEN_ASSETS_DIR)] : [];
   const roots = [...extraAssets, BUNDLED_ASSETS];
   const server = createServer((req, res) => {
-    void handleRequest(req, res, options.config, env, roots).catch((err) => {
+    void handleRequest(req, res, options.config, env, roots, storedAt).catch((err) => {
       if (err instanceof LinkError) sendJson(res, err.status ?? 400, { error: err.message });
       else sendJson(res, 500, { error: 'Unexpected UI server error.' });
     });
