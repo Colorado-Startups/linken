@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Zelda 3D Visual HUD HTTP server tests: loopback binding, zero SVG rule, asset path safety, and live/dry API endpoints.
+// Linken 3D Studio HUD HTTP server tests: loopback binding, zero SVG rule, asset path safety, and live/dry API endpoints.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -116,7 +116,7 @@ test('UI HUD serves HTML without SVG, enforces asset traversal boundaries, and r
     const logSave = await fetch(`${srv.url}/api/post-log`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ title: 'Hyrule Trial', pillar: 'ShopBot', impressions: 650, comments: 4, reactions: 19 }),
+      body: JSON.stringify({ title: 'Sanctuary Trial', pillar: 'ShopBot', impressions: 650, comments: 4, reactions: 19 }),
     });
     assert.equal(logSave.status, 200);
     const saved = (await logSave.json()) as { summary: { posts: number; rareDrops: number } };
@@ -124,7 +124,7 @@ test('UI HUD serves HTML without SVG, enforces asset traversal boundaries, and r
     assert.equal(saved.summary.rareDrops, 1);
     assert.equal(statSync(join(config.home, 'post-log.json')).mode & 0o777, 0o600);
     const logGet = await (await fetch(`${srv.url}/api/post-log`)).json() as { entries: Array<{ title: string }> };
-    assert.equal(logGet.entries[0]?.title, 'Hyrule Trial');
+    assert.equal(logGet.entries[0]?.title, 'Sanctuary Trial');
 
     const hookEmpty = await (await fetch(`${srv.url}/api/hookshot`, {
       method: 'POST', headers: { 'content-type': 'application/json' },
@@ -157,6 +157,7 @@ test('bundled ui/index.html contains zero em dashes, zero SVG tags, real textare
   const html = readFileSync(new URL('../ui/index.html', import.meta.url), 'utf8');
   assert.equal(/\u2014| \u2013 /.test(html), false);
   assert.equal(/<svg/i.test(html), false);
+  assert.equal(/\bzelda\b|ocarina of time|\bhyrule\b/i.test(html), false);
   const textareaMatch = html.match(/<textarea id="postText"[^>]*>([\s\S]*?)<\/textarea>/);
   assert.ok(textareaMatch && !textareaMatch[1].includes('\\n'), 'default #postText must use real newlines');
   assert.match(html, /rotX\s*=\s*Math\.max/);

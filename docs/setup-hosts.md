@@ -4,21 +4,24 @@ Step 7 of [Set up Linken](setup.md). Linken speaks standard stdio MCP (`npx link
 
 ```mermaid
 flowchart LR
-  H[Antigravity / OpenCode / Zed / Goose / Ollama / Claude] -->|stdio MCP| S[linken CLI]
+  H[Antigravity / Claude / OpenCode / Zed / Ollama / Goose / Copilot / Harvey] -->|stdio MCP| S[linken CLI]
   S -->|LINKEN_HELPER_CMD| T[Trusted helper + Keychain]
   T --> L[LinkedIn API]
 ```
 
 ## Supported Hosts
 
-| Host | Config file / mechanism | Skills discovery |
+| Host | Config file / mechanism | Skills discovery & notes |
 | --- | --- | --- |
-| Antigravity | `~/.gemini/config/mcp_config.json` (`mcpServers.linken`) | Auto-discovers `.agents/skills/linken-*/SKILL.md` |
-| OpenCode | `opencode.json` (`mcp.linken`, local command array) | Auto-discovers `.agents/skills/linken-*/SKILL.md` |
-| Zed | `~/.config/zed/settings.json` (`context_servers.linken`) | MCP `skills/list` + `.agents/skills/` |
-| Goose | `~/.config/goose/config.yaml` (`extensions.linken` stdio) | `.agents/skills/` + MCP `skills/list` |
-| Ollama / Open-weight | Any MCP bridge (`mcphost`, OpenCode + Ollama, Goose + Ollama) | `.agents/skills/` (zero paid API keys inside Linken) |
-| Claude Desktop / Code | `claude_desktop_config.json` or `.mcp.json` or `/plugin install linken --marketplace Colorado-Startups/linken` | Plugin or MCP `skills/list` |
+| Antigravity (Gemini) | `~/.gemini/config/mcp_config.json` (`mcpServers.linken`) | Auto-discovers `.agents/skills/linken-*/SKILL.md`. |
+| Claude Desktop (Chat, Cowork, Code) | `claude_desktop_config.json` or `.mcp.json` or `/plugin install linken --marketplace Colorado-Startups/linken` | Plugin or MCP `skills/list` across Chat, Cowork, and Code. |
+| OpenCode Desktop & Open-Weight | `opencode.json` (`mcp.linken`, local command array) | Auto-discovers `.agents/skills/linken-*/SKILL.md`; pairs with open-weight models. |
+| Zed Desktop | `~/.config/zed/settings.json` (`context_servers.linken`) | MCP `skills/list` + `.agents/skills/`. |
+| Ollama Desktop | Standard MCP stdio connector / `mcphost` | Connects local open-weight models cleanly via stdio MCP (`#195`). |
+| Goose Desktop | `~/.config/goose/config.yaml` (`extensions.linken` stdio) | `.agents/skills/` + MCP `skills/list`. |
+| Microsoft Copilot & Harvey | Standard MCP stdio / enterprise legal workspace connector | Connectable via standard MCP without embedded vendor keys (`#195`). |
+
+Linken intentionally skips dedicated integrations for OpenAI/ChatGPT and xAI/Grok, focusing on open-weight desktop apps, Gemini/Antigravity, Claude Desktop/Cowork, and standard enterprise MCP hosts.
 
 ## Standard MCP Server Entry
 
@@ -38,7 +41,7 @@ Use the installed `linken-linkedin` path (`~/.local/bin/linken-linkedin` for def
 }
 ```
 
-Or invoke directly from a local clone without `npx`, or open the local Zelda 3D Visual HUD (`npx linken ui` -> `http://127.0.0.1:4173`):
+Or invoke directly from a local clone without `npx`, or open the local Linken 3D Studio HUD (`npx linken ui` -> `http://127.0.0.1:4173`):
 
 ```json
 {
