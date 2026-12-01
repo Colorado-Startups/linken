@@ -163,6 +163,9 @@ test('bundled ui/index.html contains zero em dashes, zero SVG tags, real textare
   assert.match(html, /badge danger/);
   assert.match(html, /id="healthKeychain"/);
   assert.match(html, /id="rehearsalBtn"/);
+  assert.match(html, /id="hookshotBtn"/);
+  assert.match(html, /id="trollMoves"/);
+  assert.match(html, /id="postLogRows"/);
 });
 
 test('UI HUD reports missing Keychain and expiring <= 7 day token warning cleanly', async () => {
