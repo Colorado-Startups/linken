@@ -21,6 +21,7 @@ import { macDesk, type Desk } from './desk.ts';
 import { peopleMark, peopleSuggest } from './grow.ts';
 import { inboxMark, inboxNext, replyOpen } from './inbox.ts';
 import { connectionsCheck, connectionsCheckList, connectionsList, connectionsMark, connectionsNext, connectionsSummary, refuseWhileHalted } from './connections.ts';
+import { groupsCheck, groupsList, groupsMark } from './groups.ts';
 import { runGates } from './gates.ts';
 import { configFrom, LinkError, type Config, type Transport } from './core.ts';
 import { commentCreate } from './comments.ts';
@@ -328,6 +329,48 @@ function registerGrowTools(deps: Deps): void {
   }, (input) => peopleMark(input, config));
 }
 
+/** Registers groups_list, groups_check, and groups_mark: local group admin gate & cleanup tools. */
+function registerGroupTools(deps: Deps): void {
+  const { config, env } = deps;
+  const mode = z.enum(['request', 'member']).describe('request: pending join request. member: existing group member cleanup.');
+  tool(deps, 'groups_list', {
+    title: 'List configured LinkedIn groups and pace',
+    description: 'Returns groups configured in LINKEN_HOME/groups.json plus current daily and sitting review caps without touching LinkedIn.',
+    inputSchema: z.strictObject({}),
+    annotations: { readOnlyHint: true, ...local },
+  }, () => groupsList(config, env));
+
+  tool(deps, 'groups_check', {
+    title: 'Rate one group request or member',
+    description: 'Scores one group join request or existing member from visible card fields using local region, community, mission, and spam rules while checking pace caps.',
+    inputSchema: z.strictObject({
+      group: z.string().min(1).optional().describe('Group slug or name from groups.json; defaults to the first configured group.'),
+      mode,
+      name: z.string().optional().describe('Member name shown on the LinkedIn group card.'),
+      headline: z.string().min(1).describe('Member headline shown on the card.'),
+      company: z.string().optional().describe('Current company shown on the card.'),
+      location: z.string().optional().describe('Location shown on the card.'),
+      note: z.string().optional().describe('Optional intro/profile note text.'),
+      mutuals: z.number().int().min(0).optional().describe('Mutual connections count when shown.'),
+      url: z.string().optional().describe('Optional profile URL.'),
+    }),
+    annotations: { readOnlyHint: true, ...local },
+  }, (input) => groupsCheck(input, config, env));
+
+  tool(deps, 'groups_mark', {
+    title: 'Record one group admin action',
+    description: 'Logs approved, declined, removed, kept, skipped, or warning in LINKEN_HOME/group-events.json (0600). Warning writes the shared halt file.',
+    inputSchema: z.strictObject({
+      group: z.string().min(1).describe('Group slug from groups_list.'),
+      mode,
+      url: z.string().optional().describe('Optional profile URL.'),
+      action: z.enum(['approved', 'declined', 'removed', 'kept', 'skipped', 'warning']).describe('Outcome recorded locally; warning halts all automation.'),
+      note: z.string().max(500).optional().describe('Optional short reason note.'),
+    }),
+    annotations: { readOnlyHint: false, ...local },
+  }, (input) => groupsMark(input, config, env));
+}
+
 /**
  * A server with every Linken tool registered. `env` is the server's own environment, default `process.env`. `transport`
  * carries every LinkedIn request, by default the helper command in `config.helper`; tests pass a fake. `storedAt` dates
@@ -340,7 +383,7 @@ export function buildServer(config: Config, options: { transport?: Transport; en
   const storedAt = options.storedAt ?? (options.transport ? undefined : keychainStoredAt(env));
   const server = new McpServer({ name: 'linken', title: 'Linken', version: VERSION }, { instructions: INSTRUCTIONS });
   const deps: Deps = { server, config, transport, env, desk, storedAt };
-  for (const register of [registerPostTools, registerCommentTool, registerArchiveTools, registerConnectionTools, registerConnectionReports, registerInboxTools, registerReplyTools, registerAnalyzeTools, registerGrowTools]) register(deps);
+  for (const register of [registerPostTools, registerCommentTool, registerArchiveTools, registerConnectionTools, registerConnectionReports, registerInboxTools, registerReplyTools, registerAnalyzeTools, registerGrowTools, registerGroupTools]) register(deps);
   options.skills?.attach(server);
   return server;
 }
