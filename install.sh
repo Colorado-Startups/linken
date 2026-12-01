@@ -58,6 +58,8 @@ if [ "$HARDENED" = 1 ]; then
 else
   LIB_DIR="${LINKEN_LIB_DIR:-$HOME/.local/lib/linken}"
   BIN_DIR="${LINKEN_BIN_DIR:-$HOME/.local/bin}"
+  case "$LIB_DIR" in /*) ;; *) echo "Give the full path for LINKEN_LIB_DIR: $LIB_DIR" >&2; exit 1 ;; esac
+  case "$BIN_DIR" in /*) ;; *) echo "Give the full path for LINKEN_BIN_DIR: $BIN_DIR" >&2; exit 1 ;; esac
   case "$LIB_DIR$BIN_DIR" in *[!A-Za-z0-9._/+-]*) echo "Unsupported characters in install dir." >&2; exit 1 ;; esac
   install -d -m 755 "$LIB_DIR" "$BIN_DIR"
   install -m 644 trusted/linken-linkedin.mjs "$LIB_DIR/linken-linkedin.mjs"

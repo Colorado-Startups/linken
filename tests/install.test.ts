@@ -137,6 +137,7 @@ test('default user mode accepts a writable Homebrew/nvm Node without sudo and in
   const toolBin = join(staged.dir, 'tools');
   mkdirSync(toolBin);
   script(join(toolBin, 'uname'), 'echo Darwin');
+  script(join(toolBin, 'id'), 'echo 1000');
   const result = spawnSync('/bin/sh', [SCRIPT, staged.open], {
     env: {
       PATH: `${toolBin}:/usr/bin:/bin`,
@@ -154,9 +155,35 @@ test('default user mode accepts a writable Homebrew/nvm Node without sudo and in
   assert.ok(launcher.includes(join(userLib, 'linken-linkedin.mjs')), 'launcher points to user lib dir');
 });
 
-test('--hardened without root refuses immediately', { skip: process.getuid?.() === 0 ? 'requires non-root uid' : false }, () => {
+test('user mode rejects relative LINKEN_LIB_DIR or LINKEN_BIN_DIR', () => {
+  const staged = stage();
+  const toolBin = join(staged.dir, 'tools');
+  mkdirSync(toolBin);
+  script(join(toolBin, 'uname'), 'echo Darwin');
+  script(join(toolBin, 'id'), 'echo 1000');
+  const relLib = spawnSync('/bin/sh', [SCRIPT, staged.open], {
+    env: { PATH: `${toolBin}:/usr/bin:/bin`, HOME: staged.dir, LINKEN_LIB_DIR: 'rel/lib', LINKEN_BIN_DIR: '/tmp/bin' },
+    encoding: 'utf8',
+  });
+  assert.equal(relLib.status, 1);
+  assert.match(relLib.stderr, /Give the full path for LINKEN_LIB_DIR/);
+
+  const relBin = spawnSync('/bin/sh', [SCRIPT, staged.open], {
+    env: { PATH: `${toolBin}:/usr/bin:/bin`, HOME: staged.dir, LINKEN_LIB_DIR: '/tmp/lib', LINKEN_BIN_DIR: 'rel/bin' },
+    encoding: 'utf8',
+  });
+  assert.equal(relBin.status, 1);
+  assert.match(relBin.stderr, /Give the full path for LINKEN_BIN_DIR/);
+});
+
+test('--hardened without root refuses immediately', () => {
+  const staged = stage();
+  const toolBin = join(staged.dir, 'tools');
+  mkdirSync(toolBin);
+  script(join(toolBin, 'uname'), 'echo Darwin');
+  script(join(toolBin, 'id'), 'echo 1000');
   const result = spawnSync('/bin/sh', [SCRIPT, '--hardened'], {
-    env: { PATH: '/usr/bin:/bin' },
+    env: { PATH: `${toolBin}:/usr/bin:/bin` },
     encoding: 'utf8',
   });
   assert.equal(result.status, 1);
