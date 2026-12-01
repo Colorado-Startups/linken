@@ -42,6 +42,43 @@
           ]
         },
         {
+          "doc": ".agents/skills/linken-post/SKILL.md",
+          "area": [
+            "src/linkedin.ts",
+            "src/analyze.ts",
+            "src/server.ts"
+          ]
+        },
+        {
+          "doc": ".agents/skills/linken-inbox/SKILL.md",
+          "area": [
+            "src/inbox.ts",
+            "src/desk.ts"
+          ]
+        },
+        {
+          "doc": ".agents/skills/linken-replies/SKILL.md",
+          "area": [
+            "src/replies.ts",
+            "src/comments.ts",
+            "src/analyze.ts"
+          ]
+        },
+        {
+          "doc": ".agents/skills/linken-cleanup/SKILL.md",
+          "area": [
+            "src/connections.ts",
+            "src/rater.ts",
+            "src/levels.ts"
+          ]
+        },
+        {
+          "doc": ".agents/skills/linken-grow/SKILL.md",
+          "area": [
+            "src/grow.ts"
+          ]
+        },
+        {
           "doc": "docs/connections.md",
           "area": [
             "src/archive.ts",
@@ -63,6 +100,8 @@
         {
           "doc": "docs/setup-hosts.md",
           "area": [
+            "src/cli.ts",
+            "src/gates.ts",
             "src/server.ts",
             "src/session.ts",
             ".claude-plugin/plugin.json"

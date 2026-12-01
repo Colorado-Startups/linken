@@ -58,11 +58,14 @@ function parseGates(raw: string | undefined): string[][] {
   return gates as string[][];
 }
 
-/** The warning a passing gate wrote on stdout (hookSpecificOutput.additionalContext), or undefined for a plain pass. */
+/** The warning a passing gate wrote on stdout (`{ warning }` or Claude `hookSpecificOutput.additionalContext`), or undefined. */
 function warningOf(stdout: string): string | undefined {
   try {
-    const warning: unknown = JSON.parse(stdout)?.hookSpecificOutput?.additionalContext;
-    return typeof warning === 'string' && warning !== '' ? warning : undefined;
+    const parsed = JSON.parse(stdout) as { warning?: unknown; hookSpecificOutput?: { additionalContext?: unknown } } | null;
+    const neutral = parsed?.warning;
+    if (typeof neutral === 'string' && neutral !== '') return neutral;
+    const hook = parsed?.hookSpecificOutput?.additionalContext;
+    return typeof hook === 'string' && hook !== '' ? hook : undefined;
   } catch {
     return undefined;
   }

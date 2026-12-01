@@ -94,3 +94,9 @@ test('linken_status is a read: no gate runs for it', async () => {
   const result = await call({ ...liveConfig(), gates: JSON.stringify([BLOCK]) }, linkedin.transport, 'linken_status');
   assert.notEqual(result.isError, true);
 });
+
+test('warn: host-agnostic { warning } JSON output comes back under gate_warnings', async () => {
+  const neutralWarn = [process.execPath, '-e', 'console.log(JSON.stringify({ warning: "Check stats before publishing" }))'];
+  const { value } = await publish([neutralWarn], { dryRun: true });
+  assert.deepEqual(value.gate_warnings, ['Check stats before publishing']);
+});
