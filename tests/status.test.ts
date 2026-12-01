@@ -99,6 +99,14 @@ test('the helper had no usable token (exit 4): the token does not work, and the 
   );
 });
 
+test('linkStatus recognizes token errors by error code rather than prose message equality', async () => {
+  const custom = await linkStatus(liveConfig(), async () => {
+    throw new LinkError('custom phrasing', 401, 'TOKEN_INVALID');
+  });
+  assert.equal(custom.token_works, false);
+  assert.equal(custom.problem, 'custom phrasing');
+});
+
 test('any other failure is an error, not a verdict on the token', async () => {
   const outage = fakeLinkedIn({ 'GET /v2/userinfo': () => reply(503, { message: 'Service unavailable' }) });
   await assert.rejects(linkStatus(liveConfig(), outage.transport), (error: unknown) => {

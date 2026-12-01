@@ -36,12 +36,12 @@ const REGISTRATIONS = [
   '/rest/videos?action=finalizeUpload',
   '/v2/assets?action=registerUpload',
 ];
-/** Where LinkedIn's upload URLs point. A PUT of a file to one of these publishes nothing, so it needs no approval. */
-const UPLOAD_PATHS = ['/dms-uploads/', '/mediaUpload/'];
-/** An encoded slash, backslash or dot in a path: a server could read it as another path, so it never skips the gate. */
-const ENCODED_PATH_PART = /%(2f|5c|2e)/i;
-/** How much of the text the dialog shows, in characters. */
-const SHOWN = 700;
+/** How much of the text the dialog shows, in characters (LinkedIn's post limit is 3,000). */
+const SHOWN = 3000;
+/** Timeout for the macOS approval dialog (seconds), aligned to avoid outliving MCP retries. */
+const DIALOG_TIMEOUT_S = 120;
+/** Network fetch timeout (milliseconds). */
+const FETCH_TIMEOUT_MS = 30_000;
 
 /** A spec the helper will not send. Its message is safe to print. */
 export class Refused extends Error {}
@@ -99,13 +99,11 @@ function cleanHeaders(headers) {
 
 /**
  * The gate, default deny: whether a validated spec needs the member's approval. A GET reads. An upload registration
- * and the PUT of a file to an upload URL publish nothing. Every other request is a write and needs a yes.
+ * publishes nothing. Every other request (including file uploads) is a write or data transfer and needs a yes.
  */
 export function needsApproval(spec) {
-  const { method, url, file } = spec;
+  const { method, url } = spec;
   if (method === 'GET') return false;
-  const uploadPath = UPLOAD_PATHS.some((prefix) => url.pathname.startsWith(prefix)) && !ENCODED_PATH_PART.test(url.pathname);
-  if (method === 'PUT' && file !== undefined && uploadPath) return false;
   if (method === 'POST' && url.hostname === 'api.linkedin.com' && REGISTRATIONS.includes(url.pathname + url.search)) {
     return false;
   }
@@ -113,9 +111,9 @@ export function needsApproval(spec) {
 }
 
 // The whole script is fixed. The text and the title arrive as arguments (argv), never inside the script, so nothing
-// in a post can end the string or add a statement. Cancel is the default button, and no answer in 600 seconds is no.
+// in a post can end the string or add a statement. Cancel is the default button, and no answer in 120 seconds is no.
 const DIALOG_SCRIPT = `on run argv
-set answer to display dialog (item 1 of argv) with title (item 2 of argv) buttons {"Cancel", "Publish"} default button "Cancel" cancel button "Cancel" with icon caution giving up after 600
+set answer to display dialog (item 1 of argv) with title (item 2 of argv) buttons {"Cancel", "Publish"} default button "Cancel" cancel button "Cancel" with icon caution giving up after ${DIALOG_TIMEOUT_S}
 if gave up of answer then return "gave up"
 return button returned of answer
 end run`;
@@ -134,7 +132,7 @@ function firstString(...values) {
 /**
  * The arguments for /usr/bin/osascript that show the approval dialog for a validated spec: the fixed script, then the
  * message, then the title. The message names the request, the author, the target URN, any media, and the text that
- * will be sent: a post's `commentary` or a comment's `message.text`, its first 700 characters and its full length.
+ * will be sent: a post's `commentary` or a comment's `message.text`, its first 3,000 characters and its full length.
  * `fileBytes` is the size of the file a spec uploads.
  */
 export function dialogArgs(spec, fileBytes) {
@@ -151,7 +149,10 @@ export function dialogArgs(spec, fileBytes) {
   if (json !== undefined) {
     const author = firstString(json.author, json.actor);
     if (author !== undefined) lines.push(`Author: ${shown(author)}`);
-    const media = json.content === undefined ? 'none' : `attached (${shown(firstString(json.content?.media?.id) ?? 'see body')})`;
+    const mediaId = firstString(json.content?.media?.id) ?? 'see body';
+    const mediaTitle = firstString(json.content?.media?.title);
+    const mediaLabel = mediaTitle ? `${mediaId}, title: ${mediaTitle}` : mediaId;
+    const media = json.content === undefined ? 'none' : `attached (${shown(mediaLabel)})`;
     lines.push(`Media: ${media}`);
     const text = firstString(json.commentary, json.message?.text);
     const body = text ?? JSON.stringify(json);
@@ -170,7 +171,7 @@ export function dialogArgs(spec, fileBytes) {
  */
 export function askHuman(args, run = execFile) {
   return new Promise((resolve) => {
-    run(OSASCRIPT, args, { env: {}, timeout: 630_000 }, (error, stdout) => {
+    run(OSASCRIPT, args, { env: {}, timeout: 130_000 }, (error, stdout) => {
       resolve(!error && String(stdout).trim() === 'Publish');
     });
   });
@@ -246,7 +247,13 @@ export async function run(input, env, deps) {
   let text;
   try {
     // Redirects are never followed, so the token cannot be carried to another host.
-    response = await deps.fetch(spec.url.href, { method: spec.method, headers, body, redirect: 'manual' });
+    response = await deps.fetch(spec.url.href, {
+      method: spec.method,
+      headers,
+      body,
+      redirect: 'manual',
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    });
     text = await response.text();
   } catch {
     return done(EXIT.network, { error: 'network error' });
