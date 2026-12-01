@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // The version contract: Linken pins one LinkedIn API version, and this test goes red 30 days before that version's
-// sunset, while there is still time to move. The fix is a newer version and sunset in quality/api-version.json.
+// sunset, while there is still time to move. The fix is a newer version and sunset in src/api-version.json.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import pinned from '../quality/api-version.json' with { type: 'json' };
+import pinned from '../src/api-version.json' with { type: 'json' };
 import { API_VERSION } from '../src/session.ts';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -30,6 +30,6 @@ test('the pinned version is more than 30 days from its sunset', () => {
   assert.ok(Number.isFinite(daysLeft), `sunset ${pinned.sunset} is a date`);
   assert.ok(
     daysLeft > 30,
-    `LinkedIn API version ${pinned.version} sunsets on ${pinned.sunset}, ${daysLeft} days from today. Pin a newer version in quality/api-version.json.`,
+    `LinkedIn API version ${pinned.version} sunsets on ${pinned.sunset}, ${daysLeft} days from today. Pin a newer version in src/api-version.json.`,
   );
 });
