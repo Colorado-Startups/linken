@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tempDir } from './fake-linkedin.ts';
@@ -60,7 +60,7 @@ test('a Node the member can write is refused, and it is never run', () => {
   const result = run(staged, staged.open);
   assert.equal(result.status, 1);
   assert.match(result.stderr, /Your account can write /);
-  assert.match(result.stderr, /sudo \.\/install\.sh \/usr\/local\/bin\/node/);
+  assert.match(result.stderr, /sudo \.\/install\.sh --hardened \/usr\/local\/bin\/node/);
   assert.equal(result.nodeRan, false, 'the write test comes before the version check');
   assert.equal(result.wrote, false);
 });
@@ -128,4 +128,64 @@ test('a Node older than 26 is refused', { skip: AS_ROOT }, () => {
   assert.equal(result.status, 1);
   assert.match(result.stderr, /Node 25 is older than 26/);
   assert.equal(result.wrote, false);
+});
+
+test('default user mode accepts a writable Homebrew/nvm Node without sudo and installs into user dirs', { skip: process.getuid?.() === 0 ? 'requires non-root uid' : false }, () => {
+  const staged = stage();
+  const userBin = join(staged.dir, 'u-bin');
+  const userLib = join(staged.dir, 'u-lib');
+  const toolBin = join(staged.dir, 'tools');
+  mkdirSync(toolBin);
+  script(join(toolBin, 'uname'), 'echo Darwin');
+  script(join(toolBin, 'id'), 'echo 1000');
+  const result = spawnSync('/bin/sh', [SCRIPT, staged.open], {
+    env: {
+      PATH: `${toolBin}:/usr/bin:/bin`,
+      HOME: staged.dir,
+      LINKEN_BIN_DIR: userBin,
+      LINKEN_LIB_DIR: userLib,
+    },
+    encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(existsSync(join(userLib, 'linken-linkedin.mjs')), true);
+  assert.equal(existsSync(join(userBin, 'linken-token')), true);
+  const launcher = readFileSync(join(userBin, 'linken-linkedin'), 'utf8');
+  assert.ok(launcher.includes(staged.open), 'launcher uses the user Node');
+  assert.ok(launcher.includes(join(userLib, 'linken-linkedin.mjs')), 'launcher points to user lib dir');
+});
+
+test('user mode rejects relative LINKEN_LIB_DIR or LINKEN_BIN_DIR', () => {
+  const staged = stage();
+  const toolBin = join(staged.dir, 'tools');
+  mkdirSync(toolBin);
+  script(join(toolBin, 'uname'), 'echo Darwin');
+  script(join(toolBin, 'id'), 'echo 1000');
+  const relLib = spawnSync('/bin/sh', [SCRIPT, staged.open], {
+    env: { PATH: `${toolBin}:/usr/bin:/bin`, HOME: staged.dir, LINKEN_LIB_DIR: 'rel/lib', LINKEN_BIN_DIR: '/tmp/bin' },
+    encoding: 'utf8',
+  });
+  assert.equal(relLib.status, 1);
+  assert.match(relLib.stderr, /Give the full path for LINKEN_LIB_DIR/);
+
+  const relBin = spawnSync('/bin/sh', [SCRIPT, staged.open], {
+    env: { PATH: `${toolBin}:/usr/bin:/bin`, HOME: staged.dir, LINKEN_LIB_DIR: '/tmp/lib', LINKEN_BIN_DIR: 'rel/bin' },
+    encoding: 'utf8',
+  });
+  assert.equal(relBin.status, 1);
+  assert.match(relBin.stderr, /Give the full path for LINKEN_BIN_DIR/);
+});
+
+test('--hardened without root refuses immediately', () => {
+  const staged = stage();
+  const toolBin = join(staged.dir, 'tools');
+  mkdirSync(toolBin);
+  script(join(toolBin, 'uname'), 'echo Darwin');
+  script(join(toolBin, 'id'), 'echo 1000');
+  const result = spawnSync('/bin/sh', [SCRIPT, '--hardened'], {
+    env: { PATH: `${toolBin}:/usr/bin:/bin` },
+    encoding: 'utf8',
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Run hardened mode with sudo/);
 });
