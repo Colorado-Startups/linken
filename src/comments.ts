@@ -10,6 +10,7 @@ import { API, apiHeaders, openSession, whoAmI, type Reply } from './session.ts';
 
 const POST = /urn:li:(?:share|ugcPost|activity):\d+/;
 const COMMENT = /^urn:li:comment:\((?:urn:li:)?(activity|ugcPost|share):(\d+),(\d+)\)$/;
+const SCOPE_REFUSED = /not enough permissions|access denied|insufficient|permission|scope|unauthorized/i;
 
 /**
  * The comment a LinkedIn comment link points at, as the parent for a reply, or undefined when `link` names no comment.
@@ -95,9 +96,12 @@ export async function commentCreate(input: CommentInput, config: Config, transpo
     });
   } catch (error) {
     if (!(error instanceof LinkError) || error.status !== 403) throw error;
-    mkdirSync(config.home, { recursive: true, mode: 0o700 });
-    writeFileSync(refused, `${now.toISOString()}\n`, { mode: 0o600 });
-    return byHand(config, desk, input.text, url, 'LinkedIn refused the comments endpoint for this app (403).');
+    if (SCOPE_REFUSED.test(error.message)) {
+      mkdirSync(config.home, { recursive: true, mode: 0o700 });
+      writeFileSync(refused, `${now.toISOString()}\n`, { mode: 0o600 });
+      return byHand(config, desk, input.text, url, 'LinkedIn refused the comments endpoint for this app (403).');
+    }
+    return byHand(config, desk, input.text, url, 'LinkedIn refused this comment (403); opened the post so you can paste it.');
   }
   if (session.planned) return { dry_run: true, requests: session.planned };
   const entry = { time: now.toISOString(), kind: 'comment' as const, urn: sent.id ?? '', url, media: null };

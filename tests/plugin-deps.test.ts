@@ -62,11 +62,41 @@ test('deps.sh warns, writes no marker and still exits 0 when npm fails, so the n
   assert.equal(existsSync(join(data, '.linken-installed-lock')), false);
 });
 
-test('the plugin starts the server through the hook, with the data folder as LINKEN_DEPS', () => {
+test('the plugin starts the server through plugin/run.sh so first-session deps and macOS GUI PATH resolve cleanly', () => {
   const plugin = JSON.parse(readFileSync(join(repo, '.claude-plugin/plugin.json'), 'utf8'));
   const server = plugin.mcpServers.linken;
-  assert.deepEqual(server.args, ['--import', '${CLAUDE_PLUGIN_ROOT}/plugin/deps.mjs', '${CLAUDE_PLUGIN_ROOT}/src/server.ts']);
-  assert.equal(server.env.LINKEN_DEPS, '${CLAUDE_PLUGIN_DATA}');
+  assert.equal(server.command, '/bin/sh');
+  assert.deepEqual(server.args, ['${CLAUDE_PLUGIN_ROOT}/plugin/run.sh', '${CLAUDE_PLUGIN_ROOT}', '${CLAUDE_PLUGIN_DATA}']);
   const hooks = JSON.parse(readFileSync(join(repo, 'hooks/hooks.json'), 'utf8'));
   assert.match(hooks.hooks.SessionStart[0].hooks[0].command, /plugin\/deps\.sh/);
+});
+
+test('run.sh runs deps.sh when node_modules is missing and execs Node with deps.mjs and LINKEN_DEPS', () => {
+  const data = mkdtempSync(join(tmpdir(), 'linken-run-'));
+  const bin = mkdtempSync(join(tmpdir(), 'linken-fake-node-'));
+  const fakeNode = join(bin, 'node');
+  writeFileSync(fakeNode, '#!/bin/sh\necho "$LINKEN_DEPS|$*"\n', { mode: 0o755 });
+  const run = spawnSync('/bin/sh', [join(repo, 'plugin/run.sh'), repo, data], {
+    env: { PATH: failingNpm(), LINKEN_NODE: fakeNode },
+    encoding: 'utf8',
+  });
+  assert.equal(run.status, 0);
+  assert.match(run.stderr, /could not install its dependencies/);
+  assert.equal(run.stdout.trim(), `${data}|--import ${repo}/plugin/deps.mjs ${repo}/src/server.ts`);
+});
+
+test('run.sh puts dirname(NODE) on PATH before deps.sh so npm beside Node is found under launchd', () => {
+  const data = mkdtempSync(join(tmpdir(), 'linken-run-npm-'));
+  const bin = mkdtempSync(join(tmpdir(), 'linken-node-dir-'));
+  const fakeNode = join(bin, 'node');
+  const fakeNpm = join(bin, 'npm');
+  writeFileSync(fakeNode, '#!/bin/sh\necho "exec:$*"\n', { mode: 0o755 });
+  writeFileSync(fakeNpm, '#!/bin/sh\nmkdir -p "$PWD/node_modules"\necho "used-bin-npm" > "$PWD/.npm-marker"\n', { mode: 0o755 });
+  const run = spawnSync('/bin/sh', [join(repo, 'plugin/run.sh'), repo, data], {
+    env: { PATH: '/usr/bin:/bin', LINKEN_NODE: fakeNode },
+    encoding: 'utf8',
+  });
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(readFileSync(join(data, '.npm-marker'), 'utf8').trim(), 'used-bin-npm');
+  assert.equal(existsSync(join(data, '.linken-installed-lock')), true);
 });
