@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Pure RPG mechanics for the Linken 3D HUD: 5-archetype Troll Combat moves, Hookshot URL extraction,
 // Overworld 5-pillar compass, and strictly local LINKEN_HOME/post-log.json outcome tracking.
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { CommentAnalysis, MissionProfile } from './analyze.ts';
 import { LinkError } from './core.ts';
@@ -145,7 +145,9 @@ export function appendOutcomeLedger(
     rareDrop: comments >= 3 || impressions >= 500 || reactions >= 15,
   };
   const next = [entry, ...readOutcomeLedger(home).entries].slice(0, 50);
+  const file = join(home, 'post-log.json');
   mkdirSync(home, { recursive: true, mode: 0o700 });
-  writeFileSync(join(home, 'post-log.json'), `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 });
+  writeFileSync(file, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 });
+  chmodSync(file, 0o600);
   return { entries: next, summary: summarizeEntries(next) };
 }

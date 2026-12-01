@@ -277,12 +277,22 @@ function renderScoreBars(data) {
   $('postTips').textContent = (data.suggestions || []).join(' ') || 'Looks human, crisp, and mission-aligned.';
 }
 
+async function apiJson(url, payload) {
+  const opts = payload === undefined ? undefined : {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload),
+  };
+  const res = await fetch(url, opts);
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  return data;
+}
+
 async function runPost() {
-  const res = await fetch('/api/analyze-post', {
-    method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ text: $('postText').value, goal: $('postGoal').value }),
-  });
-  renderScoreBars(await res.json());
+  try {
+    renderScoreBars(await apiJson('/api/analyze-post', { text: $('postText').value, goal: $('postGoal').value }));
+  } catch (err) {
+    $('postTips').textContent = err instanceof Error ? err.message : 'Unable to analyze post.';
+  }
 }
 
 let rpgState = { hearts: 5, xp: 0, bossHp: 100 };
@@ -398,28 +408,26 @@ async function savePostLog() {
 }
 
 async function runComment() {
-  const knownFacts = $('knownFacts').value.split(',').map((s) => s.trim()).filter(Boolean);
-  const res = await fetch('/api/analyze-comment', {
-    method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ comment: $('commentText').value, knownFacts }),
-  });
-  const data = await res.json();
-  const riskBadge = $('commentRisk');
-  riskBadge.textContent = `${data.intent.kind} | ${data.factCheck.assessment}`;
-  const isDanger = data.intent.kind === 'troll' || data.intent.kind === 'spam' || data.factCheck.assessment === 'misinformation' || data.factCheck.assessment === 'misleading';
-  const isWarn = data.intent.kind === 'objection' || data.factCheck.assessment === 'unverified_claim';
-  riskBadge.className = isDanger ? 'badge danger' : isWarn ? 'badge warn' : 'badge';
-  $('commentOut').innerHTML =
-    `<div><strong>1. Move:</strong> ${esc(data.rebuttalStrategy.recommendedMove)}</div>` +
-    `<div><strong>2. Signals:</strong> ${esc((data.factCheck.signals || []).join(', ') || 'none')}</div>` +
-    `<div><strong>3. Mission Angle:</strong> ${esc((data.rebuttalStrategy.missionAngles || []).join(' · '))}</div>`;
-  renderTrollCombat(data.trollCombat);
+  try {
+    const knownFacts = $('knownFacts').value.split(',').map((s) => s.trim()).filter(Boolean);
+    const data = await apiJson('/api/analyze-comment', { comment: $('commentText').value, knownFacts });
+    const riskBadge = $('commentRisk');
+    riskBadge.textContent = `${data.intent.kind} | ${data.factCheck.assessment}`;
+    const isDanger = data.intent.kind === 'troll' || data.intent.kind === 'spam' || data.factCheck.assessment === 'misinformation' || data.factCheck.assessment === 'misleading';
+    const isWarn = data.intent.kind === 'objection' || data.factCheck.assessment === 'unverified_claim';
+    riskBadge.className = isDanger ? 'badge danger' : isWarn ? 'badge warn' : 'badge';
+    $('commentOut').innerHTML =
+      `<div><strong>1. Move:</strong> ${esc(data.rebuttalStrategy.recommendedMove)}</div>` +
+      `<div><strong>2. Signals:</strong> ${esc((data.factCheck.signals || []).join(', ') || 'none')}</div>` +
+      `<div><strong>3. Mission Angle:</strong> ${esc((data.rebuttalStrategy.missionAngles || []).join(' · '))}</div>`;
+    renderTrollCombat(data.trollCombat);
+  } catch (err) {
+    $('commentOut').textContent = err instanceof Error ? err.message : 'Unable to analyze comment.';
+  }
 }
 
-async function loadState() {
-  const res = await fetch('/api/state');
-  const s = await res.json();
-  if (s.summary && s.summary.loaded && s.summary.capacity) {
+function renderSummary(s) {
+  if (s.summary?.loaded && s.summary.capacity) {
     $('statActive').textContent = String(s.summary.capacity.active);
     $('statHeadroom').textContent = String(s.summary.capacity.headroom);
     $('capBar').style.width = `${Math.min(100, s.summary.capacity.pct)}%`;
@@ -429,22 +437,39 @@ async function loadState() {
   }
   $('statInbox').textContent = String(s.inbox?.waiting ?? 0);
   $('statAllies').textContent = String(s.allies?.totalEligible ?? 0);
-  const m = s.mission || {};
-  $('missionText').textContent = (m.company || m.mission || (m.products || []).length)
-    ? [m.company, m.mission, ...(m.products || [])].filter(Boolean).join(' · ')
-    : 'No mission.json found yet in ~/.linken (optional).';
-  renderHealth(s.health);
-  $('compassList').innerHTML = (s.compass || []).map((p, i) =>
-    `<label style="display:flex; gap:8px; align-items:center;"><input type="checkbox"> <span>Pillar ${i + 1}: ${esc(p)}</span></label>`
-  ).join('');
-  if (!$('logPillar').value && s.compass?.length) $('logPillar').value = s.compass[0];
-  renderPostLog(s.postLog);
-  $('inboxRows').innerHTML = (s.inbox?.threads || []).slice(0, 6).map((t) =>
+}
+
+function renderInbox(inbox) {
+  $('inboxRows').innerHTML = (inbox?.threads || []).slice(0, 6).map((t) =>
     `<tr><td>${esc((t.with || []).join(', '))}</td><td class="mono">${esc(t.triage?.cat || 'network')}</td><td>${esc(t.triage?.risk || 'opinion')}</td><td class="mono">${esc(t.triage?.move || 'reply')}</td></tr>`
   ).join('') || '<tr><td colspan="4" class="muted">No waiting inbox threads loaded.</td></tr>';
-  $('allyRows').innerHTML = (s.allies?.suggestions || []).slice(0, 6).map((a) =>
+}
+
+function renderAllies(allies) {
+  $('allyRows').innerHTML = (allies?.suggestions || []).slice(0, 6).map((a) =>
     `<tr><td>${esc(a.name)}</td><td>${esc(a.position || a.company || '')}</td><td class="mono">${Number(a.score) || 0}</td><td>${esc((a.reasons || []).slice(0, 2).join(', '))}</td></tr>`
   ).join('') || '<tr><td colspan="4" class="muted">Run archive_load to rank allies from your export.</td></tr>';
+}
+
+async function loadState() {
+  try {
+    const s = await apiJson('/api/state');
+    renderSummary(s);
+    const m = s.mission || {};
+    $('missionText').textContent = (m.company || m.mission || m.products?.length)
+      ? [m.company, m.mission, ...(m.products || [])].filter(Boolean).join(' · ')
+      : 'No mission.json found yet in ~/.linken (optional).';
+    renderHealth(s.health);
+    $('compassList').innerHTML = (s.compass || []).map((p, i) =>
+      `<label style="display:flex; gap:8px; align-items:center;"><input type="checkbox"> <span>Pillar ${i + 1}: ${esc(p)}</span></label>`
+    ).join('');
+    if (!$('logPillar').value && s.compass?.length) $('logPillar').value = s.compass[0];
+    renderPostLog(s.postLog);
+    renderInbox(s.inbox);
+    renderAllies(s.allies);
+  } catch (err) {
+    $('missionText').textContent = err instanceof Error ? err.message : 'Unable to load workspace state.';
+  }
 }
 
 initScene3d();

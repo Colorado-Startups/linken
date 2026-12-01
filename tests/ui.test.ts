@@ -125,6 +125,29 @@ test('UI HUD serves HTML without SVG, enforces asset traversal boundaries, and r
     assert.equal(statSync(join(config.home, 'post-log.json')).mode & 0o777, 0o600);
     const logGet = await (await fetch(`${srv.url}/api/post-log`)).json() as { entries: Array<{ title: string }> };
     assert.equal(logGet.entries[0]?.title, 'Hyrule Trial');
+
+    const hookEmpty = await (await fetch(`${srv.url}/api/hookshot`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text: 'Pure note with zero links' }),
+    })).json() as { urls: string[]; firstComment: string };
+    assert.deepEqual(hookEmpty.urls, []);
+    assert.equal(hookEmpty.firstComment, '');
+
+    for (const [sample, expectId] of [
+      ['DM me on whatsapp for crypto signal!', 'spam_bot'],
+      ['Total garbage scam and clueless post.', 'bad_faith_bait'],
+      ['Great point, curious how that ran offline?', 'allied_signal'],
+    ] as const) {
+      const tcRes = await (await fetch(`${srv.url}/api/analyze-comment`, {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ comment: sample }),
+      })).json() as { trollCombat: { archetypeId: string } };
+      assert.equal(tcRes.trollCombat.archetypeId, expectId);
+    }
+
+    writeFileSync(join(config.home, 'post-log.json'), '{bad json');
+    const badLog = await fetch(`${srv.url}/api/post-log`);
+    assert.equal(badLog.status, 400);
   } finally {
     await srv.close();
   }
