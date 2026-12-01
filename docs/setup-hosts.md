@@ -4,7 +4,7 @@ Step 7 of [Set up Linken](setup.md). Linken speaks standard stdio MCP (`npx link
 
 ```mermaid
 flowchart LR
-  H[Antigravity / Claude / OpenCode / Zed / Ollama / Goose / Copilot / Harvey] -->|stdio MCP| S[linken CLI]
+  H[Antigravity / Claude / OpenCode / Zed / Ollama / Goose / Copilot] -->|stdio MCP| S[linken CLI]
   S -->|LINKEN_HELPER_CMD| T[Trusted helper + Keychain]
   T --> L[LinkedIn API]
 ```
@@ -19,7 +19,7 @@ flowchart LR
 | Zed Desktop | `~/.config/zed/settings.json` (`context_servers.linken`) | MCP `skills/list` + `.agents/skills/`. |
 | Ollama Desktop | Standard MCP stdio connector / `mcphost` | Connects local open-weight models cleanly via stdio MCP (`#195`). |
 | Goose Desktop | `~/.config/goose/config.yaml` (`extensions.linken` stdio) | `.agents/skills/` + MCP `skills/list`. |
-| Microsoft Copilot & Harvey | Standard MCP stdio / enterprise legal workspace connector | Connectable via standard MCP without embedded vendor keys (`#195`). |
+| Microsoft Copilot | Standard MCP stdio connector | Connectable via standard MCP without embedded vendor keys (`#195`). |
 
 Linken intentionally skips dedicated integrations for OpenAI/ChatGPT and xAI/Grok, focusing on open-weight desktop apps, Gemini/Antigravity, Claude Desktop/Cowork, and standard enterprise MCP hosts.
 
@@ -57,13 +57,12 @@ Or invoke directly from a local clone without `npx`, or open the local Linken 3D
 }
 ```
 
-## Ollama Desktop, Microsoft Copilot & Harvey Recipes
+## Ollama Desktop & Microsoft Copilot Recipes
 
 | Client / Workflow | How to Connect Linken | Notes |
 | --- | --- | --- |
 | **Ollama Desktop** (Open-Weight) | Configure `~/.ollama/mcp_config.json` (or `mcphost`) with the standard `mcpServers.linken` entry below so local open-weight models read `.agents/skills/` with zero cloud LLM keys. | Auto-detected by Linken Pro `--all-hosts`. |
 | **Microsoft Copilot** | Register Linken as a local stdio MCP server (`npx linken`) in Copilot's MCP server configuration. | Keeps Keychain tokens isolated in `linken-linkedin`. |
-| **Harvey** (Enterprise Legal) | Attach Linken as a local stdio MCP server (`mcpServers.linken`) inside Harvey's workspace MCP settings with `LINKEN_DRY_RUN=1` during dry runs. | Every live send still requires clicking Publish in the approval dialog. |
 
 ```json
 {
