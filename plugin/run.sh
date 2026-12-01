@@ -21,6 +21,8 @@ fi
 
 [ -n "$NODE" ] || { echo "Linken requires Node 26 or newer on PATH, /opt/homebrew/bin/node, or /usr/local/bin/node." >&2; exit 1; }
 
+export PATH="$(dirname "$NODE"):$PATH"
+
 marker="$data/.linken-installed-lock"
 if ! cmp -s "$root/package-lock.json" "$marker" || [ ! -d "$data/node_modules" ]; then
   sh "$root/plugin/deps.sh" "$root" "$data" >&2

@@ -84,3 +84,19 @@ test('run.sh runs deps.sh when node_modules is missing and execs Node with deps.
   assert.match(run.stderr, /could not install its dependencies/);
   assert.equal(run.stdout.trim(), `${data}|--import ${repo}/plugin/deps.mjs ${repo}/src/server.ts`);
 });
+
+test('run.sh puts dirname(NODE) on PATH before deps.sh so npm beside Node is found under launchd', () => {
+  const data = mkdtempSync(join(tmpdir(), 'linken-run-npm-'));
+  const bin = mkdtempSync(join(tmpdir(), 'linken-node-dir-'));
+  const fakeNode = join(bin, 'node');
+  const fakeNpm = join(bin, 'npm');
+  writeFileSync(fakeNode, '#!/bin/sh\necho "exec:$*"\n', { mode: 0o755 });
+  writeFileSync(fakeNpm, '#!/bin/sh\nmkdir -p "$PWD/node_modules"\necho "used-bin-npm" > "$PWD/.npm-marker"\n', { mode: 0o755 });
+  const run = spawnSync('/bin/sh', [join(repo, 'plugin/run.sh'), repo, data], {
+    env: { PATH: '/usr/bin:/bin', LINKEN_NODE: fakeNode },
+    encoding: 'utf8',
+  });
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(readFileSync(join(data, '.npm-marker'), 'utf8').trim(), 'used-bin-npm');
+  assert.equal(existsSync(join(data, '.linken-installed-lock')), true);
+});

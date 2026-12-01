@@ -192,26 +192,45 @@ function syncTargets(posts: string[] | undefined, mine: ReturnType<typeof ledger
   ];
 }
 
+/** Builds the comment sub-record for an API element while preserving stored author metadata. */
+function toApiComment(urn: string, element: Element, prev: Item | undefined): Item['comment'] {
+  const known = prev ? prev.comment : undefined;
+  return {
+    urn,
+    author_name: known ? known.author_name : null,
+    author_headline: known ? known.author_headline : null,
+    text: clip(element.message?.text),
+    created_at: stamp(element.created?.time),
+  };
+}
+
+/** Converts an API comment element into a stored board item. */
+function toApiItem(urn: string, element: Element, target: Target, prev: Item | undefined, now: Date): Item {
+  const found = longComment(urn);
+  const post = found ? found.post : target.urn;
+  const top = target.kind === 'reply_to_my_comment' ? target.urn : urn;
+  const reply = top !== urn;
+  const url = postUrl(post);
+  return {
+    id: urn,
+    kind: target.kind,
+    source: 'api',
+    link: `${url}?commentUrn=${encodeURIComponent(top)}${reply ? `&replyUrn=${encodeURIComponent(urn)}` : ''}`,
+    post: { urn: post, url, excerpt: prev ? prev.post.excerpt : null },
+    comment: toApiComment(urn, element, prev),
+    parent: reply ? { urn: top, text: prev?.parent?.text ?? null } : null,
+    reply_to: { post, parent: top },
+    added: prev ? prev.added : now.toISOString(),
+  };
+}
+
 /** Merges one API comment element into the board; returns true when it is a new item. */
 function mergeElement(all: Board, element: Element, target: Target, author: string, now: Date): boolean {
   const urn = elementUrn(element, target.urn);
   if (!urn || element.actor === author) return false;
-  const post = longComment(urn)?.post ?? target.urn;
-  const top = target.kind === 'reply_to_my_comment' ? target.urn : urn;
-  const isNew = !all.items[urn];
   const prev = all.items[urn];
-  all.items[urn] = {
-    id: urn,
-    kind: target.kind,
-    source: 'api',
-    link: `${postUrl(post)}?commentUrn=${encodeURIComponent(top)}${top === urn ? '' : `&replyUrn=${encodeURIComponent(urn)}`}`,
-    post: { urn: post, url: postUrl(post), excerpt: prev?.post.excerpt ?? null },
-    comment: { urn, author_name: prev?.comment.author_name ?? null, author_headline: prev?.comment.author_headline ?? null, text: clip(element.message?.text), created_at: stamp(element.created?.time) },
-    parent: top === urn ? null : { urn: top, text: prev?.parent?.text ?? null },
-    reply_to: { post, parent: top },
-    added: prev?.added ?? now.toISOString(),
-  };
-  return isNew;
+  all.items[urn] = toApiItem(urn, element, target, prev, now);
+  return prev === undefined;
 }
 
 /** Fetches one target's comments, returning its elements or `'forbidden'` on a 403. */
