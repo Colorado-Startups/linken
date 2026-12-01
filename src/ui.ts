@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Local Zelda 3D Visual HUD HTTP server (`127.0.0.1` loopback only, zero external network calls, zero token access).
+// Local Linken 3D Studio HUD HTTP server (`127.0.0.1` loopback only, zero external network calls, zero token access).
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { extname, join, relative, resolve, sep } from 'node:path';
@@ -220,7 +220,7 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse, config: 
   res.writeHead(404).end('Not found');
 }
 
-/** Starts the loopback-only Zelda 3D Visual HUD HTTP server and resolves its base URL and `close()` handle. */
+/** Starts the loopback-only Linken 3D Studio HUD HTTP server and resolves its base URL and `close()` handle. */
 export async function startUiServer(options: {
   config: Config;
   env?: Env;

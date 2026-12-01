@@ -11,7 +11,7 @@ const HELP = `Linken: host-agnostic LinkedIn MCP server & tools (Node >= 26)
 Usage:
   linken              Start the MCP server over stdio
   linken serve        Start the MCP server over stdio
-  linken ui [--port]  Start the local Zelda 3D Visual HUD (default port 4173)
+  linken ui [--port]  Start the local Linken 3D Studio HUD (default port 4173)
   linken --version    Print the installed version
   linken --help       Show this help table`;
 
@@ -49,7 +49,7 @@ export async function runCli(
   }
   if (cmd === 'ui') {
     const hud = await startUiServer({ config: configFrom(process.env), env: process.env, port: parsePort(argv.slice(1)) });
-    io.out(`Linken Zelda 3D HUD listening at ${hud.url}`);
+    io.out(`Linken 3D Studio HUD listening at ${hud.url}`);
     return null;
   }
   io.err(`Unknown command "${cmd}". Run "linken --help" for usage.`);
