@@ -39,22 +39,40 @@ function combinedTerms(config: Config, env: Env): string[] {
   return [...new Set(raw.map((t) => t.trim().toLowerCase()).filter(Boolean))];
 }
 
+/** Builds concise human-readable match reasons for a suggested ally. */
+function candidateReasons(c: Connection, matched: readonly string[], dormant: boolean, dormantDays: number): string[] {
+  const reasons: string[] = [];
+  if (matched.length > 0) reasons.push(`mission match: ${matched.join(', ')}`);
+  if (c.sent > 0 || c.received > 0) reasons.push(`past messages: ${c.sent + c.received}`);
+  if (c.endorsed || c.invited || c.keep) reasons.push('strong prior tie');
+  if (dormant) reasons.push(`dormant >= ${dormantDays}d`);
+  return reasons;
+}
+
+/** Picks the primary conversation topic from mission matches, company, position, or fallback. */
+function candidateTopic(c: Connection, matched: readonly string[]): string {
+  return matched[0] || c.company || c.position || 'what you are building';
+}
+
 /** Counts reasons and computes rank score for one eligible connection. */
 function scoreCandidate(c: Connection, terms: readonly string[], dormantDays: number, now: Date): AllySuggestion {
   const base = scoreMissionValue(c, terms);
   const days = utcDaysBetween(c.connected, now);
   const dormant = Number.isFinite(days) && days >= dormantDays;
-  const reasons: string[] = [];
-  if (base.matched.length > 0) reasons.push(`mission match: ${base.matched.join(', ')}`);
-  if (c.sent > 0 || c.received > 0) reasons.push(`past messages: ${c.sent + c.received}`);
-  if (c.endorsed || c.invited || c.keep) reasons.push('strong prior tie');
-  if (dormant) reasons.push(`dormant >= ${dormantDays}d`);
   const depthBonus = Math.min(12, (c.sent + c.received) * 3) + (dormant ? 8 : 0);
   const score = Math.min(100, base.missionScore + depthBonus);
   const name = `${c.first} ${c.last}`.trim();
-  const topic = base.matched[0] ?? (c.company || c.position || 'what you are building');
-  const starter = `Quick catch-up about ${topic}: what changed most for your team this quarter?`;
-  return { name, position: c.position, company: c.company, url: c.url, score, valueTier: base.valueTier, reasons, starter };
+  const starter = `Quick catch-up about ${candidateTopic(c, base.matched)}: what changed most for your team this quarter?`;
+  return {
+    name,
+    position: c.position,
+    company: c.company,
+    url: c.url,
+    score,
+    valueTier: base.valueTier,
+    reasons: candidateReasons(c, base.matched, dormant, dormantDays),
+    starter,
+  };
 }
 
 /** True when a stored connection is eligible to suggest as a growth ally. */
