@@ -7,6 +7,7 @@
           "doc": "skills/linken-post/SKILL.md",
           "area": [
             "src/linkedin.ts",
+            "src/analyze.ts",
             "src/server.ts",
             "templates/carousel.html"
           ]
@@ -22,7 +23,8 @@
           "doc": "skills/linken-replies/SKILL.md",
           "area": [
             "src/replies.ts",
-            "src/comments.ts"
+            "src/comments.ts",
+            "src/analyze.ts"
           ]
         },
         {

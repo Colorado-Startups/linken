@@ -85,7 +85,7 @@ test('over stdio the server answers initialize, then tools/list returns exactly 
       { name: 'post_publish', annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true } },
     ],
   );
-  assert.equal(tools.result.tools.length, 17);
+  assert.equal(tools.result.tools.length, 19);
 });
 
 test('a text post: two specs reach the helper, one ledger line, and every stdout line is JSON-RPC', () => {
