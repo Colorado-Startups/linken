@@ -18,6 +18,7 @@ import { z } from 'zod';
 import { archiveLoad } from './archive.ts';
 import { analyzeCommentRebuttal, analyzePostDraft } from './analyze.ts';
 import { macDesk, type Desk } from './desk.ts';
+import { peopleMark, peopleSuggest } from './grow.ts';
 import { inboxMark, inboxNext, replyOpen } from './inbox.ts';
 import { connectionsCheck, connectionsCheckList, connectionsList, connectionsMark, connectionsNext, connectionsSummary, refuseWhileHalted } from './connections.ts';
 import { runGates } from './gates.ts';
@@ -302,6 +303,31 @@ function registerAnalyzeTools(deps: Deps): void {
   }, (input) => ({ ...analyzeCommentRebuttal({ comment: input.comment, postContext: input.postContext, knownFacts: input.knownFacts, home: config.home }) }));
 }
 
+/** Registers people_suggest and people_mark: export-only ally suggestions and tracking. */
+function registerGrowTools(deps: Deps): void {
+  const { config, env } = deps;
+  tool(deps, 'people_suggest', {
+    title: 'Suggest allies from your export',
+    description: 'Ranks worthwhile connections from your loaded LinkedIn export by mission/vision/product alignment, past conversations, and dormancy without touching LinkedIn or scraping profiles. Excludes removed or already-marked people.',
+    inputSchema: z.strictObject({
+      limit: z.number().int().min(1).max(50).default(10).describe('Suggestions to return, 1 to 50.'),
+      dormantDays: z.number().int().min(1).max(3650).default(90).describe('Days connected before a thread-ready tie counts as dormant.'),
+    }),
+    annotations: { readOnlyHint: true, ...local },
+  }, (input) => peopleSuggest(input, config, env));
+
+  tool(deps, 'people_mark', {
+    title: 'Mark a suggested ally',
+    description: 'Records ally, contacted, or skipped in local LINKEN_HOME/grow-state.json so future people_suggest calls do not repeat the same connection. Changes nothing on LinkedIn.',
+    inputSchema: z.strictObject({
+      url,
+      action: z.enum(['ally', 'contacted', 'skipped']).describe('ally: keep highlighted. contacted: reached out. skipped: not now.'),
+      note: z.string().max(500).optional().describe('Optional short note kept with the mark.'),
+    }),
+    annotations: { readOnlyHint: false, ...local },
+  }, (input) => peopleMark(input, config));
+}
+
 /**
  * A server with every Linken tool registered. `env` is the server's own environment, default `process.env`. `transport`
  * carries every LinkedIn request, by default the helper command in `config.helper`; tests pass a fake. `storedAt` dates
@@ -314,7 +340,7 @@ export function buildServer(config: Config, options: { transport?: Transport; en
   const storedAt = options.storedAt ?? (options.transport ? undefined : keychainStoredAt(env));
   const server = new McpServer({ name: 'linken', title: 'Linken', version: VERSION }, { instructions: INSTRUCTIONS });
   const deps: Deps = { server, config, transport, env, desk, storedAt };
-  for (const register of [registerPostTools, registerCommentTool, registerArchiveTools, registerConnectionTools, registerConnectionReports, registerInboxTools, registerReplyTools, registerAnalyzeTools]) register(deps);
+  for (const register of [registerPostTools, registerCommentTool, registerArchiveTools, registerConnectionTools, registerConnectionReports, registerInboxTools, registerReplyTools, registerAnalyzeTools, registerGrowTools]) register(deps);
   options.skills?.attach(server);
   return server;
 }
