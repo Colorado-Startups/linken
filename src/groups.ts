@@ -58,21 +58,28 @@ function resolveWordSets(rule: GroupRule, base: Rules) {
     places: rule.places?.length ? rule.places : base.places,
     mission: rule.mission?.length ? rule.mission : base.mission,
     community: rule.community ?? [],
-    offRoles: [...base.sales, ...base.seller_companies, ...(rule.off_topic_roles ?? [])],
-    spamWords: [...base.spam_titles, ...base.spam_companies, ...base.seller_headlines, ...base.pitch, ...base.also_remove, ...(rule.spam_signals ?? [])],
+    offRoles: [...base.sales, ...base.seller_companies, ...base.seller_headlines, ...(rule.off_topic_roles ?? [])],
+    spamWords: [...base.spam_titles, ...base.spam_companies, ...base.pitch, ...(rule.spam_signals ?? [])],
     minMutuals: rule.min_mutuals_trust ?? 5,
   };
+}
+
+function outOfRegionVerdict(mode: GroupMode, hits: { sales: number; mission: number; hasPlaces: boolean }, trusted: boolean): { verdict: GroupVerdict; reason: string } {
+  if (trusted) return { verdict: mode === 'member' ? 'KEEP' : 'REVIEW', reason: 'trusted mutual connections met threshold' };
+  if (hits.hasPlaces && hits.sales > 0 && hits.mission === 0) {
+    return { verdict: mode === 'request' ? 'DECLINE' : 'REMOVE', reason: 'out-of-region off-topic sales or outsourcing role' };
+  }
+  if (hits.mission > 0) return { verdict: 'REVIEW', reason: 'out-of-region mission role needs human check' };
+  return { verdict: mode === 'request' ? 'DECLINE' : 'REVIEW', reason: 'outside target region without mission fit' };
 }
 
 function pickVerdict(mode: GroupMode, hits: { spam: number; community: number; place: number; sales: number; mission: number; hasPlaces: boolean }, trusted: boolean): { verdict: GroupVerdict; reason: string } {
   const reject: GroupVerdict = mode === 'request' ? 'DECLINE' : 'REMOVE';
   const pass: GroupVerdict = mode === 'request' ? 'APPROVE' : 'KEEP';
-  if (hits.spam > 0 && hits.community === 0) return { verdict: reject, reason: 'spam or cold-pitch signal matched' };
-  if (hits.community > 0 || hits.place > 0) return { verdict: pass, reason: hits.community > 0 ? 'community fit matched' : 'target region matched' };
-  if (trusted) return { verdict: mode === 'member' ? 'KEEP' : 'REVIEW', reason: 'trusted mutual connections met threshold' };
-  if (hits.hasPlaces && hits.sales > 0 && hits.mission === 0) return { verdict: reject, reason: 'out-of-region off-topic sales or outsourcing role' };
-  if (hits.mission > 0) return { verdict: 'REVIEW', reason: 'out-of-region mission role needs human check' };
-  return { verdict: mode === 'request' ? 'DECLINE' : 'REVIEW', reason: 'outside target region without mission fit' };
+  if (hits.community > 0) return { verdict: pass, reason: 'community fit matched' };
+  if (hits.spam > 0) return { verdict: reject, reason: 'spam or cold-pitch signal matched' };
+  if (hits.place > 0) return { verdict: pass, reason: 'target region matched' };
+  return outOfRegionVerdict(mode, hits, trusted);
 }
 
 /** Configured groups and shared anti-automation pace status. */
