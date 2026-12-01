@@ -36,6 +36,12 @@
           ]
         },
         {
+          "doc": "skills/linken-grow/SKILL.md",
+          "area": [
+            "src/grow.ts"
+          ]
+        },
+        {
           "doc": "docs/connections.md",
           "area": [
             "src/archive.ts",

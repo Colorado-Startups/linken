@@ -8,7 +8,7 @@ import { createMcpHandler } from '@modelcontextprotocol/server';
 import { fakeLinkedIn, liveConfig } from './fake-linkedin.ts';
 import { buildServer, serverSkills, SKILLS_DIR } from '../src/server.ts';
 
-const NAMES = ['linken-cleanup', 'linken-inbox', 'linken-post', 'linken-replies'];
+const NAMES = ['linken-cleanup', 'linken-grow', 'linken-inbox', 'linken-post', 'linken-replies'];
 
 async function rpc(env: Record<string, string | undefined>, method: string, params: Record<string, unknown> = {}) {
   const skills = await serverSkills(env);
@@ -23,7 +23,7 @@ async function rpc(env: Record<string, string | undefined>, method: string, para
   return JSON.parse(data ? data.slice('data: '.length) : text);
 }
 
-test('skills/list serves the four skills, each with its frontmatter and a manifest', async () => {
+test('skills/list serves the bundled skills, each with its frontmatter and a manifest', async () => {
   const out = await rpc({}, 'skills/list');
   assert.equal(out.error, undefined, JSON.stringify(out.error));
   const skills = out.result.skills as { uri: string; frontmatter: { name: string; description: string }; resources: { uri: string }[] }[];
@@ -43,7 +43,7 @@ test('resources/read returns a SKILL.md exactly as it is in the repo', async () 
 
 test('an unknown skill is invalid params, and the tools are still there', async () => {
   assert.equal((await rpc({}, 'skills/get', { uri: 'skill://nope/SKILL.md' })).error.code, -32602);
-  assert.equal((await rpc({}, 'tools/list')).result.tools.length, 19);
+  assert.equal((await rpc({}, 'tools/list')).result.tools.length, 21);
 });
 
 test('LINKEN_MCP_SKILLS=0 serves no skills, and a missing or unreadable folder serves none', async () => {
