@@ -1,32 +1,19 @@
 {
- "comment": "Linken's Quality, Speed and Consumption config, from Git Crafter v7.0.0 templates/quality/config.json. Dropped: pages (no website). Projects reads the Linken board, org project 9, since 2026-11-26. Tests moved to actions and tools to dependabot in v7, so neither id is listed. Credits comes from the compute-crafter pack and the six Claude tabs from the Claudius pack, each pinned at a full commit SHA and named as [id, Name] pairs because actions/pages reads this list before it checks the packs out. Keys: Git Crafter quality/CONFIG.md.",
+ "comment": "Linken 1.0 Quality, Speed and Consumption config: lean 10-tab layout powered by SoulCraft-Org/codysseus and SoulCraft-Org/compute-crafter.",
  "tabs": [
   "code",
   "documentation",
-  "issues",
-  "projects",
-  "pull-requests",
-  "discussions",
   "actions",
   "security",
-  "dependabot",
-  "scanning",
-  "insights",
-  "settings",
   ["post", "Post"],
   ["inbox", "Inbox"],
   ["replies", "Replies"],
   ["cleanup", "Clean-up"],
   ["credits", "Credits"],
-  ["claude", "Claude"],
-  ["claude-settings", "Claude settings"],
-  ["desktop-app", "Claude desktop app"],
-  ["blockers", "Blockers"],
-  ["tokens", "Tokens"],
-  ["instructions", "Instructions"]
+  ["desktop-clients", "Desktop clients"]
  ],
  "packs": [
-  "Colorado-Startups/claudius@a6f07b1b6987e29e37169682fd46f5714b77608a",
+  "SoulCraft-Org/codysseus@a0515273b6247349cb71519c7c843f3093c492b3",
   "SoulCraft-Org/compute-crafter@1a61a98297af903cf56d17d90303020cfcf60705"
  ]
 }

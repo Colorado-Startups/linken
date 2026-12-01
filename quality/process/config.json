@@ -1,5 +1,5 @@
 {
- "comment": "Linken's Process page config and its maps file, from Git Crafter v7.0.0 templates/process/config.json. No deploy map, and Contribute drops its deploy step: Linken ships no deployment. Triage keeps its card step: the Linken board, org project 9, scores it with projects.latest_cycle_hours. Guard and Decide come from the Claudius pack that quality/config.json names. Keys: Git Crafter actions/pages/action.yml; maps: pages/maps/README.md.",
+ "comment": "Linken 1.0 Process page config aligned with the lean 10-tab Codysseus Quality layout (cleanup, post, inbox, replies, code, document).",
  "repos": [
   "linken"
  ],
@@ -46,39 +46,10 @@
    ]
   },
   {
-   "use": "delivery"
-  },
-  {
-   "use": "adopt"
-  },
-  {
-   "use": "measure"
-  },
-  {
    "use": "code"
   },
   {
-   "use": "triage"
-  },
-  {
-   "use": "secure"
-  },
-  {
    "use": "document"
-  },
-  {
-   "use": "contribute",
-   "steps": {
-    "deploy": {
-     "drop": true
-    }
-   }
-  },
-  {
-   "use": "guard"
-  },
-  {
-   "use": "decide"
   }
  ],
  "data": "quality/process/data/org.json",
