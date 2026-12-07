@@ -14,8 +14,10 @@ import { tempDir } from './fake-linkedin.ts';
 const SCRIPT = fileURLToPath(new URL('../install.sh', import.meta.url));
 /** The fake `install` exits with this, so a run that passed every check is told apart from a refusal (exit 1). */
 const REACHED_INSTALL = 97;
+/** install.sh is a POSIX shell script for macOS and Linux; Windows has no /bin/sh. */
+const NO_SH = process.platform === 'win32' ? 'install.sh needs a POSIX shell' : false;
 /** Root can write every file, so the installer refuses every Node: the tests that need an accepted Node are skipped. */
-const AS_ROOT = process.getuid?.() === 0 ? 'this test needs an account that is not root' : false;
+const AS_ROOT = NO_SH || (process.getuid?.() === 0 ? 'this test needs an account that is not root' : false);
 
 function script(path: string, body: string) {
   writeFileSync(path, `#!/bin/sh\n${body}\n`);
@@ -55,7 +57,7 @@ function run(staged: ReturnType<typeof stage>, onPath: string, named?: string, a
   return { status, stderr, nodeRan: happened('node-ran'), askedPath: happened('su'), wrote: happened('install') };
 }
 
-test('a Node the member can write is refused, and it is never run', () => {
+test('a Node the member can write is refused, and it is never run', { skip: NO_SH }, () => {
   const staged = stage();
   const result = run(staged, staged.open);
   assert.equal(result.status, 1);
@@ -65,7 +67,7 @@ test('a Node the member can write is refused, and it is never run', () => {
   assert.equal(result.wrote, false);
 });
 
-test('the real path decides: a link to a writable Node is refused by its target', () => {
+test('the real path decides: a link to a writable Node is refused by its target', { skip: NO_SH }, () => {
   const staged = stage();
   const result = run(staged, staged.link);
   assert.equal(result.status, 1);
@@ -73,7 +75,7 @@ test('the real path decides: a link to a writable Node is refused by its target'
   assert.equal(result.nodeRan, false);
 });
 
-test('the folder decides too: a Node the member cannot write, in a folder the member can, is refused', () => {
+test('the folder decides too: a Node the member cannot write, in a folder the member can, is refused', { skip: NO_SH }, () => {
   const staged = stage();
   const result = run(staged, staged.locked);
   assert.equal(result.status, 1);
@@ -81,7 +83,7 @@ test('the folder decides too: a Node the member cannot write, in a folder the me
   assert.equal(result.nodeRan || result.wrote, false);
 });
 
-test('a write test that cannot run is a refusal, not a pass', () => {
+test('a write test that cannot run is a refusal, not a pass', { skip: NO_SH }, () => {
   const staged = stage();
   const result = run(staged, staged.shut, staged.open, 'ghost');
   assert.equal(result.status, 1);
@@ -104,7 +106,7 @@ test('a named Node is used in place of the one on the PATH', { skip: AS_ROOT }, 
   assert.equal(result.askedPath, false, 'the PATH is not searched');
 });
 
-test('a named Node gets the same checks: writable, relative, odd characters, too old', () => {
+test('a named Node gets the same checks: writable, relative, odd characters, too old', { skip: NO_SH }, () => {
   const writable = stage();
   assert.match(run(writable, writable.shut, writable.open).stderr, /Your account can write /);
 
@@ -130,7 +132,7 @@ test('a Node older than 26 is refused', { skip: AS_ROOT }, () => {
   assert.equal(result.wrote, false);
 });
 
-test('default user mode accepts a writable Homebrew/nvm Node without sudo and installs into user dirs', { skip: process.getuid?.() === 0 ? 'requires non-root uid' : false }, () => {
+test('default user mode accepts a writable Homebrew/nvm Node without sudo and installs into user dirs', { skip: NO_SH || (process.getuid?.() === 0 ? 'requires non-root uid' : false) }, () => {
   const staged = stage();
   const userBin = join(staged.dir, 'u-bin');
   const userLib = join(staged.dir, 'u-lib');
@@ -155,7 +157,7 @@ test('default user mode accepts a writable Homebrew/nvm Node without sudo and in
   assert.ok(launcher.includes(join(userLib, 'linken-linkedin.mjs')), 'launcher points to user lib dir');
 });
 
-test('user mode rejects relative LINKEN_LIB_DIR or LINKEN_BIN_DIR', () => {
+test('user mode rejects relative LINKEN_LIB_DIR or LINKEN_BIN_DIR', { skip: NO_SH }, () => {
   const staged = stage();
   const toolBin = join(staged.dir, 'tools');
   mkdirSync(toolBin);
@@ -176,7 +178,7 @@ test('user mode rejects relative LINKEN_LIB_DIR or LINKEN_BIN_DIR', () => {
   assert.match(relBin.stderr, /Give the full path for LINKEN_BIN_DIR/);
 });
 
-test('--hardened without root refuses immediately', () => {
+test('--hardened without root refuses immediately', { skip: NO_SH }, () => {
   const staged = stage();
   const toolBin = join(staged.dir, 'tools');
   mkdirSync(toolBin);

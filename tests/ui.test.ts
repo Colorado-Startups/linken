@@ -2,10 +2,10 @@
 // Linken 3D Studio HUD HTTP server tests: loopback binding, zero SVG rule, asset path safety, and live/dry API endpoints.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { startUiServer } from '../src/ui.ts';
-import { liveConfig } from './fake-linkedin.ts';
+import { assertMode, liveConfig } from './fake-linkedin.ts';
 
 test('UI HUD serves HTML without SVG, enforces asset traversal boundaries, and runs post/comment analyzers', async () => {
   const config = liveConfig();
@@ -122,7 +122,7 @@ test('UI HUD serves HTML without SVG, enforces asset traversal boundaries, and r
     const saved = (await logSave.json()) as { summary: { posts: number; rareDrops: number } };
     assert.equal(saved.summary.posts, 1);
     assert.equal(saved.summary.rareDrops, 1);
-    assert.equal(statSync(join(config.home, 'post-log.json')).mode & 0o777, 0o600);
+    assertMode(join(config.home, 'post-log.json'), 0o600);
     const logGet = await (await fetch(`${srv.url}/api/post-log`)).json() as { entries: Array<{ title: string }> };
     assert.equal(logGet.entries[0]?.title, 'Sanctuary Trial');
 

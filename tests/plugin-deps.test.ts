@@ -8,9 +8,12 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const repo = new URL('..', import.meta.url).pathname;
-const hook = join(repo, 'plugin/deps.mjs');
+const repo = fileURLToPath(new URL('..', import.meta.url));
+const hook = pathToFileURL(join(repo, 'plugin/deps.mjs')).href;
+/** deps.sh and run.sh are POSIX shell scripts for the Claude Code plugin on macOS and Linux. */
+const NO_SH = process.platform === 'win32' ? 'the plugin scripts need a POSIX shell' : false;
 
 function dataWithFakePackage(): string {
   const data = mkdtempSync(join(tmpdir(), 'linken-deps-'));
@@ -46,7 +49,7 @@ test('without LINKEN_DEPS the hook changes nothing: the package stays not found'
   assert.match(run.stderr, /ERR_MODULE_NOT_FOUND/);
 });
 
-test('deps.sh does nothing when the data folder already holds this lockfile and node_modules', () => {
+test('deps.sh does nothing when the data folder already holds this lockfile and node_modules', { skip: NO_SH }, () => {
   const data = dataWithFakePackage();
   copyFileSync(join(repo, 'package-lock.json'), join(data, '.linken-installed-lock'));
   const run = spawnSync('/bin/sh', [join(repo, 'plugin/deps.sh'), repo, data], { env: { PATH: failingNpm() }, encoding: 'utf8' });
@@ -54,7 +57,7 @@ test('deps.sh does nothing when the data folder already holds this lockfile and 
   assert.equal(run.stderr, '');
 });
 
-test('deps.sh warns, writes no marker and still exits 0 when npm fails, so the next session tries again', () => {
+test('deps.sh warns, writes no marker and still exits 0 when npm fails, so the next session tries again', { skip: NO_SH }, () => {
   const data = dataWithFakePackage();
   const run = spawnSync('/bin/sh', [join(repo, 'plugin/deps.sh'), repo, data], { env: { PATH: failingNpm() }, encoding: 'utf8' });
   assert.equal(run.status, 0);
@@ -71,7 +74,7 @@ test('the plugin starts the server through plugin/run.sh so first-session deps a
   assert.match(hooks.hooks.SessionStart[0].hooks[0].command, /plugin\/deps\.sh/);
 });
 
-test('run.sh runs deps.sh when node_modules is missing and execs Node with deps.mjs and LINKEN_DEPS', () => {
+test('run.sh runs deps.sh when node_modules is missing and execs Node with deps.mjs and LINKEN_DEPS', { skip: NO_SH }, () => {
   const data = mkdtempSync(join(tmpdir(), 'linken-run-'));
   const bin = mkdtempSync(join(tmpdir(), 'linken-fake-node-'));
   const fakeNode = join(bin, 'node');
@@ -85,7 +88,7 @@ test('run.sh runs deps.sh when node_modules is missing and execs Node with deps.
   assert.equal(run.stdout.trim(), `${data}|--import ${repo}/plugin/deps.mjs ${repo}/src/server.ts`);
 });
 
-test('run.sh puts dirname(NODE) on PATH before deps.sh so npm beside Node is found under launchd', () => {
+test('run.sh puts dirname(NODE) on PATH before deps.sh so npm beside Node is found under launchd', { skip: NO_SH }, () => {
   const data = mkdtempSync(join(tmpdir(), 'linken-run-npm-'));
   const bin = mkdtempSync(join(tmpdir(), 'linken-node-dir-'));
   const fakeNode = join(bin, 'node');

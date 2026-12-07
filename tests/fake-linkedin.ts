@@ -2,7 +2,8 @@
 // A fake LinkedIn for tests: a transport that records each spec the server hands over and answers from a route
 // table, as the trusted helper would after sending it. Nothing here, and no test, reaches the network. Every value
 // is made up.
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+import { mkdtempSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Config, HelperResult, Spec, Transport } from '../src/core.ts';
@@ -44,6 +45,12 @@ export function fakeLinkedIn(overrides: Record<string, Route> = {}): { transport
 }
 
 /** A fresh temporary folder. */
+/** Asserts a file's permission bits on macOS and Linux. Windows has no POSIX modes, so there it checks nothing. */
+export function assertMode(path: string, mode: number): void {
+  if (process.platform === 'win32') return;
+  assert.equal(statSync(path).mode & 0o777, mode, path);
+}
+
 export function tempDir(): string {
   return mkdtempSync(join(tmpdir(), 'link-test-'));
 }

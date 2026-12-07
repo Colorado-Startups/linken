@@ -3,11 +3,11 @@
 // written by tests/zip-writer.ts, so the same cases run on macOS, Windows and Linux.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { LinkError } from '../src/core.ts';
 import { readZip, safeParts, unpackZip } from '../src/zip.ts';
-import { tempDir } from './fake-linkedin.ts';
+import { assertMode, tempDir } from './fake-linkedin.ts';
 import { makeZip, type Item } from './zip-writer.ts';
 
 const POSIX = process.platform !== 'win32';
@@ -51,8 +51,8 @@ test('it unpacks stored and deflated files in nested folders, with folders 700 a
     assert.equal(readFileSync(join(dir, 'Export', 'messages', 'messages.csv'), 'utf8'), 'a,b\n1,2\n');
     assert.equal(readFileSync(join(dir, 'Export', 'Empty.csv'), 'utf8'), '');
     if (POSIX) {
-      assert.equal(statSync(join(dir, 'Export')).mode & 0o777, 0o700);
-      assert.equal(statSync(join(dir, 'Export', 'Connections.csv')).mode & 0o777, 0o600);
+      assertMode(join(dir, 'Export'), 0o700);
+      assertMode(join(dir, 'Export', 'Connections.csv'), 0o600);
     }
   }
 });

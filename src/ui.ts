@@ -3,6 +3,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { extname, join, relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { analyzeCommentRebuttal, analyzePostDraft, loadMissionProfile } from './analyze.ts';
 import { commentCreate } from './comments.ts';
 import { connectionsSummary } from './connections.ts';
@@ -20,7 +21,7 @@ import { appendOutcomeLedger, buildCompassPillars, buildTrollEncounter, extractH
 type Env = Record<string, string | undefined>;
 const MAX_BODY = 32_768;
 const UI_HTML = new URL('../ui/index.html', import.meta.url);
-const BUNDLED_ASSETS = resolve(new URL('../ui/assets', import.meta.url).pathname);
+const BUNDLED_ASSETS = fileURLToPath(new URL('../ui/assets', import.meta.url));
 
 const MIME: Record<string, string> = {
   '.png': 'image/png',
