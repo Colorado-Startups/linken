@@ -308,8 +308,14 @@ test('a host app\'s approver gets the dialog\'s own title and message as its sec
     prompts.push(prompt);
     return true;
   };
-  assert.equal((await helper(POST, { ...deps, approve })).code, 0);
+  const seenArgs: string[][] = [];
+  const approveBoth = async (args: string[], prompt: unknown) => {
+    seenArgs.push(args);
+    return approve(args, prompt);
+  };
+  assert.equal((await helper(POST, { ...deps, approve: approveBoth })).code, 0);
   const args = dialogArgs(validateSpec(POST));
+  assert.deepEqual(seenArgs, [args], 'the osascript arguments are exactly dialogArgs()');
   assert.deepEqual(prompts, [{ title: args[3], message: args[2] }]);
   assert.deepEqual(approvalPrompt(validateSpec(POST)), { title: args[3], message: args[2] });
   assert.equal(sent.length, 1);
@@ -334,6 +340,34 @@ test('only true in time is a yes: silence, another value or an error is exit 3, 
     assert.equal(raw, '{"error":"not approved"}');
     assert.equal(sent.length, 0);
   }
+});
+
+test('an approveMs that is not a usable wait (NaN, negative, zero, Infinity) is a no, or the 130 s cap', async (t) => {
+  for (const approveMs of [Number.NaN, -1, 0]) {
+    const { deps, sent } = world();
+    const { code } = await helper(POST, { ...deps, approve: () => new Promise(() => {}), approveMs });
+    assert.equal(code, 3, String(approveMs));
+    assert.equal(sent.length, 0);
+  }
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { deps, sent } = world();
+  const pending = helper(POST, { ...deps, approve: () => new Promise(() => {}), approveMs: Number.POSITIVE_INFINITY });
+  t.mock.timers.tick(APPROVE_MS);
+  assert.equal((await pending).code, 3);
+  assert.equal(sent.length, 0);
+});
+
+test('a yes clears the deadline, so no timer outlives the answer', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const cleared: unknown[] = [];
+  const realClear = globalThis.clearTimeout;
+  t.mock.method(globalThis, 'clearTimeout', (id: unknown) => {
+    cleared.push(id);
+    return realClear(id as Parameters<typeof clearTimeout>[0]);
+  });
+  const { deps } = world({ approve: true });
+  assert.equal((await helper(POST, deps)).code, 0);
+  assert.equal(cleared.length, 1);
 });
 
 test('a host cannot lengthen the wait: after 130 seconds of silence the answer is no', async (t) => {

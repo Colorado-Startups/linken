@@ -265,8 +265,8 @@ export async function run(input, env, deps) {
   }
 
   if (needsApproval(spec)) {
-    const prompt = approvalPrompt(spec, body?.byteLength);
-    const args = ['-e', DIALOG_SCRIPT, prompt.message, prompt.title];
+    const args = dialogArgs(spec, body?.byteLength);
+    const prompt = { title: args[3], message: args[2] };
     const wait = Math.min(deps.approveMs ?? APPROVE_MS, APPROVE_MS);
     if (!(await answeredYes(() => deps.approve(args, prompt), wait))) return done(EXIT.notApproved, { error: 'not approved' });
   }
