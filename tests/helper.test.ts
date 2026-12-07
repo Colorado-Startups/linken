@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { EXIT, Refused, askHuman, dialogArgs, needsApproval, run, shapeResult, validateSpec } from '../trusted/linken-linkedin.mjs';
+import { APPROVE_MS, EXIT, Refused, approvalPrompt, askHuman, dialogArgs, needsApproval, run, shapeResult, validateSpec } from '../trusted/linken-linkedin.mjs';
 
 const TOKEN = 'fake-token-for-tests';
 const HELPER = fileURLToPath(new URL('../trusted/linken-linkedin.mjs', import.meta.url));
@@ -299,6 +299,51 @@ test('approved: the request is sent once, and the result carries the post URN', 
   assert.equal(sent.length, 1);
   assert.ok(sent[0].init.signal instanceof AbortSignal);
   assert.equal(asked.length, 1);
+});
+
+test('a host app\'s approver gets the dialog\'s own title and message as its second argument', async () => {
+  const prompts: unknown[] = [];
+  const { deps, sent } = world();
+  const approve = async (_args: string[], prompt: unknown) => {
+    prompts.push(prompt);
+    return true;
+  };
+  assert.equal((await helper(POST, { ...deps, approve })).code, 0);
+  const args = dialogArgs(validateSpec(POST));
+  assert.deepEqual(prompts, [{ title: args[3], message: args[2] }]);
+  assert.deepEqual(approvalPrompt(validateSpec(POST)), { title: args[3], message: args[2] });
+  assert.equal(sent.length, 1);
+});
+
+test('only true in time is a yes: silence, another value or an error is exit 3, whoever asks', async () => {
+  const answers = [
+    () => new Promise(() => {}),
+    async () => 'Publish',
+    async () => 1,
+    async () => {
+      throw new Error('the window closed');
+    },
+    () => {
+      throw new Error('the window failed to open');
+    },
+  ];
+  for (const approve of answers) {
+    const { deps, sent } = world();
+    const { code, raw } = await helper(POST, { ...deps, approve, approveMs: 20 });
+    assert.equal(code, 3);
+    assert.equal(raw, '{"error":"not approved"}');
+    assert.equal(sent.length, 0);
+  }
+});
+
+test('a host cannot lengthen the wait: after 130 seconds of silence the answer is no', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { deps, sent } = world();
+  const pending = helper(POST, { ...deps, approve: () => new Promise(() => {}), approveMs: 10 ** 9 });
+  assert.equal(APPROVE_MS, 130_000);
+  t.mock.timers.tick(APPROVE_MS);
+  assert.equal((await pending).code, 3);
+  assert.equal(sent.length, 0);
 });
 
 test('a read and an upload registration are sent without a dialog; a file upload requires approval', async () => {

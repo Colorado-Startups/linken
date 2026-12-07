@@ -17,6 +17,25 @@ flowchart LR
 | Token source | `LINKEDIN_ACCESS_TOKEN` from the key tool that starts it; it never enters the MCP server |
 | Server side | With the token in its environment, every tool errors. Children get `HOME`, `USER`, `LOGNAME`, `PATH`, `TMPDIR` only |
 
+## Host mode: a desktop app
+
+A desktop app (Linken Pro) can hold the token in place of the launcher. It imports `run()` from [linken-linkedin.mjs](linken-linkedin.mjs) and passes its own Publish window as `approve`. The Linken server reaches it through `LINKEN_HOST`.
+
+```mermaid
+flowchart LR
+  O[(OS password store)] -->|token, per request| R["run() in the app"]
+  S[Linken server] -->|spec over a local socket| R
+  R -->|Publish window| A[api.linkedin.com]
+  R -->|result, no token| S
+```
+
+| What the token can reach | How |
+| --- | --- |
+| `api.linkedin.com` and `www.linkedin.com`, over https, and nothing else | The same `run()`: host pinning, the header allowlist, no redirects |
+| Never the server | Specs and results cross the socket; the token does not. With the token in its environment the server errors |
+| Never a write without the member | Every write and upload waits for Publish; silence for 130 s is a no, enforced by `run()` itself |
+| Where it rests | The OS password store: Keychain on macOS, DPAPI on Windows, the Secret Service on Linux. The app refuses to store it where none exists |
+
 ## Install (`sudo ./install.sh`)
 
 | Source | Target | Mode |
@@ -49,4 +68,4 @@ Each guarantee and the test that proves it: [GUARANTEES.md](GUARANTEES.md).
 
 ## Limits
 
-The dialog shows up to 3,000 characters, then the length, and waits 120 seconds before timing out (network requests time out at 30 seconds). macOS only: without `/usr/bin/osascript` every write or upload is refused. The untested real dialog is an accepted risk in [THREAT-MODEL.md](../THREAT-MODEL.md).
+The dialog shows up to 3,000 characters, then the length, and waits 120 seconds before timing out (network requests time out at 30 seconds). As a program it is macOS only: without `/usr/bin/osascript` every write or upload is refused. On Windows and Linux a host app shows the prompt. The untested real dialog is an accepted risk in [THREAT-MODEL.md](../THREAT-MODEL.md).
