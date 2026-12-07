@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { readDoc, stateOf, writeDoc } from '../src/state.ts';
+import { readDoc, RECORD_FIX, stateOf, writeDoc } from '../src/state.ts';
 import { StateCorruptError } from '../src/store.ts';
 import { assertMode, liveConfig } from './fake-linkedin.ts';
 import { call } from './rpc.ts';
@@ -62,6 +62,6 @@ test('people_mark records decisions in linken.db at 600, hides marked URLs, and 
   stateOf(config).sql.run("UPDATE docs SET body = '{broken' WHERE name = 'grow-state'");
   const corrupt = await tool('people_suggest', { limit: 5 });
   assert.equal(corrupt.isError, true);
-  assert.equal(corrupt.text, `The "grow-state" record in ${join(config.home, 'linken.db')} is not readable JSON. Fix or delete it.`);
+  assert.equal(corrupt.text, `The "grow-state" record in ${join(config.home, 'linken.db')} is not readable JSON. ${RECORD_FIX}`);
   assert.throws(() => { throw new StateCorruptError('/tmp/grow-state.json'); }, StateCorruptError);
 });

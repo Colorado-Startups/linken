@@ -4,7 +4,7 @@
 // 1.2's files, and reopening. Last, the tools themselves on Worker state, with a home folder that must never appear.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   durableSql,
@@ -12,6 +12,7 @@ import {
   migrate,
   nodeFiles,
   nodeState,
+  RECORD_FIX,
   readDoc,
   sqlFiles,
   StateCorruptError,
@@ -21,6 +22,8 @@ import {
   type SqlValue,
   type StateConfig,
 } from '../src/state.ts';
+import { haltPath } from '../src/connections.ts';
+import { loadRules } from '../src/rater.ts';
 import { readConnections } from '../src/store.ts';
 import { assertMode, fakeLinkedIn, liveConfig, tempDir } from './fake-linkedin.ts';
 import { fail, fakeDurableStorage } from './fake-durable.ts';
@@ -92,7 +95,7 @@ for (const [store, make] of STORES) {
     writeDoc(config, 'board', { ok: true });
     sql.run("UPDATE docs SET body = '{broken' WHERE name = 'board'");
     const where = config.state ? 'the Linken app' : join(config.home, 'linken.db');
-    assert.throws(() => readDoc(config, 'board', () => null), (error: Error) => error instanceof StateCorruptError && error.message === `The "board" record in ${where} is not readable JSON. Fix or delete it.`);
+    assert.throws(() => readDoc(config, 'board', () => null), (error: Error) => error instanceof StateCorruptError && error.message === `The "board" record in ${where} is not readable JSON. ${RECORD_FIX}`);
     assert.deepEqual(sql.all<{ body: string }>("SELECT body FROM docs WHERE name = 'board'").map((row) => row.body), ['{broken']);
   });
 }
@@ -260,4 +263,36 @@ test('connections_mark is one transaction: when its event cannot be stored, the 
   assert.equal(result.isError, true);
   assert.equal(readConnections(config)[0].state, undefined);
   assert.equal(readDoc(config, 'removals', () => 'none'), 'none');
+});
+
+test('a COMMIT that fails is rolled back, and the next transaction starts clean', () => {
+  const config = { home: join(tempDir(), 'home') };
+  const { sql } = stateOf(config);
+  sql.run('PRAGMA foreign_keys = ON');
+  sql.run('CREATE TABLE parent (id INTEGER PRIMARY KEY)');
+  sql.run('CREATE TABLE child (parent INTEGER REFERENCES parent (id) DEFERRABLE INITIALLY DEFERRED)');
+  // The deferred check runs at COMMIT, so the insert succeeds and the COMMIT is what fails.
+  assert.throws(() => sql.transaction(() => sql.run('INSERT INTO child VALUES (99)')), /FOREIGN KEY/);
+  assert.deepEqual(sql.all('SELECT * FROM child'), []);
+  sql.transaction(() => writeDoc(config, 'next', 'clean'));
+  sql.transaction(() => sql.transaction(() => writeDoc(config, 'nested', 'clean')));
+  assert.deepEqual([readDoc(config, 'next', () => null), readDoc(config, 'nested', () => null)], ['clean', 'clean']);
+});
+
+test('under Node, a relative LINKEN_RATER or LINKEN_HALT_FILE is from the working directory, as in Linken 1.2', () => {
+  const dir = realpathSync(tempDir());
+  const config = { home: join(tempDir(), 'home') };
+  writeFileSync(join(dir, 'rules.json'), JSON.stringify({ mission: ['sample-mission-word'] }));
+  const before = process.cwd();
+  process.chdir(dir);
+  try {
+    const env = { LINKEN_RATER: 'rules.json', LINKEN_HALT_FILE: 'halt.txt' };
+    assert.ok(loadRules(env, nodeFiles(config.home)).mission.includes('sample-mission-word'));
+    assert.equal(haltPath(env, { ...config, helper: undefined }), join(dir, 'halt.txt'));
+    assert.throws(() => loadRules({ LINKEN_RATER: 'missing.json' }, nodeFiles(config.home)), new RegExp(`names ${join(dir, 'missing.json').replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')},`));
+  } finally {
+    process.chdir(before);
+  }
+  const files = sqlFiles(durableSql(fakeDurableStorage()));
+  assert.equal(files.named('rules.json'), 'rules.json', 'in a Worker a variable names a row');
 });

@@ -5,7 +5,7 @@
 // cap, a random gap since the last removal or skip, and a stop while the halt file exists.
 import { LinkError, type Config } from './core.ts';
 import { readConnections, writeConnections, type Connection } from './store.ts';
-import { filesOf, readDoc, stateOf, writeDoc } from './state.ts';
+import { filesOf, readDoc, stateOf, writeDoc, type Files } from './state.ts';
 import { loadRules, normUrl, type Rules } from './rater.ts';
 import { levelOf, liveVerdict, queueLevels } from './levels.ts';
 
@@ -22,13 +22,19 @@ const IDLE_MS = 30 * 60_000;
 const events = (config: Config): Event[] => readDoc<Event[]>(config, 'removals', () => []);
 
 /** The halt file's name: LINKEN_HALT_FILE, or `halt` in LINKEN_HOME when it is unset. */
-const haltName = (env: Env): string => env.LINKEN_HALT_FILE || 'halt';
+const haltName = (env: Env, files: Files): string => (env.LINKEN_HALT_FILE ? files.named(env.LINKEN_HALT_FILE) : 'halt');
 
 /** Where the member finds the halt file: its path under Node. */
-export const haltPath = (env: Env, config: Config): string => filesOf(config).where(haltName(env));
+export const haltPath = (env: Env, config: Config): string => {
+  const files = filesOf(config);
+  return files.where(haltName(env, files));
+};
 
 /** Whether the halt file exists. */
-export const isHalted = (env: Env, config: Config): boolean => filesOf(config).read(haltName(env)) !== null;
+export const isHalted = (env: Env, config: Config): boolean => {
+  const files = filesOf(config);
+  return files.read(haltName(env, files)) !== null;
+};
 
 /** Throws while the halt file exists: every LinkedIn action stops until a person deletes it. */
 export function refuseWhileHalted(env: Env, config: Config): void {
@@ -57,7 +63,8 @@ export function connectionsList(input: { tier?: string; reason?: string; limit: 
 
 /** Writes the halt file: every LinkedIn action stops until a person deletes it. */
 export function writeHalt(time: string, note: string | undefined, config: Config, env: Env): void {
-  filesOf(config).write(haltName(env), `${time}\n${note ?? 'LinkedIn warning'}\n`);
+  const files = filesOf(config);
+  files.write(haltName(env, files), `${time}\n${note ?? 'LinkedIn warning'}\n`);
 }
 
 /** Records one mark on its connection. A removal is final: a removed row refuses any later mark. */

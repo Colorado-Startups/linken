@@ -98,10 +98,10 @@ export function loadRules(env: Record<string, string | undefined>, given?: Files
   const rules = structuredClone(DEFAULT_RULES) as unknown as Rules;
   const home = env.LINKEN_HOME || (env.HOME ? join(env.HOME, '.linken') : '');
   const files = given ?? nodeFiles(home);
-  const name = env.LINKEN_RATER || (given || home ? 'rater.json' : undefined);
+  const name = env.LINKEN_RATER ? files.named(env.LINKEN_RATER) : given || home ? 'rater.json' : undefined;
   const text = name === undefined ? null : files.read(name);
   if (text === null) {
-    if (env.LINKEN_RATER) throw new LinkError(`LINKEN_RATER names ${files.where(env.LINKEN_RATER)}, and there is no file there.`);
+    if (env.LINKEN_RATER) throw new LinkError(`LINKEN_RATER names ${files.where(name as string)}, and there is no file there.`);
     return rules;
   }
   const overlay = JSON.parse(text) as Record<string, unknown>;

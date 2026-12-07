@@ -64,6 +64,7 @@ export async function collect({ root }) {
   } catch (error) {
     return Object.fromEntries(IDS.map((id) => [id, { could_not_check: `the sample run failed: ${error.message}`, source: 'state: sample run' }]));
   } finally {
+    (await import(pathToFileURL(join(root, 'src', 'state.ts')).href)).closeState(join(work, 'home'));
     rmSync(work, { recursive: true, force: true });
   }
 }

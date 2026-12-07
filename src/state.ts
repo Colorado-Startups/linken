@@ -32,6 +32,8 @@ export interface Files {
   remove(name: string): void;
   /** Where the member finds it, for a message: a path under Node, or a place in the app. */
   where(name: string): string;
+  /** The name for a file a variable such as LINKEN_RATER gives: under Node, a relative path is from the working directory. */
+  named(value: string): string;
 }
 
 /** Everything a tool may read or write. */
@@ -46,11 +48,11 @@ export interface StateConfig {
   state?: State;
 }
 
-/** Thrown when an existing Linken state file cannot be read or parsed as JSON, preventing silent state loss. */
+/** Thrown when stored state is not readable JSON. Linken stops instead of overwriting it, so nothing is lost silently. */
 export class StateCorruptError extends LinkError {
   path: string;
-  constructor(path: string) {
-    super(`${path} is not readable JSON. Fix or delete it.`);
+  constructor(path: string, fix = 'Fix or delete it.') {
+    super(`${path} is not readable JSON. ${fix}`);
     this.path = path;
   }
 }
@@ -100,6 +102,7 @@ export function sqlFiles(sql: Sql, place = 'the Linken app'): Files {
     write: (name, text) => sql.run('INSERT INTO files (name, text) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET text = excluded.text', name, text),
     remove: (name) => sql.run('DELETE FROM files WHERE name = ?', name),
     where: (name) => `${name} in ${place}`,
+    named: (value) => value,
   };
 }
 
@@ -136,6 +139,7 @@ export function nodeFiles(home: string): Files {
     },
     remove: (name) => fs.rmSync(at(name), { force: true }),
     where: at,
+    named: (value) => path.resolve(value),
   };
 }
 
@@ -148,19 +152,27 @@ function nodeSql(db: InstanceType<NodeSqlite['DatabaseSync']>): Sql {
       db.prepare(query).run(...params);
     },
     transaction: (fn) => {
+      const outer = depth === 0;
       const mark = `s${depth}`;
-      db.exec(depth === 0 ? 'BEGIN IMMEDIATE' : `SAVEPOINT ${mark}`);
+      db.exec(outer ? 'BEGIN IMMEDIATE' : `SAVEPOINT ${mark}`);
       depth += 1;
+      let result;
       try {
-        const result = fn();
-        depth -= 1;
-        db.exec(depth === 0 ? 'COMMIT' : `RELEASE ${mark}`);
-        return result;
+        result = fn();
       } catch (error) {
         depth -= 1;
-        db.exec(depth === 0 ? 'ROLLBACK' : `ROLLBACK TO ${mark}; RELEASE ${mark}`);
+        db.exec(outer ? 'ROLLBACK' : `ROLLBACK TO ${mark}; RELEASE ${mark}`);
         throw error;
       }
+      depth -= 1;
+      try {
+        db.exec(outer ? 'COMMIT' : `RELEASE ${mark}`);
+      } catch (error) {
+        // A COMMIT that fails (a deferred constraint, say) leaves the transaction open: close it, so the next one starts clean.
+        if (outer && db.isTransaction) db.exec('ROLLBACK');
+        throw error;
+      }
+      return result;
     },
   };
 }
@@ -232,8 +244,8 @@ export function nodeState(home: string): State {
   const db = new DatabaseSync(file);
   try {
     fs.chmodSync(file, 0o600);
-    db.exec('PRAGMA journal_mode = WAL');
     db.exec('PRAGMA busy_timeout = 5000');
+    db.exec('PRAGMA journal_mode = WAL');
     const sql = nodeSql(db);
     migrate(sql);
     importFiles(sql, home);
@@ -251,6 +263,12 @@ export function stateOf(config: StateConfig): State {
   return config.state ?? nodeState(config.home);
 }
 
+/** Closes the database open for `home`, if any. Windows will not delete a folder while a file in it is open. */
+export function closeState(home: string): void {
+  opened.get(home)?.close();
+  opened.delete(home);
+}
+
 /** Where the database is, for a message: its path under Node, or the app when a Worker carries the state. */
 export function storeWhere(config: StateConfig): string {
   return config.state ? 'the Linken app' : builtin<Path>('node:path').join(config.home, 'linken.db');
@@ -261,6 +279,9 @@ export function filesOf(config: StateConfig): Files {
   return config.state?.files ?? nodeFiles(config.home);
 }
 
+/** What a member can do about a bad record: they cannot edit a database row by hand. */
+export const RECORD_FIX = 'Linken changed nothing. Delete that record to start it over, or restore linken.db from a backup.';
+
 /** A stored document, parsed; `missing()` when there is none. A body that is not JSON throws, naming the document. */
 export function readDoc<T>(config: StateConfig, name: string, missing: () => T): T {
   const row = stateOf(config).sql.all<{ body: string }>('SELECT body FROM docs WHERE name = ?', name)[0];
@@ -268,7 +289,7 @@ export function readDoc<T>(config: StateConfig, name: string, missing: () => T):
   try {
     return JSON.parse(row.body) as T;
   } catch {
-    throw new StateCorruptError(`The "${name}" record in ${storeWhere(config)}`);
+    throw new StateCorruptError(`The "${name}" record in ${storeWhere(config)}`, RECORD_FIX);
   }
 }
 

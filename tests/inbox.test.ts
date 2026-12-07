@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { threadLink, triageThread } from '../src/inbox.ts';
-import { stateOf } from '../src/state.ts';
+import { RECORD_FIX, stateOf } from '../src/state.ts';
 import { liveConfig, tempDir } from './fake-linkedin.ts';
 import { call } from './rpc.ts';
 
@@ -67,7 +67,7 @@ test('inbox_mark: done and skip come back on a newer message, spam does not, and
   assert.deepEqual((await tool('inbox_next')).json.threads.map((t: { id: string }) => t.id), ['c2']);
   assert.equal((await tool('inbox_mark', { thread: 'zz', action: 'done' })).isError, true);
   stateOf(config).sql.run("UPDATE docs SET body = '{broken' WHERE name = 'inbox-marks'");
-  const text = `The "inbox-marks" record in ${join(config.home, 'linken.db')} is not readable JSON. Fix or delete it.`;
+  const text = `The "inbox-marks" record in ${join(config.home, 'linken.db')} is not readable JSON. ${RECORD_FIX}`;
   assert.equal((await tool('inbox_mark', { thread: 'c2', action: 'done' })).text, text);
 });
 

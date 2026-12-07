@@ -59,6 +59,7 @@ export async function collect({ root }) {
   } catch (error) {
     return Object.fromEntries(IDS.map((id) => [id, { could_not_check: `the dry run failed: ${error.message}`, source: 'state: dry run' }]));
   } finally {
+    (await import(pathToFileURL(join(root, 'src', 'state.ts')).href)).closeState(join(work, 'home'));
     rmSync(work, { recursive: true, force: true });
   }
 }

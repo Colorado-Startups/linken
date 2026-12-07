@@ -2,6 +2,7 @@
 // The ledger: one JSON line per published post or comment, appended to the ledger table (src/state.ts) and never
 // rewritten. It holds what was posted and where, never the token.
 import { createHash } from 'node:crypto';
+import { LinkError } from './core.ts';
 import { appendLedgerLine, ledgerLines, storeWhere, type StateConfig } from './state.ts';
 
 /** One published post. */
@@ -30,8 +31,10 @@ export function recordLedger(config: StateConfig, entry: Omit<LedgerEntry, 'char
     const line: LedgerEntry = { time, kind, urn, url, chars: text.length, sha256: createHash('sha256').update(text).digest('hex'), media };
     appendLedgerLine(config, JSON.stringify(line));
     return 'written';
-  } catch {
-    return `not written: could not append to the ledger in ${storeWhere(config)}`;
+  } catch (error) {
+    // Linken's own errors (a corrupt 1.2 file, say) name the real cause. Any other error's text stays in the server.
+    const why = error instanceof LinkError ? `: ${error.message}` : '';
+    return `not written: could not append to the ledger in ${storeWhere(config)}${why}`;
   }
 }
 
