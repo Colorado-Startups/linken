@@ -26,6 +26,8 @@ export class LinkError extends Error {
 export interface Config {
   /** LINKEN_HELPER_CMD: the command that runs the trusted helper, as a JSON array of strings. */
   helper: string | undefined;
+  /** LINKEN_HOST: the local socket of a host app that holds the token and shows Publish (src/host.ts). Wins over helper. */
+  host?: string;
   /** LINKEN_DRY_RUN=1: no helper call and no ledger line. */
   dryRun: boolean;
   /** LINKEN_HOME, default ~/.linken: the folder that holds the ledger. */
@@ -40,6 +42,7 @@ export interface Config {
 export function configFrom(env: Record<string, string | undefined>): Config {
   return {
     helper: env.LINKEN_HELPER_CMD || undefined,
+    host: env.LINKEN_HOST || undefined,
     dryRun: env.LINKEN_DRY_RUN === '1',
     home: env.LINKEN_HOME || join(homedir(), '.linken'),
     gates: env.LINKEN_GATES || undefined,
@@ -64,8 +67,11 @@ export interface HelperResult {
   body: unknown;
 }
 
-/** Sends one spec and returns LinkedIn's answer, or throws a LinkError when nothing came back. */
-export type Transport = (spec: Spec) => Promise<HelperResult>;
+/**
+ * Sends one spec and returns LinkedIn's answer, or throws a LinkError when nothing came back. A transport with
+ * `preview` (a host app's) shows a dry run's writes to the member before the dry run reports them, and sends nothing.
+ */
+export type Transport = ((spec: Spec) => Promise<HelperResult>) & { preview?: (spec: Spec) => Promise<void> };
 
 /**
  * The environment of every process the server starts, the helper command and each gate: the CHILD_ENV variables that

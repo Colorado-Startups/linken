@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // The Linken MCP server over stdio. linken_status reads; post_publish and comment_create write to LinkedIn as the
-// signed-in member. Every request goes through a transport, by default the command in LINKEN_HELPER_CMD, which starts the trusted
+// signed-in member. Every request goes through a transport: the host app at LINKEN_HOST when set (src/host.ts, the
+// Linken Pro desktop app on macOS, Windows and Linux), else the command in LINKEN_HELPER_CMD, which starts the trusted
 // helper. The helper receives the token from the process that starts it. In the supported setup that is a key tool,
-// so the token goes from the Keychain to the key tool to the helper and never enters this server. Two rules hold in
+// so the token goes from the Keychain to the key tool to the helper and never enters this server. A host holds the
+// token in its own process and runs the helper's code there. Two rules hold in
 // the code. Every tool handler first calls refuseToken: with a non-empty LINKEDIN_ACCESS_TOKEN in the server's own
 // environment it returns a tool error, live or in a dry run, before any gate or helper command starts. And every
 // process the server starts, the helper command and each gate, gets childEnv: HOME, USER, LOGNAME, PATH and TMPDIR
@@ -25,6 +27,7 @@ import { groupsCheck, groupsList, groupsMark } from './groups.ts';
 import { runGates } from './gates.ts';
 import { configFrom, LinkError, type Config, type Transport } from './core.ts';
 import { commentCreate } from './comments.ts';
+import { hostStoredAt, hostTransport } from './host.ts';
 import { helperTransport, linkStatus, osStoredAt, refuseToken, type StoredAt } from './linkedin.ts';
 import { publishPost } from './publish.ts';
 import { repliesAdd, repliesMark, repliesNext, repliesSync } from './replies.ts';
@@ -373,14 +376,15 @@ function registerGroupTools(deps: Deps): void {
 
 /**
  * A server with every Linken tool registered. `env` is the server's own environment, default `process.env`. `transport`
- * carries every LinkedIn request, by default the helper command in `config.helper`; tests pass a fake. `storedAt` dates
- * the token, by default from the macOS Keychain (osStoredAt), and only with the default transport, whose helper reads that item.
+ * carries every LinkedIn request: by default the host app at `config.host` (LINKEN_HOST) when set, else the helper
+ * command in `config.helper`; tests pass a fake. `storedAt` dates the token, by default from the host, else from the
+ * macOS Keychain (osStoredAt), and only with a default transport, whose token store it reads.
  */
 export function buildServer(config: Config, options: { transport?: Transport; env?: Env; desk?: Desk; storedAt?: StoredAt; skills?: SkillCatalog } = {}): McpServer {
   const env = options.env ?? process.env;
-  const transport = options.transport ?? helperTransport(config.helper, env);
+  const transport = options.transport ?? (config.host ? hostTransport(config.host, env) : helperTransport(config.helper, env));
   const desk = options.desk ?? systemDesk(env);
-  const storedAt = options.storedAt ?? (options.transport ? undefined : osStoredAt(env));
+  const storedAt = options.storedAt ?? (options.transport ? undefined : config.host ? hostStoredAt(config.host) : osStoredAt(env));
   const server = new McpServer({ name: 'linken', title: 'Linken', version: VERSION }, { instructions: INSTRUCTIONS });
   const deps: Deps = { server, config, transport, env, desk, storedAt };
   for (const register of [registerPostTools, registerCommentTool, registerArchiveTools, registerConnectionTools, registerConnectionReports, registerInboxTools, registerReplyTools, registerAnalyzeTools, registerGrowTools, registerGroupTools]) register(deps);
