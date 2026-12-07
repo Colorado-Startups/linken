@@ -24,6 +24,8 @@ const ANSWER_MS = 180_000;
 const ANSWER_LIMIT = 8 * 1024 * 1024;
 
 const HOST_CLOSED = 'The Linken app is not open, so nothing was sent. Open Linken, then ask again.';
+/** After the request went out, the app may have sent it: never say nothing was sent. */
+const HOST_LOST = 'The Linken app closed before it answered. If this was a post, check the profile before trying again.';
 const HOST_NO_TOKEN = "The Linken app has no LinkedIn token stored. Open Linken and store one from LinkedIn's Token Generator (about 1 minute).";
 
 type Env = Record<string, string | undefined>;
@@ -35,6 +37,7 @@ export function hostRequest(address: string, request: Record<string, unknown>, w
     const socket = connect({ path: address });
     let text = '';
     let settled = false;
+    let connected = false;
     const settle = (work: () => void) => {
       if (settled) return;
       settled = true;
@@ -54,17 +57,25 @@ export function hostRequest(address: string, request: Record<string, unknown>, w
     socket.setTimeout(waitMs, () =>
       settle(() => reject(new LinkError('The Linken app did not answer in time. If this was a post, check the profile before trying again.'))),
     );
-    socket.on('connect', () => socket.write(`${JSON.stringify({ v: HOST_PROTOCOL, ...request })}\n`));
+    socket.on('connect', () => {
+      connected = true;
+      socket.write(`${JSON.stringify({ v: HOST_PROTOCOL, ...request })}\n`);
+    });
     socket.on('data', (chunk: string) => {
       text += chunk;
       const end = text.indexOf('\n');
       if (end >= 0) settle(() => parse(text.slice(0, end)));
       else if (text.length > ANSWER_LIMIT) settle(() => reject(new LinkError('The Linken app sent an answer too large to read.')));
     });
-    socket.on('end', () => settle(() => parse(text)));
+    socket.on('end', () => settle(() => (text === '' ? reject(new LinkError(HOST_LOST)) : parse(text))));
     socket.on('error', (error: NodeJS.ErrnoException) => {
-      const closed = ['ENOENT', 'ECONNREFUSED', 'EPIPE', 'ECONNRESET'].includes(error.code ?? '');
-      settle(() => reject(new LinkError(closed ? HOST_CLOSED : `Could not reach the Linken app (${error.code ?? 'error'}). Open Linken, then ask again.`)));
+      // Only a failure to connect proves nothing was sent; any failure after that may follow a send.
+      const message = connected
+        ? HOST_LOST
+        : ['ENOENT', 'ECONNREFUSED'].includes(error.code ?? '')
+          ? HOST_CLOSED
+          : `Could not reach the Linken app (${error.code ?? 'error'}), so nothing was sent. Open Linken, then ask again.`;
+      settle(() => reject(new LinkError(message)));
     });
   });
 }
@@ -74,7 +85,10 @@ function hostExit(answer: Answer, spec: Spec): HelperResult {
   const code = typeof answer.exit === 'number' ? answer.exit : null;
   if (code === 4) throw new LinkError(HOST_NO_TOKEN, undefined, 'TOKEN_MISSING');
   const result = answer.result !== null && typeof answer.result === 'object' ? (answer.result as Record<string, unknown>) : {};
-  if (code === null) throw new LinkError('The Linken app gave an answer with no exit code. Update Linken and the app to the same release.');
+  if (code === null || ![0, 2, 3, 5].includes(code)) {
+    const what = code === null ? 'with no exit code' : `with exit code ${code}`;
+    throw new LinkError(`The Linken app gave an answer ${what}. Update Linken and the app to the same release.`);
+  }
   return helperExit(code, result, spec);
 }
 

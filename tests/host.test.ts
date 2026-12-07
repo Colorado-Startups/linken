@@ -30,6 +30,7 @@ async function fakeHost(reply: Reply): Promise<{ path: string; seen: Request[]; 
   const server: Server = createServer((socket) => {
     let text = '';
     socket.setEncoding('utf8');
+    socket.on('error', () => {}); // The client may hang up first, as with an answer too large to read.
     socket.on('data', (chunk: string) => {
       text += chunk;
       const end = text.indexOf('\n');
@@ -68,6 +69,7 @@ test('each exit code becomes the helper\'s error, with the host\'s words for a m
     [{ exit: 4, result: { error: 'no token' } }, "The Linken app has no LinkedIn token stored. Open Linken and store one from LinkedIn's Token Generator (about 1 minute)."],
     [{ exit: 5, result: { error: 'network error' } }, `Could not reach LinkedIn (${WHERE}). Check the network. If this was the post itself, check the profile before trying again.`],
     [{ result: {} }, 'The Linken app gave an answer with no exit code. Update Linken and the app to the same release.'],
+    [{ exit: 7, result: {} }, 'The Linken app gave an answer with exit code 7. Update Linken and the app to the same release.'],
     ['not json\n', 'The Linken app gave an answer Linken could not read. Update Linken and the app to the same release.'],
   ];
   for (const [answer, message] of cases) {
@@ -82,6 +84,41 @@ test('each exit code becomes the helper\'s error, with the host\'s words for a m
 
 test('a closed app is an error that says to open it; nothing was sent', async () => {
   assert.equal(await failure(hostTransport(address(), {})(SPEC)), 'The Linken app is not open, so nothing was sent. Open Linken, then ask again.');
+});
+
+test('an app that drops the line after the request never says nothing was sent', async () => {
+  const path = address();
+  const server = createServer((socket) => socket.once('data', () => socket.destroy()));
+  await new Promise<void>((done) => server.listen(path, done));
+  try {
+    assert.equal(await failure(hostTransport(path, {})(SPEC)), 'The Linken app closed before it answered. If this was a post, check the profile before trying again.');
+  } finally {
+    await new Promise<void>((done) => server.close(() => done()));
+  }
+});
+
+test('an answer split across chunks is read whole; one past the limit is refused', async () => {
+  const result = { status: 201, headers: {}, body: { text: 'x'.repeat(200_000) } };
+  const path = address();
+  const server = createServer((socket) =>
+    socket.once('data', () => {
+      const line = `${JSON.stringify({ exit: 0, result })}\n`;
+      socket.write(line.slice(0, 10));
+      setTimeout(() => socket.end(line.slice(10)), 20);
+    }),
+  );
+  await new Promise<void>((done) => server.listen(path, done));
+  try {
+    assert.deepEqual(await hostTransport(path, {})(SPEC), result);
+  } finally {
+    await new Promise<void>((done) => server.close(() => done()));
+  }
+  const big = await fakeHost(() => `{"exit":0,"result":"${'x'.repeat(9 * 1024 * 1024)}`);
+  try {
+    assert.equal(await failure(hostTransport(big.path, {})(SPEC)), 'The Linken app sent an answer too large to read.');
+  } finally {
+    await big.close();
+  }
 });
 
 test('a host that never answers times out with an error', async () => {
