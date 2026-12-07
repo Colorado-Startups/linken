@@ -26,7 +26,10 @@ test('CLI supports --version and --help and rejects unknown subcommands', async 
   assert.equal(await runCli(['wat'], { out: (s) => out.push(s), err: (s) => err.push(s) }), 1);
   assert.match(err[0], /Unknown command/);
 
-  const spawned = execFileSync(join(ROOT, 'src/cli.ts'), ['--version'], { encoding: 'utf8' }).trim();
+  // macOS and Linux run the file by its shebang; Windows has none, so npm's shim runs it with Node, as here.
+  const cli = join(ROOT, 'src/cli.ts');
+  const [cmd, args] = process.platform === 'win32' ? [process.execPath, [cli, '--version']] : [cli, ['--version']];
+  const spawned = execFileSync(cmd, args, { encoding: 'utf8' }).trim();
   assert.equal(spawned, pkg.version);
 });
 
