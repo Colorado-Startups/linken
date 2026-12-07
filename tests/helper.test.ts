@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { APPROVE_MS, EXIT, Refused, approvalPrompt, askHuman, dialogArgs, needsApproval, run, shapeResult, validateSpec } from '../trusted/linken-linkedin.mjs';
 
@@ -499,6 +500,145 @@ test('a host app can import the helper whatever its own arguments are, and nothi
   const result = spawnSync(process.execPath, ['--input-type=module', '-e', load, '--', '/no/such/file'], { input: '', encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stdout, 'imported\n');
+});
+
+test('the helper has no import of any kind, so a runtime without Node can load it', () => {
+  const source = readFileSync(HELPER, 'utf8');
+  // A static import, a dynamic import or a require would each tie the file to Node's module loader.
+  assert.doesNotMatch(source, /^\s*import[\s{*'"]/m);
+  assert.doesNotMatch(source, /\bimport\s*\(/);
+  assert.doesNotMatch(source, /\brequire\s*\(/);
+  // A top-level await is refused by some runtimes at load. The only top-level statement that runs code is the program check.
+  assert.doesNotMatch(source, /^await\b|^if \(.*\) await\b/m);
+  assert.match(source, /^if \(runAsProgram\(\)\) main\(\);$/m);
+});
+
+test('with no process and no Buffer, as in a Worker, run() sends, the gate holds, and nothing runs at load', () => {
+  // A fresh Node with the two Node-only globals removed before the helper loads: the closest a test gets to a Worker
+  // here. The real Worker run is in Linken Pro's server tests.
+  const script = `
+    const write = process.stdout.write.bind(process.stdout);
+    // Node's own fetch classes load on first use and need Buffer to load, so the fake LinkedIn's Headers loads first.
+    new Headers();
+    delete globalThis.process;
+    delete globalThis.Buffer;
+    const helper = await import(${JSON.stringify(new URL('../trusted/linken-linkedin.mjs', import.meta.url).href)});
+    const sent = [];
+    const asked = [];
+    const deps = (approve) => ({
+      fetch: async (url, init) => {
+        sent.push({ url, method: init.method, redirect: init.redirect, authorization: init.headers.Authorization, bytes: init.body?.byteLength });
+        // Node's own Response needs Buffer, so the fake LinkedIn answers with the three parts run() reads.
+        return { status: 201, headers: new Headers({ 'x-restli-id': 'urn:li:share:1', 'x-other': 'dropped' }), text: async () => '{"ok":true}' };
+      },
+      readFile: async () => new Uint8Array([1, 2, 3]),
+      approve: async (args, prompt) => {
+        asked.push(prompt.title);
+        return approve;
+      },
+    });
+    const env = { LINKEDIN_ACCESS_TOKEN: 'fake-token-for-tests' };
+    const post = ${JSON.stringify(JSON.stringify(POST))};
+    const upload = JSON.stringify({ method: 'PUT', url: 'https://api.linkedin.com/mediaUpload/fake', file: '/fake/picture.png' });
+    const results = {
+      noProcess: typeof globalThis.process,
+      approved: await helper.run(post, env, deps(true)),
+      declined: await helper.run(post, env, deps(false)),
+      upload: await helper.run(upload, env, deps(true)),
+      read: await helper.run(JSON.stringify({ method: 'GET', url: 'https://api.linkedin.com/v2/userinfo' }), env, deps(false)),
+      refused: await helper.run(JSON.stringify({ ...JSON.parse(post), url: 'https://evil.example.com/' }), env, deps(true)),
+      dialogWithoutNode: await helper.askHuman(['-e', 'script', 'message', 'title']),
+      slashPath: helper.validateSpec({ method: 'PUT', url: 'https://api.linkedin.com/x', file: '/a/b.png' }).file,
+    };
+    try {
+      helper.validateSpec({ method: 'PUT', url: 'https://api.linkedin.com/x', file: 'C:\\\\a\\\\b.png' });
+      results.drivePath = 'accepted';
+    } catch (error) {
+      results.drivePath = error.message;
+    }
+    write(JSON.stringify({ results, sent, asked }));
+  `;
+  const child = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8' });
+  assert.equal(child.status, 0, child.stderr);
+  assert.equal(child.stderr, '');
+  const { results, sent, asked } = JSON.parse(child.stdout);
+
+  assert.equal(results.noProcess, 'undefined');
+  assert.deepEqual(results.approved, {
+    code: 0,
+    output: JSON.stringify({ status: 201, headers: { 'x-restli-id': 'urn:li:share:1' }, body: { ok: true } }),
+  });
+  assert.deepEqual(results.declined, { code: 3, output: '{"error":"not approved"}' });
+  assert.equal(results.upload.code, 0);
+  assert.equal(results.read.code, 0);
+  assert.equal(results.refused.code, 2);
+  assert.match(JSON.parse(results.refused.output).error, /^host not allowed/);
+  // The macOS dialog needs Node: without it the answer is no, never a throw and never a yes.
+  assert.equal(results.dialogWithoutNode, false);
+  // Without Node's path rules a file path is absolute only when it starts with a slash.
+  assert.equal(results.slashPath, '/a/b.png');
+  assert.equal(results.drivePath, 'file must be an absolute path');
+
+  // Three sends: the approved post, the upload and the read. Nothing for the declined post or the refused host.
+  assert.deepEqual(
+    sent.map((request: { method: string; url: string; bytes?: number }) => [request.method, request.url, request.bytes]),
+    [
+      ['POST', 'https://api.linkedin.com/rest/posts', undefined],
+      ['PUT', 'https://api.linkedin.com/mediaUpload/fake', 3],
+      ['GET', 'https://api.linkedin.com/v2/userinfo', undefined],
+    ],
+  );
+  for (const request of sent) {
+    assert.equal(request.redirect, 'manual');
+    assert.equal(request.authorization, `Bearer ${TOKEN}`);
+  }
+  // The approved post, the declined post and the upload asked. The read and the refused host did not.
+  assert.deepEqual(asked, ['Linken: send this to LinkedIn?', 'Linken: send this to LinkedIn?', 'Linken: send this to LinkedIn?']);
+});
+
+test('run() calls fetch on its own, as a Worker fetch requires', async () => {
+  // workerd's fetch throws "Illegal invocation" when called as a method of another object, such as deps.fetch(...).
+  // This fake throws the same way, so a run() that calls deps.fetch(...) fails here as it would in a Worker.
+  const sent: string[] = [];
+  const deps = {
+    fetch: function (this: unknown, url: string) {
+      if (this !== undefined && this !== globalThis) throw new TypeError('Illegal invocation');
+      sent.push(url);
+      return Promise.resolve(new Response(null, { status: 201 }));
+    },
+    approve: async () => true,
+    readFile: async () => new Uint8Array(),
+  };
+  const { code, output } = await run(JSON.stringify(POST), { LINKEDIN_ACCESS_TOKEN: TOKEN }, deps);
+  assert.equal(code, 0, output);
+  assert.deepEqual(sent, ['https://api.linkedin.com/rest/posts']);
+});
+
+test('run() reads LINKEDIN_ACCESS_TOKEN from env and no other key', async () => {
+  // A Worker may hand run() its whole env, which holds other secrets. run() must touch only the token.
+  const touched: string[] = [];
+  const env = new Proxy({ LINKEDIN_ACCESS_TOKEN: TOKEN, APP_SECRET: 'fake-app-secret', OTHER: 'fake' } as Record<string, string>, {
+    get(target, key) {
+      touched.push(String(key));
+      return Reflect.get(target, key);
+    },
+    has(target, key) {
+      touched.push(`has ${String(key)}`);
+      return Reflect.has(target, key);
+    },
+    ownKeys(target) {
+      touched.push('ownKeys');
+      return Reflect.ownKeys(target);
+    },
+    getOwnPropertyDescriptor(target, key) {
+      touched.push(`describe ${String(key)}`);
+      return Reflect.getOwnPropertyDescriptor(target, key);
+    },
+  });
+  const { deps } = world({ approve: true });
+  const { code } = await run(JSON.stringify(POST), env, deps);
+  assert.equal(code, 0);
+  assert.deepEqual(touched, ['LINKEDIN_ACCESS_TOKEN']);
 });
 
 test('run as a program: one JSON line on stdout, the documented exit code, and a silent stderr', () => {

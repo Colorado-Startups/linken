@@ -17,3 +17,17 @@ Tests: [helper.test.ts](../tests/helper.test.ts) (H), [launcher.test.ts](../test
 | The launcher is the reviewed five lines, and executable | L "the launcher is the reviewed five lines" |
 | The installer refuses a Node the member can write before it runs it, by its real path and its folder; a named Node gets the same checks; a write test that cannot run is a refusal | I "a Node the member can write is refused, and it is never run", "the real path decides", "the folder decides too", "a named Node gets the same checks", "a write test that cannot run is a refusal" |
 | A bad token starts nothing or stores nothing | L "an empty token…"; T "a cancel, an empty answer or a bad character" |
+
+## In a Worker
+
+Linken Pro's server imports `run()` into a Cloudflare Worker ([README](README.md#host-mode-a-cloudflare-worker)). These hold there too.
+
+| Guarantee | Test |
+| --- | --- |
+| `run()` needs no Node: no import, no top-level await, no `process` or `Buffer` | H "no import of any kind", "with no process and no Buffer" |
+| `run()` calls `fetch` on its own, never as a method, as a Worker's `fetch` requires | H "run() calls fetch on its own" |
+| `run()` reads `LINKEDIN_ACCESS_TOKEN` from env and no other key | H "run() reads LINKEDIN_ACCESS_TOKEN from env and no other key" |
+| Host pinning, the header allowlist, no redirects, the gate, the 130 s cap and the scrub are the same code | H, the rows above |
+| The same paths under workerd itself | Linken Pro's server tests |
+
+The launcher (L), token tool (T) and installer (I) rows do not apply in a Worker. Linken Pro's server design restates each one for the Worker.

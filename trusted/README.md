@@ -13,7 +13,7 @@ flowchart LR
 | Question | Answer |
 | --- | --- |
 | Why separate | Code in a checkout can be edited to leak the token or skip the dialog |
-| Why trusted | Root-owned files outside any checkout. Node built-ins only, no import from `src/` |
+| Why trusted | Root-owned files outside any checkout. No import at all: Node built-ins load where they are used, and nothing comes from `src/` |
 | Token source | `LINKEDIN_ACCESS_TOKEN` from the key tool that starts it; it never enters the MCP server |
 | Server side | With the token in its environment, every tool errors. Children get `HOME`, `USER`, `LOGNAME`, `PATH`, `TMPDIR` only |
 
@@ -35,6 +35,32 @@ flowchart LR
 | Never the server | Specs and results cross the socket; the token does not. With the token in its environment the server errors |
 | Never a write without the member | Every write and upload waits for Publish; silence for 130 s is a no, enforced by `run()` itself |
 | Where it rests | The OS password store: Keychain on macOS, DPAPI on Windows, the Secret Service on Linux. The app refuses to store it where none exists |
+
+## Host mode: a Cloudflare Worker
+
+Linken Pro's server runs in a Worker on the buyer's own Cloudflare account. It imports `run()` and passes the desktop app's Publish window, reached over the app's WebSocket, as `approve`.
+
+```mermaid
+flowchart LR
+  T[(Worker secret)] -->|token, per call| R["run() in the Worker"]
+  M[MCP tool in the Worker] -->|spec| R
+  R -->|title and message| P[Publish window in the app]
+  R -->|https| A[api.linkedin.com]
+  R -->|result, no token| M
+```
+
+| What the token can reach | How |
+| --- | --- |
+| `api.linkedin.com` and `www.linkedin.com`, over https, and nothing else | The same `run()`: host pinning, the header allowlist, no redirects |
+| Never a tool, a response or a log | `run()` reads `LINKEDIN_ACCESS_TOKEN` and no other key of the env it gets. It scrubs the token from its own output |
+| Never a write without the member | Every write and upload waits for Publish. Silence for 130 s is a no, enforced by `run()` itself |
+| Where it rests | A `secret_text` binding on the buyer's Worker. Cloudflare shows no secret's value after it is set, in Wrangler or the dashboard ([Secrets](https://developers.cloudflare.com/workers/configuration/secrets/), read 2026-12-07) |
+| Who can change the gate | Anyone with Workers write access on the buyer's Cloudflare account can deploy other code beside the token. On a Mac, root decides that. In a Worker, that account does |
+
+| What `run()` needs from the runtime | Detail |
+| --- | --- |
+| Web standards only | `fetch`, `Headers`, `Response`, `AbortSignal.timeout`, `setTimeout`. No `process`, no `Buffer`, no Node built-in |
+| A `fetch` it can call on its own | `run()` never calls `deps.fetch(...)` as a method, so a Worker can pass its own `fetch` as it is |
 
 ## Install (`sudo ./install.sh`)
 
