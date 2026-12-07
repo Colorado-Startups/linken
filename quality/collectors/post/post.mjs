@@ -20,7 +20,9 @@ export async function collect({ root }) {
   const work = mkdtempSync(join(tmpdir(), 'linken-post-'));
   try {
     const src = (file) => import(pathToFileURL(join(root, 'src', file)).href);
-    const [{ publishPost }, { commentCreate }, { configFrom }, { refuseWhileHalted }] = await Promise.all(['publish.ts', 'comments.ts', 'core.ts', 'connections.ts'].map(src));
+    const [{ publishPost }, { commentCreate }, { configFrom }, { refuseWhileHalted }, { ledgerLines }] = await Promise.all(
+      ['publish.ts', 'comments.ts', 'core.ts', 'connections.ts', 'state.ts'].map(src),
+    );
     const config = configFrom({ LINKEN_HOME: join(work, 'home'), LINKEN_DRY_RUN: '1' });
     const calls = [];
     const transport = async (spec) => (calls.push(spec), { status: 500, headers: {}, body: '' });
@@ -36,7 +38,8 @@ export async function collect({ root }) {
       await publishPost({ text, media: join(work, 'sample.pdf'), title: 'Sample deck' }, config, transport),
       await commentCreate({ post: 'urn:li:share:7000000000000000000', text }, config, transport, desk),
     ];
-    const touched = calls.length > 0 || existsSync(join(config.home, 'ledger.jsonl'));
+    // Saved means a ledger row. Read only when the database exists, so the check itself creates nothing.
+    const touched = calls.length > 0 || (existsSync(join(config.home, 'linken.db')) && ledgerLines(config).length > 0);
     const silent = touched ? 0 : runs.filter((r) => r.dry_run === true).length;
     const requests = runs.flatMap((r) => r.requests ?? []);
     const clean = requests.filter((q) => !Object.keys(q.headers ?? {}).some((h) => h.toLowerCase() === 'authorization') && HOSTS.has(new URL(q.url).host));

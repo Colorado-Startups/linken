@@ -4,8 +4,7 @@
 // or a fake helper process behind it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { sqlFiles } from '../src/state.ts';
 import { POST_URN, fakeLinkedIn, liveConfig, reply } from './fake-linkedin.ts';
 import { call, rpc } from './rpc.ts';
 
@@ -119,9 +118,12 @@ test("no tool result carries a token-shaped string from the helper's stderr", as
 });
 
 test('an unexpected failure is a plain tool error with none of its own message', async () => {
-  // The ledger path is a folder, so reading it throws something Linken does not expect.
-  const config = liveConfig();
-  mkdirSync(join(config.home, 'ledger.jsonl'), { recursive: true });
+  // The database refuses every read with an error Linken does not expect, and a detail that must not reach the agent.
+  const broken = () => {
+    throw new Error('disk detail /private/secret-path');
+  };
+  const state = { sql: { all: broken, run: broken, transaction: broken }, files: sqlFiles({ all: () => [], run: broken, transaction: broken }) };
+  const config = { ...liveConfig(), state };
   const result = await call(config, fakeLinkedIn().transport, 'linken_status');
   assert.equal(result.isError, true);
   assert.equal(result.content[0].text, 'Linken hit an unexpected error. Try again. If it repeats, the server log names the error.');

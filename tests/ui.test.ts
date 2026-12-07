@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { stateOf } from '../src/state.ts';
 import { startUiServer } from '../src/ui.ts';
 import { assertMode, liveConfig } from './fake-linkedin.ts';
 
@@ -122,7 +123,7 @@ test('UI HUD serves HTML without SVG, enforces asset traversal boundaries, and r
     const saved = (await logSave.json()) as { summary: { posts: number; rareDrops: number } };
     assert.equal(saved.summary.posts, 1);
     assert.equal(saved.summary.rareDrops, 1);
-    assertMode(join(config.home, 'post-log.json'), 0o600);
+    assertMode(join(config.home, 'linken.db'), 0o600);
     const logGet = await (await fetch(`${srv.url}/api/post-log`)).json() as { entries: Array<{ title: string }> };
     assert.equal(logGet.entries[0]?.title, 'Sanctuary Trial');
 
@@ -145,7 +146,7 @@ test('UI HUD serves HTML without SVG, enforces asset traversal boundaries, and r
       assert.equal(tcRes.trollCombat.archetypeId, expectId);
     }
 
-    writeFileSync(join(config.home, 'post-log.json'), '{bad json');
+    stateOf(config).sql.run("UPDATE docs SET body = '{bad json' WHERE name = 'post-log'");
     const badLog = await fetch(`${srv.url}/api/post-log`);
     assert.equal(badLog.status, 400);
   } finally {

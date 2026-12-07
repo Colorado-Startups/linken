@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // archive_load: reads a LinkedIn data export (the .zip or the unpacked folder) once, rates every connection and writes
-// LINKEN_HOME/connections.json and inbox.json (600). It reads local files only. A re-load keeps the owner's marks and states by URL.
+// the connections and inbox records of LINKEN_HOME/linken.db (600). It reads local files only. A re-load keeps the owner's marks and states by URL.
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseCsv, records } from './csv.ts';
 import { waitingThreads, writeInbox } from './inbox.ts';
 import { LinkError, type Config } from './core.ts';
 import { hasWord, loadKeep, loadRules, normUrl, rate, type Keep, type Row, type Rules } from './rater.ts';
-import { connectionsFile, readConnections, StateCorruptError, writeJson, type Connection } from './store.ts';
+import { readConnections, StateCorruptError, writeConnections, type Connection } from './store.ts';
+import { filesOf } from './state.ts';
 import { readZip, unpackZip } from './zip.ts';
 
 type Env = Record<string, string | undefined>;
@@ -205,13 +206,13 @@ function connectionOf(p: Record<string, string>, x: Context): Connection {
 const countBy = (rows: Connection[], key: 'tier' | 'reason') => rows.reduce<Record<string, number>>((n, c) => ((n[c[key]] = (n[c[key]] ?? 0) + 1), n), {});
 
 /**
- * Reads the export at `input.path` once: rates every connection, stores them in connections.json and the waiting
- * message threads in inbox.json, and returns the counts by tier and reason and the export's date range.
+ * Reads the export at `input.path` once: rates every connection, stores them in the connections document and the
+ * waiting message threads in the inbox document (src/state.ts), and returns the counts by tier and reason and the export's date range.
  */
 export async function archiveLoad(input: { path: string }, config: Config, env: Env): Promise<Record<string, unknown>> {
   const files = walk(exportDir(input.path, config));
   const table = (name: string, anchor: string) => (files.has(name) ? records(readFileSync(files.get(name)!, 'utf8'), anchor) : []);
-  const rules = loadRules(env);
+  const rules = loadRules(env, filesOf(config));
   const keep = loadKeep(rules);
   if (!files.has('connections.csv')) throw new LinkError('The export has no Connections.csv. Request the full archive at linkedin.com/mypreferences/d/download-my-data.');
   const people = table('connections.csv', 'first name');
@@ -237,7 +238,7 @@ export async function archiveLoad(input: { path: string }, config: Config, env: 
   const priorHasJobs = [...prior.values()].some((c) => `${c.company}${c.position}`.trim() !== '');
   const context = { rules, keep, signals, endorsed: endorsedIn(files), invited, prior, now: new Date(), has, priorHasJobs };
   const out = people.map((p) => connectionOf(p, context));
-  writeJson(connectionsFile(config), out);
+  writeConnections(config, out);
   dates.push(...out.map((c) => c.connected));
   const seen = dates.filter(Boolean).sort();
   return { connections: out.length, by_tier: countBy(out, 'tier'), by_reason: countBy(out, 'reason'), from: seen[0] ?? null, to: seen.at(-1) ?? null, owner_found: owner !== '', inbox_waiting: inbox.length, ...(people.length === 0 || (has.company && has.position) ? {} : { note: NO_JOB_DATA }) };

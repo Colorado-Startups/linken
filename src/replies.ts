@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // Replies: a board of comments waiting on the member, on their posts and under their comments. replies_add takes
 // comment links the member pastes or reads from one opened page (primary path while r_member_social is closed);
-// replies_sync optionally reads through LinkedIn's comments endpoint. Everything lives in LINKEN_HOME/replies.json (600).
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+// replies_sync optionally reads through LinkedIn's comments endpoint. Everything lives in the replies record of LINKEN_HOME/linken.db (600).
 import { LinkError, type Config, type Transport } from './core.ts';
-import { readJson, writeJson } from './store.ts';
 import { API, apiHeaders, openSession, whoAmI, type Session } from './session.ts';
+import { filesOf, ledgerLines, readDoc, writeDoc } from './state.ts';
 
 type Kind = 'comment_on_my_post' | 'reply_to_my_comment';
 
@@ -30,9 +28,9 @@ const CHARS = 1500;
 const PAGE = 50;
 const POST = /urn:li:(share|ugcPost|activity):(\d+)/;
 const COMMENT = /^urn:li:comment:\((?:urn:li:)?(activity|ugcPost|share):(\d+),(\d+)\)$/;
-const boardFile = (config: Config) => join(config.home, 'replies.json');
-const refusedFile = (config: Config) => join(config.home, 'comments-read-refused');
-const board = (config: Config): Board => readJson<Board>(boardFile(config), () => ({ items: {}, marks: {} }));
+/** A flag the member clears by hand, so it is one of their files (src/state.ts), not tool state. */
+const REFUSED = 'comments-read-refused';
+const board = (config: Config): Board => readDoc<Board>(config, 'replies', () => ({ items: {}, marks: {} }));
 const postUrl = (post: string) => `https://www.linkedin.com/feed/update/${post}/`;
 const clip = (text: unknown) => (typeof text === 'string' ? text.slice(0, CHARS) : '');
 const stamp = (date: unknown) => (typeof date === 'number' ? new Date(date).toISOString() : typeof date === 'string' && !Number.isNaN(Date.parse(date)) ? new Date(Date.parse(date)).toISOString() : null);
@@ -109,7 +107,7 @@ export function repliesAdd(input: { items: Added[] }, config: Config, now = new 
     if (!all.items[id]) added += 1;
     all.items[id] = toAddedItem(row, all.items[id], now);
   }
-  writeJson(boardFile(config), all);
+  writeDoc(config, 'replies', all);
   return { added, updated: input.items.length - added, waiting: open(all).length };
 }
 
@@ -131,11 +129,11 @@ export function repliesMark(input: { id: string; action: Mark['action'] }, confi
   const all = board(config);
   if (!all.items[input.id]) throw new LinkError(`${input.id.slice(0, 120)} is not on the replies board.`);
   all.marks[input.id] = { action: input.action, time: now.toISOString() };
-  writeJson(boardFile(config), all);
+  writeDoc(config, 'replies', all);
   return { marked: input.action, id: input.id, waiting: open(all).length };
 }
 
-/** Classifies one JSON line from ledger.jsonl into a post or comment target. */
+/** Classifies one ledger line into a post or comment target. */
 function parseLedgerTarget(line: string, posts: string[], comments: string[]): boolean {
   try {
     const entry = JSON.parse(line) as { kind?: string; urn?: string };
@@ -150,12 +148,10 @@ function parseLedgerTarget(line: string, posts: string[], comments: string[]): b
 
 /** The member's posts and comments in the ledger, newest last. */
 function ledgerTargets(config: Config): { posts: string[]; comments: string[]; skipped: number } {
-  const file = join(config.home, 'ledger.jsonl');
-  if (!existsSync(file)) return { posts: [], comments: [], skipped: 0 };
   const posts: string[] = [];
   const comments: string[] = [];
   let skipped = 0;
-  for (const line of readFileSync(file, 'utf8').split('\n')) {
+  for (const line of ledgerLines(config)) {
     if (line.trim() && !parseLedgerTarget(line, posts, comments)) skipped += 1;
   }
   return { posts, comments, skipped };
@@ -274,9 +270,11 @@ function syncSummary(all: Board, total: number, skipped: string[], found: number
  * directs members to replies_add, the primary supported workflow.
  */
 export async function repliesSync(input: { posts?: string[] }, config: Config, transport: Transport, now = new Date()) {
-  const refused = refusedFile(config);
+  const files = filesOf(config);
   const next = 'Paste comment links with replies_add: in LinkedIn, open the comment menu, Copy link to comment.';
-  if (existsSync(refused)) return { synced: false, reason: `LinkedIn refused reading comments before. Delete ${refused} to try again.`, next };
+  if (files.read(REFUSED) !== null) {
+    return { synced: false, reason: `LinkedIn refused reading comments before. Delete ${files.where(REFUSED)} to try again.`, next };
+  }
   const mine = ledgerTargets(config);
   const targets = syncTargets(input.posts, mine);
   if (targets.length === 0) return { synced: false, reason: 'No posts to read: pass posts, or publish with Linken first.', next };
@@ -291,8 +289,7 @@ export async function repliesSync(input: { posts?: string[] }, config: Config, t
     const elements = await fetchTargetComments(session, target.urn);
     if (elements === 'forbidden') {
       if (readOne) { skipped.push(target.urn); continue; }
-      mkdirSync(config.home, { recursive: true, mode: 0o700 });
-      writeFileSync(refused, `${now.toISOString()}\n`, { mode: 0o600 });
+      files.write(REFUSED, `${now.toISOString()}\n`);
       return { synced: false, reason: 'LinkedIn does not let this app read comments (403: r_member_social is closed to new apps).', next };
     }
     readOne = true;
@@ -301,6 +298,6 @@ export async function repliesSync(input: { posts?: string[] }, config: Config, t
     truncated = truncated || res.truncated;
   }
   if (session.planned) return { dry_run: true, requests: session.planned };
-  writeJson(boardFile(config), all);
+  writeDoc(config, 'replies', all);
   return syncSummary(all, targets.length, skipped, found, truncated, mine.skipped);
 }

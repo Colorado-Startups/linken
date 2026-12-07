@@ -9,7 +9,8 @@ import { join } from 'node:path';
 import { parseCsv, records } from '../src/csv.ts';
 import { gapRange, pace } from '../src/connections.ts';
 import { loadKeep, loadRules, rate, scoreMissionValue, utcDaysBetween, type Row, type Rules } from '../src/rater.ts';
-import { StateCorruptError } from '../src/store.ts';
+import { writeDoc } from '../src/state.ts';
+import { readConnections, StateCorruptError } from '../src/store.ts';
 import { assertMode, liveConfig, tempDir } from './fake-linkedin.ts';
 import { call } from './rpc.ts';
 import { folderItems, makeZip } from './zip-writer.ts';
@@ -123,7 +124,7 @@ function setup() {
   return { config, env, halt, tool };
 }
 
-test('archive_load rates a tiny export and writes connections.json at 600', async () => {
+test('archive_load rates a tiny export and stores it in linken.db at 600', async () => {
   const { config, tool } = setup();
   const out = (await tool('archive_load', { path: exportFolder() })).json;
   assert.equal(out.connections, 9);
@@ -131,7 +132,8 @@ test('archive_load rates a tiny export and writes connections.json at 600', asyn
   assert.deepEqual(out.by_tier, { REMOVE: 4, PROTECTED: 4, REVIEW: 1 });
   assert.equal(out.owner_found, true);
   assert.ok(out.from < out.to && /^\d{4}-\d\d-\d\d$/.test(out.from));
-  assertMode(join(config.home, 'connections.json'), 0o600);
+  assertMode(join(config.home, 'linken.db'), 0o600);
+  assert.equal(readConnections(config).length, 9);
   const quote = (await tool('connections_list', { reason: 'other' })).json.rows[0];
   assert.deepEqual([quote.position, quote.company], ['Line one\nLine two', 'Acme, Inc']);
   assert.equal((await tool('connections_list', { tier: 'REMOVE', limit: 2 })).json.rows.length, 2);
@@ -225,7 +227,7 @@ test('pace: the ramp by distinct days, the sitting cap, and a new sitting after 
 test('connections_next: daily cap, sitting cap, and the gap setting', async () => {
   const { config, tool } = setup();
   await tool('archive_load', { path: exportFolder() });
-  const seed = (events: unknown[]) => writeFileSync(join(config.home, 'removals.json'), JSON.stringify(events));
+  const seed = (events: unknown[]) => writeDoc(config, 'removals', events);
   seed(removed(Date.now() - 60_000, 25));
   assert.match((await tool('connections_next')).text, /Daily cap/);
   const earlier = [1, 2, 3, 4].map((d) => ({ time: new Date(Date.now() - d * 86_400_000).toISOString(), url: 'u', action: 'removed' }));
@@ -302,13 +304,15 @@ test('Profile.csv identifies archive owner even when a spammer sends more messag
   assert.equal(loaded.inbox_waiting, 3, 'all 3 threads wait on Olive even though Syd sent more messages');
 });
 
-test('archive_load refuses to overwrite corrupt connections.json state', async () => {
+test('archive_load refuses to overwrite a corrupt connections.json left by Linken 1.2, and the file stays', async () => {
   const { config, tool } = setup();
   mkdirSync(config.home, { recursive: true });
-  writeFileSync(join(config.home, 'connections.json'), '{corrupt-state');
+  const file = join(config.home, 'connections.json');
+  writeFileSync(file, '{corrupt-state');
   const res = await tool('archive_load', { path: exportFolder() });
   assert.equal(res.isError, true);
-  assert.match(res.text, /not readable JSON/);
+  assert.equal(res.text, `${file} is not readable JSON. Fix or delete it.`);
+  assert.equal(readFileSync(file, 'utf8'), '{corrupt-state');
   assert.throws(() => { throw new StateCorruptError('/tmp/x.json'); }, StateCorruptError);
 });
 

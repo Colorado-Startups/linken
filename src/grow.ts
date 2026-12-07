@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // Network growth allies from the member's own LinkedIn data export (never scrapes or contacts LinkedIn): suggests
-// high-value mission/vision/product allies to reconnect with and persists marks in LINKEN_HOME/grow-state.json (600).
-import { join } from 'node:path';
+// high-value mission/vision/product allies to reconnect with and persists marks in the grow-state record of linken.db.
 import { extractMissionTerms, loadMissionProfile } from './analyze.ts';
 import { LinkError, type Config } from './core.ts';
 import { loadRules, normUrl, scoreMissionValue, utcDaysBetween } from './rater.ts';
-import { readConnections, readJson, writeJson, type Connection } from './store.ts';
+import { readConnections, type Connection } from './store.ts';
+import { filesOf, readDoc, writeDoc } from './state.ts';
 
 export type GrowMark = 'ally' | 'contacted' | 'skipped';
 type Env = Record<string, string | undefined>;
@@ -23,12 +23,11 @@ export interface AllySuggestion {
   starter: string;
 }
 
-const growFile = (config: Config) => join(config.home, 'grow-state.json');
 
 /** Builds the combined unique lowercased mission/vision/product/company term set. */
 function combinedTerms(config: Config, env: Env): string[] {
-  const profile = loadMissionProfile(config.home);
-  const rules = loadRules(env);
+  const profile = loadMissionProfile(filesOf(config));
+  const rules = loadRules(env, filesOf(config));
   const raw = [
     ...extractMissionTerms(profile),
     ...rules.mission,
@@ -90,7 +89,7 @@ function markCounts(state: GrowState): Record<GrowMark, number> {
 /** Suggests worthwhile mission allies purely from the member's loaded data export. */
 export function peopleSuggest(input: { limit: number; dormantDays?: number }, config: Config, env: Env) {
   const rows = readConnections(config);
-  const marks = readJson<GrowState>(growFile(config), () => ({}));
+  const marks = readDoc<GrowState>(config, 'grow-state', () => ({}));
   const terms = combinedTerms(config, env);
   const dormantDays = input.dormantDays ?? 90;
   const now = new Date();
@@ -105,14 +104,14 @@ export function peopleSuggest(input: { limit: number; dormantDays?: number }, co
   };
 }
 
-/** Records `ally`, `contacted`, or `skipped` in local grow-state.json (never touches LinkedIn). */
+/** Records `ally`, `contacted`, or `skipped` in the grow-state record (never touches LinkedIn). */
 export function peopleMark(input: { url: string; action: GrowMark; note?: string }, config: Config) {
   const url = normUrl(input.url);
   if (!url) throw new LinkError('people_mark needs a profile URL.');
   const exists = readConnections(config).some((c) => c.url === url);
   if (!exists) throw new LinkError(`${input.url} is not in the loaded connections.`);
-  const state = readJson<GrowState>(growFile(config), () => ({}));
+  const state = readDoc<GrowState>(config, 'grow-state', () => ({}));
   state[url] = { action: input.action, ...(input.note ? { note: input.note } : {}), time: new Date().toISOString() };
-  writeJson(growFile(config), state);
+  writeDoc(config, 'grow-state', state);
   return { marked: input.action, url, counts: markCounts(state) };
 }

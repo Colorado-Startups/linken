@@ -27,6 +27,16 @@ flowchart LR
 | #️⃣ Hashtags and brackets show as written | The first post with them |
 | 🪪 You are the post's author | The first post |
 
+## ⬆️ From Linken 1.2
+
+No step. The first start moves Linken's own files into one database.
+
+| Linken 1.2, in `~/.linken` | Now |
+| --- | --- |
+| `connections.json`, `removals.json`, `inbox.json`, `inbox-marks.json`, `replies.json`, `grow-state.json`, `group-events.json`, `post-log.json`, `ledger.jsonl` | Moved into `linken.db` (600). Each file is renamed `<name>.imported`, so you can delete it once you trust the move |
+| `voice.md`, `mission.json`, `rater.json`, `groups.json`, the halt file | Unchanged: still files you edit |
+| A file that is not readable JSON | Nothing moves. The error names the file; fix or delete it and the next call moves everything |
+
 ## ⬆️ From Link 0.2.0
 
 Linken reads only its new names, so each old one needs a step.

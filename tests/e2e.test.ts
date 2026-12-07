@@ -9,6 +9,7 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ledgerLines } from '../src/state.ts';
 import { needsApproval, validateSpec } from '../trusted/linken-linkedin.mjs';
 
 type Message = Record<string, any>;
@@ -68,7 +69,7 @@ before(async () => {
   server.stdin.end();
   exitCode = await exited;
   specs = jsonLines(log);
-  ledger = jsonLines(join(dir, 'home', 'ledger.jsonl'));
+  ledger = ledgerLines({ home: join(dir, 'home') }).map((line) => JSON.parse(line));
 }, { timeout: 20_000 });
 
 test('over stdio the server answers initialize, then tools/list returns exactly the seventeen tools', () => {

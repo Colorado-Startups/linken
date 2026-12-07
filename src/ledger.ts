@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-// The ledger: one JSON line per published post or comment, appended to LINKEN_HOME/ledger.jsonl and never rewritten. It holds what
-// was posted and where, never the token.
+// The ledger: one JSON line per published post or comment, appended to the ledger table (src/state.ts) and never
+// rewritten. It holds what was posted and where, never the token.
 import { createHash } from 'node:crypto';
-import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { appendLedgerLine, ledgerLines, storeWhere, type StateConfig } from './state.ts';
 
 /** One published post. */
 export interface LedgerEntry {
@@ -21,49 +20,28 @@ export interface LedgerEntry {
   media: string | null;
 }
 
-const FILE = 'ledger.jsonl';
-
-/** Appends one line. Creates the folder for its owner only (700) and the file for its owner only (600). */
-function appendLedger(home: string, entry: LedgerEntry): void {
-  mkdirSync(home, { recursive: true, mode: 0o700 });
-  appendFileSync(join(home, FILE), `${JSON.stringify(entry)}\n`, { mode: 0o600 });
-}
-
 /**
  * Appends the line for a post or comment that went out and says how that went: 'written', or why not. It never
  * throws, because the post is live by now and an error here would invite a second one. `text` is what was posted.
  */
-export function recordLedger(home: string, entry: Omit<LedgerEntry, 'chars' | 'sha256'>, text: string): string {
+export function recordLedger(config: StateConfig, entry: Omit<LedgerEntry, 'chars' | 'sha256'>, text: string): string {
   try {
     const { time, kind, urn, url, media } = entry;
-    appendLedger(home, { time, kind, urn, url, chars: text.length, sha256: createHash('sha256').update(text).digest('hex'), media });
+    const line: LedgerEntry = { time, kind, urn, url, chars: text.length, sha256: createHash('sha256').update(text).digest('hex'), media };
+    appendLedgerLine(config, JSON.stringify(line));
     return 'written';
   } catch {
-    return `not written: could not append to ${join(home, FILE)}`;
+    return `not written: could not append to the ledger in ${storeWhere(config)}`;
   }
 }
 
-/** The text of `name` in the Linken folder, or null when there is no such file. Any other read failure is thrown. */
-export function readHomeText(home: string, name: string): string | null {
-  try {
-    return readFileSync(join(home, name), 'utf8');
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
-    throw error;
-  }
-}
-
-/** The last `count` lines, oldest first, each parsed; a line that is not JSON comes back as its text. No file: none. */
-export function lastLedgerLines(home: string, count: number): unknown[] {
-  return (readHomeText(home, FILE) ?? '')
-    .split('\n')
-    .filter((line) => line !== '')
-    .slice(-count)
-    .map((line) => {
-      try {
-        return JSON.parse(line) as unknown;
-      } catch {
-        return line;
-      }
-    });
+/** The last `count` lines, oldest first, each parsed; a line that is not JSON comes back as its text. None: none. */
+export function lastLedgerLines(config: StateConfig, count: number): unknown[] {
+  return ledgerLines(config, count).map((line) => {
+    try {
+      return JSON.parse(line) as unknown;
+    } catch {
+      return line;
+    }
+  });
 }

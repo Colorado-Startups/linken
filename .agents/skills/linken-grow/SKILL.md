@@ -23,4 +23,4 @@ flowchart LR
 | --- | --- |
 | Own export only (`Connections.csv` + local signals) | Zero scraping, zero LinkedIn policy risk |
 | Excluded automatically: `REMOVE` rows, removed/skipped connections, and already-marked URLs | Respects pruning and user decisions |
-| `StateCorruptError` stops on broken `grow-state.json` | Never silently overwrites prior follow-up marks |
+| `StateCorruptError` stops on a broken `grow-state` record | Never silently overwrites prior follow-up marks |
