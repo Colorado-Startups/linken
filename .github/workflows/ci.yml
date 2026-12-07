@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   ci:
-    uses: SoulCraft-Org/bastion/.github/workflows/ci-standard.yml@feedd40e028a73d4eca485d455bdd20b8fa21a5a # v7.2.0
+    uses: SoulCraft-Org/bastion/.github/workflows/ci-standard.yml@feedd40e028a73d4eca485d455bdd20b8fa21a5a # v7.2.0 plus Bastion #726 (untagged)
     with:
       node-version: "26"
       # The whole suite: Node's own test runner against a fake LinkedIn, seconds of work, no network.
