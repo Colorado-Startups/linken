@@ -4,16 +4,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { statSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { archiveLoad } from '../src/archive.ts';
 import { connectionsSummary } from '../src/connections.ts';
-import { liveConfig, tempDir } from './fake-linkedin.ts';
+import { assertMode, liveConfig, tempDir } from './fake-linkedin.ts';
 
 test('the sample export loads with every tier and reason, and two rows without a URL', async () => {
   const dir = join(tempDir(), 'sample');
   execFileSync(process.execPath, ['tools/sample-export.mjs', dir], { stdio: 'pipe' });
-  assert.equal(statSync(dir).mode & 0o777, 0o700);
+  assertMode(dir, 0o700);
   const overlay = join(tempDir(), 'overlay.json');
   writeFileSync(overlay, JSON.stringify({ mission: ['fusion'] }));
   const config = liveConfig();

@@ -2,10 +2,10 @@
 // Export-only network allies (people_suggest and people_mark): fictional fixtures only, zero network calls.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { StateCorruptError } from '../src/store.ts';
-import { liveConfig } from './fake-linkedin.ts';
+import { assertMode, liveConfig } from './fake-linkedin.ts';
 import { call } from './rpc.ts';
 
 const URL_OF = (slug: string) => `https://www.linkedin.com/in/example-${slug}`;
@@ -49,7 +49,7 @@ test('people_mark records decisions in 600 grow-state.json, hides marked URLs, a
   const marked = (await tool('people_mark', { url: URL_OF('ada'), action: 'contacted', note: 'Sent Q4 note' })).json;
   assert.equal(marked.marked, 'contacted');
   assert.deepEqual(marked.counts, { ally: 0, contacted: 1, skipped: 0 });
-  assert.equal(statSync(join(config.home, 'grow-state.json')).mode & 0o777, 0o600);
+  assertMode(join(config.home, 'grow-state.json'), 0o600);
 
   const after = (await tool('people_suggest', { limit: 10 })).json;
   assert.deepEqual(after.suggestions.map((s: { name: string }) => s.name), ['Bob Builder', 'Ned Neutral']);

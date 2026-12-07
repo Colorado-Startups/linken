@@ -5,9 +5,10 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { readPackageVersion, runCli } from '../src/cli.ts';
 
-const ROOT = new URL('..', import.meta.url).pathname;
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
 
 test('CLI supports --version and --help and rejects unknown subcommands', async () => {
   const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { version: string; bin: Record<string, string> };
@@ -25,7 +26,10 @@ test('CLI supports --version and --help and rejects unknown subcommands', async 
   assert.equal(await runCli(['wat'], { out: (s) => out.push(s), err: (s) => err.push(s) }), 1);
   assert.match(err[0], /Unknown command/);
 
-  const spawned = execFileSync(join(ROOT, 'src/cli.ts'), ['--version'], { encoding: 'utf8' }).trim();
+  // macOS and Linux run the file by its shebang; Windows has none, so npm's shim runs it with Node, as here.
+  const cli = join(ROOT, 'src/cli.ts');
+  const [cmd, args] = process.platform === 'win32' ? [process.execPath, [cli, '--version']] : [cli, ['--version']];
+  const spawned = execFileSync(cmd, args, { encoding: 'utf8' }).trim();
   assert.equal(spawned, pkg.version);
 });
 

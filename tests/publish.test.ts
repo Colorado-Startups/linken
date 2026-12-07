@@ -4,15 +4,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { LinkError } from '../src/core.ts';
 import { publishPost } from '../src/publish.ts';
 import { API_VERSION } from '../src/session.ts';
-import {
-  AUTHOR, DOCUMENT_UPLOAD_URL, IMAGE_UPLOAD_URL, POST_URN,
-  fakeLinkedIn, liveConfig, mediaFile, reply, tempDir,
-} from './fake-linkedin.ts';
+import { assertMode, AUTHOR, DOCUMENT_UPLOAD_URL, IMAGE_UPLOAD_URL, POST_URN, fakeLinkedIn, liveConfig, mediaFile, reply, tempDir } from './fake-linkedin.ts';
 
 const API_HEADERS = { 'Linkedin-Version': API_VERSION, 'X-Restli-Protocol-Version': '2.0.0' };
 const JSON_HEADERS = { ...API_HEADERS, 'Content-Type': 'application/json' };
@@ -280,8 +277,8 @@ test('the ledger gets one JSON line per post, in a 700 folder and a 600 file', a
       media: 'deck.pdf',
     },
   ]);
-  assert.equal(statSync(config.home).mode & 0o777, 0o700);
-  assert.equal(statSync(file).mode & 0o777, 0o600);
+  assertMode(config.home, 0o700);
+  assertMode(file, 0o600);
 });
 
 test('a post that went out is still reported when the ledger cannot be written', async () => {

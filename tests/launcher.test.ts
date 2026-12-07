@@ -71,7 +71,7 @@ function start(launcher: string, env: Record<string, string>, input: string) {
 
 test('the launcher is the reviewed five lines, and it is executable', () => {
   assert.equal(readFileSync(LAUNCHER, 'utf8'), LAUNCHER_TEXT);
-  assert.equal(statSync(LAUNCHER).mode & 0o111, 0o111);
+  if (process.platform !== 'win32') assert.equal(statSync(LAUNCHER).mode & 0o111, 0o111);
 });
 
 test('the token variable is in no command\'s arguments: only the shape check and the here-document name it', () => {

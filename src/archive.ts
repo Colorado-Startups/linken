@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // archive_load: reads a LinkedIn data export (the .zip or the unpacked folder) once, rates every connection and writes
 // LINKEN_HOME/connections.json and inbox.json (600). It reads local files only. A re-load keeps the owner's marks and states by URL.
-import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseCsv, records } from './csv.ts';
 import { waitingThreads, writeInbox } from './inbox.ts';
-import { childEnv, LinkError, type Config } from './core.ts';
+import { LinkError, type Config } from './core.ts';
 import { hasWord, loadKeep, loadRules, normUrl, rate, type Keep, type Row, type Rules } from './rater.ts';
 import { connectionsFile, readConnections, StateCorruptError, writeJson, type Connection } from './store.ts';
+import { readZip, unpackZip } from './zip.ts';
 
 type Env = Record<string, string | undefined>;
 
@@ -28,9 +28,6 @@ function walk(dir: string, found: Map<string, string> = new Map()): Map<string, 
   }
   return found;
 }
-
-/** Runs /usr/bin/unzip with `args` and returns its output. */
-const unzip = (args: string[], env: Env) => new Promise<string>((done, fail) => execFile('/usr/bin/unzip', args, { env: childEnv(env) }, (e, out) => (e ? fail(new LinkError(`unzip could not read ${args.at(-1)}.`)) : done(out))));
 
 type Message = Record<string, string>;
 /** What the messages say about one person: how many each way, who started the thread, and whether they opened with a pitch. */
@@ -58,17 +55,17 @@ const NO_JOB_DATA =
 /** The person a message is from: its sender's profile URL, or the name in `from`. */
 const keyOf = (m: Message) => normUrl(m['sender profile url'] ?? '') || (m.from ?? '').toLowerCase();
 
-/** The folder that holds the export: `path` itself, or LINKEN_HOME/archive with the zip unpacked into it. */
-async function exportDir(path: string, config: Config, env: Env): Promise<string> {
+/** The folder that holds the export: `path` itself, or LINKEN_HOME/archive with the zip unpacked into it (src/zip.ts). */
+function exportDir(path: string, config: Config): string {
   if (!existsSync(path)) throw new LinkError(`Nothing at ${path}. Give the path to the export .zip or its unpacked folder.`);
   if (!statSync(path).isFile()) return path;
   const dir = join(config.home, 'archive');
   mkdirSync(config.home, { recursive: true, mode: 0o700 });
-  const listing = await unzip(['-Z', path], env);
-  if (/^l/m.test(listing)) throw new LinkError('The zip holds a symbolic link. Linken will not unpack it. Request a fresh export from LinkedIn.');
+  const zip = readZip(path);
+  if (zip.entries.some((entry) => entry.link)) throw new LinkError('The zip holds a symbolic link. Linken will not unpack it. Request a fresh export from LinkedIn.');
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { mode: 0o700 });
-  await unzip(['-o', '-q', path, '-d', dir], env);
+  unpackZip(zip, dir);
   return dir;
 }
 
@@ -212,7 +209,7 @@ const countBy = (rows: Connection[], key: 'tier' | 'reason') => rows.reduce<Reco
  * message threads in inbox.json, and returns the counts by tier and reason and the export's date range.
  */
 export async function archiveLoad(input: { path: string }, config: Config, env: Env): Promise<Record<string, unknown>> {
-  const files = walk(await exportDir(input.path, config, env));
+  const files = walk(exportDir(input.path, config));
   const table = (name: string, anchor: string) => (files.has(name) ? records(readFileSync(files.get(name)!, 'utf8'), anchor) : []);
   const rules = loadRules(env);
   const keep = loadKeep(rules);

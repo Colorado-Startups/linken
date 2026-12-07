@@ -9,7 +9,7 @@ LinkedIn offers no messaging API to self-serve apps, and its User Agreement 8.2 
 
 ```mermaid
 flowchart LR
-  E[full data export, ~24 h] --> L[archive_load] --> N[inbox_next] --> D[draft, member approves] --> O[reply_open] --> M[member: Cmd+V, Enter] --> K[inbox_mark done]
+  E[full data export, ~24 h] --> L[archive_load] --> N[inbox_next] --> D[draft, member approves] --> O[reply_open] --> M[member: paste, Enter] --> K[inbox_mark done]
 ```
 
 | Step | Do |
