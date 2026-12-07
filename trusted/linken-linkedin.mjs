@@ -4,19 +4,14 @@
 // on stdout. The Linken server and every other caller stay outside: they never see the token and cannot skip the dialog.
 //
 // It is installed as root-owned files (trusted/README.md), so a session that can edit a repo checkout cannot change it.
-// Node built-ins only, and no import from the rest of the repo.
+// No import at all: the program loads Node built-ins where it uses them (the path rule, the dialog, stdin, the program
+// check), and nothing from the rest of the repo. So a host app or a Cloudflare Worker can import run() too.
 //
 //   spec    { "method": "GET|POST|PUT|PATCH|DELETE", "url": "https://...", "headers": {...},
 //             "json": {...} or "file": "/absolute/path" }
 //   result  { "status": 201, "headers": { "x-restli-id": "..." }, "body": <parsed JSON, text or null> }
 //   failure { "error": "..." }
 //   exit    0 sent (any HTTP status), 2 bad spec or refused host or header, 3 not approved, 4 no token, 5 network error
-import { execFile } from 'node:child_process';
-import { realpathSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
-import { isAbsolute } from 'node:path';
-import { fileURLToPath } from 'node:url';
-
 export const EXIT = { sent: 0, refused: 2, notApproved: 3, noToken: 4, network: 5 };
 
 const OSASCRIPT = '/usr/bin/osascript';
@@ -47,6 +42,14 @@ const FETCH_TIMEOUT_MS = 30_000;
 
 /** A spec the helper will not send. Its message is safe to print. */
 export class Refused extends Error {}
+
+/** A Node built-in module, or undefined where there is no Node (a Worker without Node compatibility). */
+function builtin(name) {
+  return globalThis.process?.getBuiltinModule?.(name);
+}
+
+/** Node's own rule for the platform it runs on. Elsewhere a file path is absolute when it starts with a slash. */
+const isAbsolute = builtin('node:path')?.isAbsolute ?? ((path) => path.startsWith('/'));
 
 /**
  * Checks a parsed spec and returns it cleaned: the method, the URL as a URL object, the caller's headers under their
@@ -191,14 +194,18 @@ function answeredYes(ask, ms) {
 }
 
 /**
- * Shows the dialog and resolves true only when the member clicked Publish. Cancel, a timeout, a missing osascript or
- * any error is no. osascript runs by absolute path, without a shell, and without the token in its environment.
+ * Shows the dialog and resolves true only when the member clicked Publish. Cancel, a timeout, a missing osascript, no
+ * Node, or any error is no. osascript runs by absolute path, without a shell, and without the token in its environment.
  */
-export function askHuman(args, run = execFile) {
+export function askHuman(args, run = builtin('node:child_process')?.execFile) {
   return new Promise((resolve) => {
-    run(OSASCRIPT, args, { env: {}, timeout: 130_000 }, (error, stdout) => {
-      resolve(!error && String(stdout).trim() === 'Publish');
-    });
+    try {
+      run(OSASCRIPT, args, { env: {}, timeout: 130_000 }, (error, stdout) => {
+        resolve(!error && String(stdout).trim() === 'Publish');
+      });
+    } catch {
+      resolve(false);
+    }
   });
 }
 
@@ -273,11 +280,13 @@ export async function run(input, env, deps) {
 
   const headers = { ...spec.headers, Authorization: `Bearer ${token}` };
   if (spec.json !== undefined && headers['Content-Type'] === undefined) headers['Content-Type'] = 'application/json';
+  // Called on its own, never as deps.fetch(): a Worker's fetch throws "Illegal invocation" when `this` is not global.
+  const send = deps.fetch;
   let response;
   let text;
   try {
     // Redirects are never followed, so the token cannot be carried to another host.
-    response = await deps.fetch(spec.url.href, {
+    response = await send(spec.url.href, {
       method: spec.method,
       headers,
       body,
@@ -298,6 +307,7 @@ async function main() {
     let input = '';
     process.stdin.setEncoding('utf8');
     for await (const chunk of process.stdin) input += chunk;
+    const { readFile } = builtin('node:fs/promises');
     ({ code, output } = await run(input, process.env, { fetch, readFile, approve: (args) => askHuman(args) }));
   } catch {
     // An unexpected failure prints the fixed line above and nothing of its own, so no detail can leak.
@@ -305,14 +315,20 @@ async function main() {
   process.stdout.write(`${output}\n`, () => process.exit(code));
 }
 
-/** Whether this file is the program being run. An argument that is no file (a host app's own flags) means no. */
+/**
+ * Whether this file is the program Node is running. An argument that is no file (a host app's own flags) means no, and
+ * so does a runtime without Node's process.argv (a Worker).
+ */
 function runAsProgram() {
   try {
-    return process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
+    const program = globalThis.process?.argv?.[1];
+    if (typeof program !== 'string') return false;
+    return builtin('node:fs').realpathSync(program) === builtin('node:url').fileURLToPath(import.meta.url);
   } catch {
     return false;
   }
 }
 
-// Run only when executed as a program. Tests and host apps import the parts above.
-if (runAsProgram()) await main();
+// Run only when executed as a program. Tests, host apps and Workers import the parts above. No top-level await, so a
+// runtime that refuses one at load can still import this file. main() never rejects, and it exits the process itself.
+if (runAsProgram()) main();
