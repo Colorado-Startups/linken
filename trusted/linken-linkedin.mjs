@@ -40,6 +40,8 @@ const REGISTRATIONS = [
 const SHOWN = 3000;
 /** Timeout for the macOS approval dialog (seconds), aligned to avoid outliving MCP retries. */
 const DIALOG_TIMEOUT_S = 120;
+/** The longest any approver is waited for: the dialog's 120 seconds and 10 to close it. Silence past it is a no. */
+export const APPROVE_MS = (DIALOG_TIMEOUT_S + 10) * 1000;
 /** Network fetch timeout (milliseconds). */
 const FETCH_TIMEOUT_MS = 30_000;
 
@@ -130,12 +132,12 @@ function firstString(...values) {
 }
 
 /**
- * The arguments for /usr/bin/osascript that show the approval dialog for a validated spec: the fixed script, then the
- * message, then the title. The message names the request, the author, the target URN, any media, and the text that
- * will be sent: a post's `commentary` or a comment's `message.text`, its first 3,000 characters and its full length.
- * `fileBytes` is the size of the file a spec uploads.
+ * What the member reads before Publish, for a validated spec: `{ title, message }`. The message names the request, the
+ * author, the target URN, any media, and the text that will be sent: a post's `commentary` or a comment's
+ * `message.text`, its first 3,000 characters and its full length. `fileBytes` is the size of the file a spec uploads.
+ * The macOS dialog and a host app's Publish window show the same two strings.
  */
-export function dialogArgs(spec, fileBytes) {
+export function approvalPrompt(spec, fileBytes) {
   const { method, url, json, file } = spec;
   let path = url.pathname;
   try {
@@ -162,7 +164,30 @@ export function dialogArgs(spec, fileBytes) {
     lines.push(shown(body, SHOWN));
   }
   if (file !== undefined) lines.push(`File: ${shown(file)} (${fileBytes ?? 'unknown'} bytes)`);
-  return ['-e', DIALOG_SCRIPT, lines.join('\n'), DIALOG_TITLE];
+  return { title: DIALOG_TITLE, message: lines.join('\n') };
+}
+
+/** The arguments for /usr/bin/osascript that show the approval dialog: the fixed script, then the message, then the title. */
+export function dialogArgs(spec, fileBytes) {
+  const { title, message } = approvalPrompt(spec, fileBytes);
+  return ['-e', DIALOG_SCRIPT, message, title];
+}
+
+/**
+ * Resolves true only when `ask` answers exactly true within `ms` milliseconds. A late answer, any other value, or an
+ * error is no, so silence is a no whoever shows the prompt.
+ */
+function answeredYes(ask, ms) {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(false), ms);
+    const settle = (yes) => {
+      clearTimeout(timer);
+      resolve(yes);
+    };
+    Promise.resolve()
+      .then(ask)
+      .then((answer) => settle(answer === true), () => settle(false));
+  });
 }
 
 /**
@@ -211,8 +236,10 @@ export function shapeResult(status, headers, text) {
 
 /**
  * Handles one request: `input` is the spec as JSON text, `env` holds LINKEDIN_ACCESS_TOKEN, and `deps` are the three
- * things that touch the world: `fetch`, `readFile` and `approve(dialogArguments)`. Returns the exit code and the one
- * line of JSON for stdout, with the token scrubbed from it. It never throws for a bad spec, a refusal or a failure.
+ * things that touch the world: `fetch`, `readFile` and `approve(dialogArguments, { title, message })`. `approve` is
+ * the macOS dialog here, or a host app's Publish window; only `true` within APPROVE_MS is a yes. `deps.approveMs` can
+ * shorten that wait, never lengthen it. Returns the exit code and the one line of JSON for stdout, with the token
+ * scrubbed from it. It never throws for a bad spec, a refusal or a failure.
  */
 export async function run(input, env, deps) {
   const token = (env.LINKEDIN_ACCESS_TOKEN ?? '').trim();
@@ -237,8 +264,11 @@ export async function run(input, env, deps) {
     body = JSON.stringify(spec.json);
   }
 
-  if (needsApproval(spec) && !(await deps.approve(dialogArgs(spec, body?.byteLength)))) {
-    return done(EXIT.notApproved, { error: 'not approved' });
+  if (needsApproval(spec)) {
+    const args = dialogArgs(spec, body?.byteLength);
+    const prompt = { title: args[3], message: args[2] };
+    const wait = Math.min(deps.approveMs ?? APPROVE_MS, APPROVE_MS);
+    if (!(await answeredYes(() => deps.approve(args, prompt), wait))) return done(EXIT.notApproved, { error: 'not approved' });
   }
 
   const headers = { ...spec.headers, Authorization: `Bearer ${token}` };
@@ -275,5 +305,14 @@ async function main() {
   process.stdout.write(`${output}\n`, () => process.exit(code));
 }
 
-// Run only when executed as a program. Tests import the parts above.
-if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) await main();
+/** Whether this file is the program being run. An argument that is no file (a host app's own flags) means no. */
+function runAsProgram() {
+  try {
+    return process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
+  } catch {
+    return false;
+  }
+}
+
+// Run only when executed as a program. Tests and host apps import the parts above.
+if (runAsProgram()) await main();

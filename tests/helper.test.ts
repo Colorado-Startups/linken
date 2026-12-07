@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { EXIT, Refused, askHuman, dialogArgs, needsApproval, run, shapeResult, validateSpec } from '../trusted/linken-linkedin.mjs';
+import { APPROVE_MS, EXIT, Refused, approvalPrompt, askHuman, dialogArgs, needsApproval, run, shapeResult, validateSpec } from '../trusted/linken-linkedin.mjs';
 
 const TOKEN = 'fake-token-for-tests';
 const HELPER = fileURLToPath(new URL('../trusted/linken-linkedin.mjs', import.meta.url));
@@ -301,6 +301,85 @@ test('approved: the request is sent once, and the result carries the post URN', 
   assert.equal(asked.length, 1);
 });
 
+test('a host app\'s approver gets the dialog\'s own title and message as its second argument', async () => {
+  const prompts: unknown[] = [];
+  const { deps, sent } = world();
+  const approve = async (_args: string[], prompt: unknown) => {
+    prompts.push(prompt);
+    return true;
+  };
+  const seenArgs: string[][] = [];
+  const approveBoth = async (args: string[], prompt: unknown) => {
+    seenArgs.push(args);
+    return approve(args, prompt);
+  };
+  assert.equal((await helper(POST, { ...deps, approve: approveBoth })).code, 0);
+  const args = dialogArgs(validateSpec(POST));
+  assert.deepEqual(seenArgs, [args], 'the osascript arguments are exactly dialogArgs()');
+  assert.deepEqual(prompts, [{ title: args[3], message: args[2] }]);
+  assert.deepEqual(approvalPrompt(validateSpec(POST)), { title: args[3], message: args[2] });
+  assert.equal(sent.length, 1);
+});
+
+test('only true in time is a yes: silence, another value or an error is exit 3, whoever asks', async () => {
+  const answers = [
+    () => new Promise(() => {}),
+    async () => 'Publish',
+    async () => 1,
+    async () => {
+      throw new Error('the window closed');
+    },
+    () => {
+      throw new Error('the window failed to open');
+    },
+  ];
+  for (const approve of answers) {
+    const { deps, sent } = world();
+    const { code, raw } = await helper(POST, { ...deps, approve, approveMs: 20 });
+    assert.equal(code, 3);
+    assert.equal(raw, '{"error":"not approved"}');
+    assert.equal(sent.length, 0);
+  }
+});
+
+test('an approveMs that is not a usable wait (NaN, negative, zero, Infinity) is a no, or the 130 s cap', async (t) => {
+  for (const approveMs of [Number.NaN, -1, 0]) {
+    const { deps, sent } = world();
+    const { code } = await helper(POST, { ...deps, approve: () => new Promise(() => {}), approveMs });
+    assert.equal(code, 3, String(approveMs));
+    assert.equal(sent.length, 0);
+  }
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { deps, sent } = world();
+  const pending = helper(POST, { ...deps, approve: () => new Promise(() => {}), approveMs: Number.POSITIVE_INFINITY });
+  t.mock.timers.tick(APPROVE_MS);
+  assert.equal((await pending).code, 3);
+  assert.equal(sent.length, 0);
+});
+
+test('a yes clears the deadline, so no timer outlives the answer', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const cleared: unknown[] = [];
+  const realClear = globalThis.clearTimeout;
+  t.mock.method(globalThis, 'clearTimeout', (id: unknown) => {
+    cleared.push(id);
+    return realClear(id as Parameters<typeof clearTimeout>[0]);
+  });
+  const { deps } = world({ approve: true });
+  assert.equal((await helper(POST, deps)).code, 0);
+  assert.equal(cleared.length, 1);
+});
+
+test('a host cannot lengthen the wait: after 130 seconds of silence the answer is no', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { deps, sent } = world();
+  const pending = helper(POST, { ...deps, approve: () => new Promise(() => {}), approveMs: 10 ** 9 });
+  assert.equal(APPROVE_MS, 130_000);
+  t.mock.timers.tick(APPROVE_MS);
+  assert.equal((await pending).code, 3);
+  assert.equal(sent.length, 0);
+});
+
 test('a read and an upload registration are sent without a dialog; a file upload requires approval', async () => {
   const registration = { value: { uploadUrl: 'https://www.linkedin.com/dms-uploads/IMG1/uploaded-image/0?ut=x', image: 'urn:li:image:IMG1' } };
   const { deps, sent, asked, read } = world({ approve: true, file: 'png bytes', respond: () => Response.json(registration) });
@@ -413,6 +492,13 @@ test('the result keeps the status, four headers at most, and the body as JSON, t
   });
   assert.deepEqual(shapeResult(500, new Headers(), '<html>oops</html>'), { status: 500, headers: {}, body: '<html>oops</html>' });
   assert.deepEqual(shapeResult(204, new Headers(), ''), { status: 204, headers: {}, body: null });
+});
+
+test('a host app can import the helper whatever its own arguments are, and nothing runs', () => {
+  const load = `await import(${JSON.stringify(new URL('../trusted/linken-linkedin.mjs', import.meta.url).href)}); console.log('imported');`;
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', load, '--', '/no/such/file'], { input: '', encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, 'imported\n');
 });
 
 test('run as a program: one JSON line on stdout, the documented exit code, and a silent stderr', () => {
