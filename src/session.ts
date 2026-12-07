@@ -52,13 +52,18 @@ const DRY_REPLY: Reply = {
   },
 };
 
-/** Opens the session for one tool call: a dry run that collects specs, or a live one that sends them through `transport`. */
+/**
+ * Opens the session for one tool call: a dry run that collects specs, or a live one that sends them through `transport`.
+ * A dry run sends nothing; with a host app's transport it shows each write in the Publish window first.
+ */
 export function openSession(config: Config, transport: Transport): Session {
   if (config.dryRun) {
     const planned: PlannedRequest[] = [];
     return {
       planned,
       send: async (spec, bytes) => {
+        // A host app shows the write in its Publish window and sends nothing; a Cancel there stops the tool.
+        await transport.preview?.(spec);
         planned.push(bytes === undefined ? spec : { ...spec, bytes });
         return DRY_REPLY;
       },

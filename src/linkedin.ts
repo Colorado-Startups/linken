@@ -75,7 +75,7 @@ function helperAnswer(result: Partial<HelperResult>, spec: Spec): HelperResult {
 }
 
 /** The helper's answer for its exit code: the result on 0, otherwise a LinkError that names what to check. */
-function helperExit(code: number | null, result: Partial<HelperResult> & { error?: unknown }, spec: Spec): HelperResult {
+export function helperExit(code: number | null, result: Partial<HelperResult> & { error?: unknown }, spec: Spec): HelperResult {
   switch (code) {
     case 0:
       return helperAnswer(result, spec);

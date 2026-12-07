@@ -6,9 +6,10 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { configFrom } from '../src/core.ts';
 
-test('an empty environment: no helper, dry-run off, ~/.linken, no gates and the default gate prefix', () => {
+test('an empty environment: no helper or host, dry-run off, ~/.linken, no gates and the default gate prefix', () => {
   assert.deepEqual(configFrom({}), {
     helper: undefined,
+    host: undefined,
     dryRun: false,
     home: join(homedir(), '.linken'),
     gates: undefined,
@@ -29,11 +30,13 @@ test('only LINKEN_DRY_RUN=1 turns dry-run on, and each other variable is read as
   const config = configFrom({
     LINKEN_HOME: '/data/link',
     LINKEN_HELPER_CMD: '["linken-linkedin"]',
+    LINKEN_HOST: '/run/linken/host.sock',
     LINKEN_GATES: '[["check"]]',
     LINKEN_GATE_TOOL_PREFIX: 'mcp__other__',
   });
   assert.equal(config.home, '/data/link');
   assert.equal(config.helper, '["linken-linkedin"]');
+  assert.equal(config.host, '/run/linken/host.sock');
   assert.equal(config.gates, '[["check"]]');
   assert.equal(config.gatePrefix, 'mcp__other__');
 });

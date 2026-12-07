@@ -6,7 +6,9 @@ Step 7 of [Set up Linken](setup.md). Linken speaks standard stdio MCP (`npx link
 flowchart LR
   H[Antigravity / Claude / OpenCode / Zed / Ollama / Goose / Copilot] -->|stdio MCP| S[linken CLI]
   S -->|LINKEN_HELPER_CMD| T[Trusted helper + Keychain]
+  S -->|LINKEN_HOST socket| A[Desktop app: token + Publish window]
   T --> L[LinkedIn API]
+  A --> L
 ```
 
 ## Supported Hosts
@@ -82,7 +84,8 @@ Or invoke directly from a local clone without `npx`, or open the local Linken 3D
 
 | Variable | Needed | Meaning |
 | --- | --- | --- |
-| `LINKEN_HELPER_CMD` | Yes, for live calls | JSON array that starts the trusted helper with the token |
+| `LINKEN_HELPER_CMD` | Yes, for live calls, unless `LINKEN_HOST` is set | JSON array that starts the trusted helper with the token |
+| `LINKEN_HOST` | No | Local socket of a desktop app that holds the token and shows Publish: a Unix socket path, or a Windows named pipe such as `\\.\pipe\linken-host`. Wins over `LINKEN_HELPER_CMD`. One JSON line each way, documented at the top of `src/host.ts`. With `LINKEN_DRY_RUN=1` the app shows each write in its Publish window and sends nothing |
 | `LINKEN_HOME` | No | Data folder, default `~/.linken` |
 | `LINKEN_DRY_RUN` | No | `1` sends no network calls and writes no ledger line |
 | `LINKEN_GATES` | No | Commands run before writes; return exit `2` to block or JSON `{ "warning": "..." }` / `hookSpecificOutput.additionalContext` to warn |
@@ -94,4 +97,4 @@ Or invoke directly from a local clone without `npx`, or open the local Linken 3D
 | `voice.md` in `~/.linken` | Your writing voice guide returned by `linken_status` |
 | `mission.json` in `~/.linken` | Your `company`, `mission`, `vision`, `products`, and `keywords` used by `post_analyze`, `comment_analyze`, `inbox_next`, and `people_suggest` |
 
-The token goes Keychain -> trusted helper, never into the Linken server. Setting `LINKEDIN_ACCESS_TOKEN` in the server's environment causes every call to return a tool error.
+The token goes Keychain -> trusted helper, or stays inside the desktop app, never into the Linken server. Setting `LINKEDIN_ACCESS_TOKEN` in the server's environment causes every call to return a tool error.
