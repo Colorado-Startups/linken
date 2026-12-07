@@ -10,7 +10,7 @@ import { LinkError, type Config, type Transport } from './core.ts';
 import type { Desk } from './desk.ts';
 import { peopleSuggest } from './grow.ts';
 import { inboxNext } from './inbox.ts';
-import { keychainStoredAt, refuseToken, tokenExpiry, type StoredAt } from './linkedin.ts';
+import { osStoredAt, refuseToken, tokenExpiry, type StoredAt } from './linkedin.ts';
 import { readHomeText } from './ledger.ts';
 import { publishPost } from './publish.ts';
 import { repliesNext } from './replies.ts';
@@ -228,7 +228,7 @@ export async function startUiServer(options: {
   storedAt?: StoredAt;
 }): Promise<{ url: string; close: () => Promise<void> }> {
   const env = options.env ?? process.env;
-  const storedAt = options.storedAt ?? keychainStoredAt(env);
+  const storedAt = options.storedAt ?? osStoredAt(env);
   const extraAssets = env.LINKEN_ASSETS_DIR ? [resolve(env.LINKEN_ASSETS_DIR)] : [];
   const roots = [...extraAssets, BUNDLED_ASSETS];
   const server = createServer((req, res) => {

@@ -17,7 +17,7 @@ import { loadSkills } from '@modelcontextprotocol/server/ext/skills/node';
 import { z } from 'zod';
 import { archiveLoad } from './archive.ts';
 import { analyzeCommentRebuttal, analyzePostDraft } from './analyze.ts';
-import { macDesk, type Desk } from './desk.ts';
+import { systemDesk, type Desk } from './desk.ts';
 import { peopleMark, peopleSuggest } from './grow.ts';
 import { inboxMark, inboxNext, replyOpen } from './inbox.ts';
 import { connectionsCheck, connectionsCheckList, connectionsList, connectionsMark, connectionsNext, connectionsSummary, refuseWhileHalted } from './connections.ts';
@@ -25,7 +25,7 @@ import { groupsCheck, groupsList, groupsMark } from './groups.ts';
 import { runGates } from './gates.ts';
 import { configFrom, LinkError, type Config, type Transport } from './core.ts';
 import { commentCreate } from './comments.ts';
-import { helperTransport, keychainStoredAt, linkStatus, refuseToken, type StoredAt } from './linkedin.ts';
+import { helperTransport, linkStatus, osStoredAt, refuseToken, type StoredAt } from './linkedin.ts';
 import { publishPost } from './publish.ts';
 import { repliesAdd, repliesMark, repliesNext, repliesSync } from './replies.ts';
 
@@ -68,7 +68,7 @@ async function run(env: Env, work: () => Promise<Record<string, unknown>>): Prom
 // The connections tools read and write local files only. None of them sends anything to LinkedIn.
 const local = { openWorldHint: false, destructiveHint: false };
 const url = z.string().min(1).describe('The connection\'s LinkedIn profile URL, as in Connections.csv.');
-// The inbox: threads from the export. Only reply_open touches the Mac, and the member sends every reply.
+// The inbox: threads from the export. Only reply_open touches the computer (clipboard and browser), and the member sends every reply.
 const thread = z.string().min(1).describe('The thread id, as inbox_next returns it (the export\'s CONVERSATION ID).');
 
 /** What every register function needs: the server to add tools to, and what the tool handlers read. */
@@ -88,7 +88,7 @@ function registerPostTools(deps: Deps): void {
   const { config, transport, env, storedAt } = deps;
   tool(deps, 'linken_status', {
     title: 'Linken status',
-    description: "Checks the LinkedIn connection with one read call (GET /v2/userinfo), sent through the trusted helper. Returns Linken's own version (linken_version, so an update shows), the absolute path of the carousel template (carousel_template, null when it is missing), the member's name, the author URN (urn:li:person:{sub}), whether the token works, the pinned LinkedIn API version, whether dry-run is on, the last 5 ledger lines, and the member's voice guide (LINKEN_HOME/voice.md as text, null when there is none), to follow when drafting. When it can read the Keychain item's date, it adds when the token expires (60 days after it was stored) and a warning 7 days ahead that names the fix. With LINKEN_DRY_RUN=1 it sends nothing and returns the request it would send. It publishes nothing and returns no token.",
+    description: "Checks the LinkedIn connection with one read call (GET /v2/userinfo), sent through the trusted helper. Returns Linken's own version (linken_version, so an update shows), the absolute path of the carousel template (carousel_template, null when it is missing), the member's name, the author URN (urn:li:person:{sub}), whether the token works, the pinned LinkedIn API version, whether dry-run is on, the last 5 ledger lines, and the member's voice guide (LINKEN_HOME/voice.md as text, null when there is none), to follow when drafting. When it can read when the token was stored (the macOS Keychain item's date), it adds when the token expires (60 days after it was stored) and a warning 7 days ahead that names the fix. With LINKEN_DRY_RUN=1 it sends nothing and returns the request it would send. It publishes nothing and returns no token.",
     inputSchema: z.strictObject({}),
     annotations: { readOnlyHint: true, openWorldHint: true },
   }, async () => ({
@@ -228,7 +228,7 @@ function registerInboxTools(deps: Deps): void {
 
   tool(deps, 'reply_open', {
     title: 'Open a reply for you to send',
-    description: 'Puts an approved reply on the clipboard and opens the thread in the browser, so you press Cmd+V, read it, and press Enter. It sends nothing: no browser automation and no API call. When the thread link is unknown it opens LinkedIn messaging and names who to search for. Stops while the halt file exists. With LINKEN_DRY_RUN=1 it copies and opens nothing.',
+    description: 'Puts an approved reply on the clipboard and opens the thread in the browser, so you paste it (Cmd+V on a Mac, Ctrl+V on Windows and Linux), read it, and press Enter. It sends nothing: no browser automation and no API call. When the thread link is unknown it opens LinkedIn messaging and names who to search for. Stops while the halt file exists. With LINKEN_DRY_RUN=1 it copies and opens nothing.',
     inputSchema: z.strictObject({ thread, text: z.string().min(1).max(8000).describe('The reply, as plain text, after the member approved it.') }),
     annotations: writes,
   }, (input) => replyOpen(input, config, env, desk));
@@ -374,13 +374,13 @@ function registerGroupTools(deps: Deps): void {
 /**
  * A server with every Linken tool registered. `env` is the server's own environment, default `process.env`. `transport`
  * carries every LinkedIn request, by default the helper command in `config.helper`; tests pass a fake. `storedAt` dates
- * the token, by default from the Keychain, and only with the default transport, whose helper reads that Keychain item.
+ * the token, by default from the macOS Keychain (osStoredAt), and only with the default transport, whose helper reads that item.
  */
 export function buildServer(config: Config, options: { transport?: Transport; env?: Env; desk?: Desk; storedAt?: StoredAt; skills?: SkillCatalog } = {}): McpServer {
   const env = options.env ?? process.env;
   const transport = options.transport ?? helperTransport(config.helper, env);
-  const desk = options.desk ?? macDesk(env);
-  const storedAt = options.storedAt ?? (options.transport ? undefined : keychainStoredAt(env));
+  const desk = options.desk ?? systemDesk(env);
+  const storedAt = options.storedAt ?? (options.transport ? undefined : osStoredAt(env));
   const server = new McpServer({ name: 'linken', title: 'Linken', version: VERSION }, { instructions: INSTRUCTIONS });
   const deps: Deps = { server, config, transport, env, desk, storedAt };
   for (const register of [registerPostTools, registerCommentTool, registerArchiveTools, registerConnectionTools, registerConnectionReports, registerInboxTools, registerReplyTools, registerAnalyzeTools, registerGrowTools, registerGroupTools]) register(deps);

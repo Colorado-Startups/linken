@@ -67,7 +67,7 @@ async function byHand(config: Config, desk: Desk, text: string, url: string, rea
     await desk.copy(text);
     await desk.open(url);
   }
-  return { sent: false, reason, opened: url, next: 'Press Cmd+V in the comment box, read it, press Enter.' };
+  return { sent: false, reason, opened: url, next: 'Paste in the comment box (Cmd+V on a Mac, Ctrl+V on Windows and Linux), read it, press Enter.' };
 }
 
 /**

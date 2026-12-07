@@ -1,0 +1,38 @@
+name: cross-os
+
+# The whole test suite on Linux, Windows and macOS, so the server keeps running on all three (Linken Pro ships a
+# desktop app on each). ci.yml stays the required check on Git Crafter's standard; this matrix runs beside it. The repo
+# is public, so standard GitHub-hosted runners bill nothing here (docs.github.com/en/billing/concepts/product-billing/
+# github-actions, read 2026-12-07). The Windows and macOS labels are a written exception in .github/ci-standard.json.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cross-os-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      # Windows checks text out with CRLF by default; the tests read files byte for byte as the repo holds them.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: "26"
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm test

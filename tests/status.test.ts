@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LinkError } from '../src/core.ts';
-import { helperTransport, keychainStoredAt, linkStatus, tokenExpiry, WARN_DAYS } from '../src/linkedin.ts';
+import { helperTransport, keychainStoredAt, linkStatus, osStoredAt, tokenExpiry, WARN_DAYS } from '../src/linkedin.ts';
 import { API_VERSION } from '../src/session.ts';
 import { AUTHOR, fakeLinkedIn, liveConfig, reply, tempDir } from './fake-linkedin.ts';
 import { call } from './rpc.ts';
@@ -177,7 +177,7 @@ test('no expiry fields when the date is unknown, the token fails, or in a dry ru
   assert.equal('token_expires' in dry, false);
 });
 
-test('the Keychain date comes from the item attributes; security is never asked for the secret', async () => {
+test('the Keychain date comes from the item attributes; security is never asked for the secret', { skip: process.platform === 'win32' }, async () => {
   const dir = tempDir();
   const fake = join(dir, 'security');
   writeFileSync(
@@ -188,4 +188,8 @@ test('the Keychain date comes from the item attributes; security is never asked 
   assert.deepEqual(await keychainStoredAt({ PATH: process.env.PATH }, fake)(), new Date('2026-01-01T09:30:00Z'));
   assert.equal(readFileSync(join(dir, 'args'), 'utf8').trim(), 'find-generic-password -s linken-linkedin');
   assert.equal(await keychainStoredAt({}, join(dir, 'missing'))(), null);
+});
+
+test('off macOS no Keychain is read: the stored date is null on Windows and Linux', async () => {
+  for (const platform of ['win32', 'linux']) assert.equal(await osStoredAt({ PATH: process.env.PATH }, platform)(), null);
 });

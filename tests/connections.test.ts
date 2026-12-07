@@ -12,6 +12,7 @@ import { loadKeep, loadRules, rate, scoreMissionValue, utcDaysBetween, type Row,
 import { StateCorruptError } from '../src/store.ts';
 import { liveConfig, tempDir } from './fake-linkedin.ts';
 import { call } from './rpc.ts';
+import { folderItems, makeZip } from './zip-writer.ts';
 
 test('the CSV reader keeps quoted commas, doubled quotes and line breaks, and skips a preamble', () => {
   assert.deepEqual(parseCsv('a,b\r\n"x, y","say ""hi""\nbye"\r\nlast,'), [['a', 'b'], ['x, y', 'say "hi"\nbye'], ['last', '']]);
@@ -137,14 +138,22 @@ test('archive_load rates a tiny export and writes connections.json at 600', asyn
   assert.equal((await tool('connections_next')).json.reason, 'pitch');
 });
 
-test('archive_load reads a zip with /usr/bin/unzip into LINKEN_HOME/archive', { skip: !existsSync('/usr/bin/zip') || !existsSync('/usr/bin/unzip') }, async () => {
+test('archive_load reads a zip into LINKEN_HOME/archive, with no unzip program', async () => {
   const { config, tool } = setup();
+  const folder = exportFolder();
+  const zip = join(tempDir(), 'export.zip');
+  writeFileSync(zip, makeZip(folderItems(folder, join(folder, '..'))));
+  assert.equal((await tool('archive_load', { path: zip })).json.connections, 9);
+  assert.ok(existsSync(join(config.home, 'archive', 'Basic_LinkedInDataExport', 'Connections.csv')));
+  if (process.platform !== 'win32') assert.equal(statSync(join(config.home, 'archive')).mode & 0o777, 0o700);
+});
+
+test('archive_load reads a zip that /usr/bin/zip wrote', { skip: !existsSync('/usr/bin/zip') }, async () => {
+  const { tool } = setup();
   const folder = exportFolder();
   const zip = join(tempDir(), 'export.zip');
   execFileSync('/usr/bin/zip', ['-q', '-r', zip, '.'], { cwd: join(folder, '..') });
   assert.equal((await tool('archive_load', { path: zip })).json.connections, 9);
-  assert.ok(existsSync(join(config.home, 'archive', 'Basic_LinkedInDataExport', 'Connections.csv')));
-  assert.equal(statSync(join(config.home, 'archive')).mode & 0o777, 0o700);
 });
 
 test('archive_load protects anyone the owner invited, by profile link or by name', async () => {
@@ -251,13 +260,14 @@ test('with LINKEN_HALT_FILE unset the halt file is LINKEN_HOME/halt, and a warni
 
 test('a symlinked Connections.csv in the folder is ignored; a zip holding a symlink is refused', async () => {
   const { tool } = setup();
-  const dir = tempDir();
-  writeFileSync(join(tempDir(), 'real.csv'), 'x');
-  symlinkSync(join(exportFolder(), 'Connections.csv'), join(dir, 'Connections.csv'));
-  assert.match((await tool('archive_load', { path: dir })).text, /no Connections\.csv/);
-  if (!existsSync('/usr/bin/zip') || !existsSync('/usr/bin/unzip')) return;
+  if (process.platform !== 'win32') {
+    const dir = tempDir();
+    writeFileSync(join(tempDir(), 'real.csv'), 'x');
+    symlinkSync(join(exportFolder(), 'Connections.csv'), join(dir, 'Connections.csv'));
+    assert.match((await tool('archive_load', { path: dir })).text, /no Connections\.csv/);
+  }
   const zip = join(tempDir(), 'link.zip');
-  execFileSync('/usr/bin/zip', ['-q', '-y', zip, 'Connections.csv'], { cwd: dir });
+  writeFileSync(zip, makeZip([{ name: 'Connections.csv', data: '/etc/passwd', method: 0, mode: 0o120777 }]));
   const r = await tool('archive_load', { path: zip });
   assert.equal(r.isError, true);
   assert.match(r.text, /symbolic link/);

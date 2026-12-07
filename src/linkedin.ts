@@ -139,6 +139,11 @@ export function keychainStoredAt(env: Record<string, string | undefined>, securi
   });
 }
 
+/** The StoredAt for `platform`: the Keychain item's date on macOS. Elsewhere none here: a host app reports its own. */
+export function osStoredAt(env: Record<string, string | undefined>, platform: string = process.platform): StoredAt {
+  return platform === 'darwin' ? keychainStoredAt(env) : async () => null;
+}
+
 /** When the token expires, about, and a warning that names the fix once it is WARN_DAYS or fewer away. */
 export function tokenExpiry(stored: Date, now = Date.now()): Record<string, unknown> {
   const expires = new Date(stored.getTime() + TOKEN_DAYS * DAY_MS);

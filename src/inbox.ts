@@ -131,5 +131,5 @@ export async function replyOpen(input: { thread: string; text: string }, config:
   if (config.dryRun) return { dry_run: true, would_copy: input.text.length, would_open: link, ...search };
   await desk.copy(input.text);
   await desk.open(link);
-  return { copied: input.text.length, opened: link, ...search, next: 'Press Cmd+V, read the reply, press Enter. Then inbox_mark done.' };
+  return { copied: input.text.length, opened: link, ...search, next: 'Paste (Cmd+V on a Mac, Ctrl+V on Windows and Linux), read the reply, press Enter. Then inbox_mark done.' };
 }
