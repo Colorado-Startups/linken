@@ -8,8 +8,10 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { LinkError } from '../src/core.ts';
 import { publishPost } from '../src/publish.ts';
+import { durableSql, ledgerLines, sqlFiles, type SqlValue } from '../src/state.ts';
 import { API_VERSION } from '../src/session.ts';
 import { assertMode, AUTHOR, DOCUMENT_UPLOAD_URL, IMAGE_UPLOAD_URL, POST_URN, fakeLinkedIn, liveConfig, mediaFile, reply, tempDir } from './fake-linkedin.ts';
+import { fail, fakeDurableStorage } from './fake-durable.ts';
 
 const API_HEADERS = { 'Linkedin-Version': API_VERSION, 'X-Restli-Protocol-Version': '2.0.0' };
 const JSON_HEADERS = { ...API_HEADERS, 'Content-Type': 'application/json' };
@@ -246,17 +248,15 @@ test('a PDF without a title fails before any call', async () => {
   assert.equal(linkedin.calls.length, 0);
 });
 
-test('the ledger gets one JSON line per post, in a 700 folder and a 600 file', async () => {
+test('the ledger gets one JSON line per post, in a 700 folder and a 600 database', async () => {
   const config = liveConfig();
   const text = 'Ledger (test) #one';
   const now = new Date('2026-11-12T18:30:00.000Z');
   await publishPost({ text }, config, fakeLinkedIn().transport, now);
   await publishPost({ text: 'Second', media: mediaFile('deck.pdf'), title: 'Deck' }, config, fakeLinkedIn().transport, now);
 
-  const file = join(config.home, 'ledger.jsonl');
-  const raw = readFileSync(file, 'utf8');
-  assert.ok(raw.endsWith('\n'));
-  const lines = raw.trimEnd().split('\n').map((line) => JSON.parse(line));
+  const file = join(config.home, 'linken.db');
+  const lines = ledgerLines(config).map((line) => JSON.parse(line));
   assert.deepEqual(lines, [
     {
       time: '2026-11-12T18:30:00.000Z',
@@ -288,7 +288,17 @@ test('a post that went out is still reported when the ledger cannot be written',
   const config = { ...liveConfig(), home: join(blocker, 'home') };
   const result = await publishPost({ text: 'Still live' }, config, fakeLinkedIn().transport);
   assert.equal(result.urn, POST_URN);
-  assert.match(String(result.ledger), /^not written: could not append to .*ledger\.jsonl$/);
+  assert.equal(result.ledger, `not written: could not append to the ledger in ${join(config.home, 'linken.db')}`);
+});
+
+test('in a Worker, a post that went out is still reported when the ledger insert fails', async () => {
+  const sql = durableSql(fakeDurableStorage());
+  const refusing = { ...sql, run: (query: string, ...params: SqlValue[]) => (query.includes('ledger') ? fail() : sql.run(query, ...params)) };
+  const config = { ...liveConfig(), state: { sql: refusing, files: sqlFiles(sql) } };
+  const result = await publishPost({ text: 'Still live' }, config, fakeLinkedIn().transport);
+  assert.equal(result.urn, POST_URN);
+  assert.equal(result.ledger, 'not written: could not append to the ledger in the Linken app');
+  assert.equal(existsSync(config.home), false);
 });
 
 test('a post LinkedIn accepts without a URN fails with a warning to check before posting again', async () => {

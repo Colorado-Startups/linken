@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // comment_create: a comment on a post, or a reply under one comment, as the signed-in member, through the older
 // /v2/socialActions endpoint. Where LinkedIn refuses that endpoint, the text goes on the clipboard for the member to paste.
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { LinkError, type Config, type Transport } from './core.ts';
 import type { Desk } from './desk.ts';
 import { recordLedger } from './ledger.ts';
 import { API, apiHeaders, openSession, whoAmI, type Reply } from './session.ts';
+import { filesOf } from './state.ts';
 
 const POST = /urn:li:(?:share|ugcPost|activity):\d+/;
 const COMMENT = /^urn:li:comment:\((?:urn:li:)?(activity|ugcPost|share):(\d+),(\d+)\)$/;
@@ -80,9 +79,11 @@ async function byHand(config: Config, desk: Desk, text: string, url: string, rea
 export async function commentCreate(input: CommentInput, config: Config, transport: Transport, desk: Desk, now: Date = new Date()) {
   const { post, parent } = targetOf(input);
   const url = `https://www.linkedin.com/feed/update/${post}/`;
-  const refused = join(config.home, 'comments-api-refused');
-  if (existsSync(refused)) {
-    return byHand(config, desk, input.text, url, `LinkedIn refused the comments endpoint before. Delete ${refused} to try it again.`);
+  // A flag the member clears by hand, so it is one of their files, not tool state.
+  const files = filesOf(config);
+  const refused = 'comments-api-refused';
+  if (files.read(refused) !== null) {
+    return byHand(config, desk, input.text, url, `LinkedIn refused the comments endpoint before. Delete ${files.where(refused)} to try it again.`);
   }
   const session = openSession(config, transport);
   const { author } = await whoAmI(session);
@@ -97,14 +98,13 @@ export async function commentCreate(input: CommentInput, config: Config, transpo
   } catch (error) {
     if (!(error instanceof LinkError) || error.status !== 403) throw error;
     if (SCOPE_REFUSED.test(error.message)) {
-      mkdirSync(config.home, { recursive: true, mode: 0o700 });
-      writeFileSync(refused, `${now.toISOString()}\n`, { mode: 0o600 });
+      files.write(refused, `${now.toISOString()}\n`);
       return byHand(config, desk, input.text, url, 'LinkedIn refused the comments endpoint for this app (403).');
     }
     return byHand(config, desk, input.text, url, 'LinkedIn refused this comment (403); opened the post so you can paste it.');
   }
   if (session.planned) return { dry_run: true, requests: session.planned };
   const entry = { time: now.toISOString(), kind: 'comment' as const, urn: sent.id ?? '', url, media: null };
-  const ledger = recordLedger(config.home, entry, input.text);
+  const ledger = recordLedger(config, entry, input.text);
   return { sent: true, comment: sent.id, url, ledger };
 }

@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // Pure RPG mechanics for the Linken 3D HUD: 5-archetype Troll Combat moves, Hookshot URL extraction,
-// Overworld 5-pillar compass, and strictly local LINKEN_HOME/post-log.json outcome tracking.
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+// Overworld 5-pillar compass, and strictly local outcome tracking in the post-log record of LINKEN_HOME/linken.db.
 import type { CommentAnalysis, MissionProfile } from './analyze.ts';
 import { LinkError } from './core.ts';
+import { readDoc, writeDoc, type StateConfig } from './state.ts';
 
 export type TrollArchetypeId = 'spam_bot' | 'bad_faith_bait' | 'skeptic_claim' | 'drive_by_cynic' | 'allied_signal';
 
@@ -115,22 +114,16 @@ function summarizeEntries(entries: PostLogEntry[]): PostLogState['summary'] {
   );
 }
 
-/** Reads local Outcome Ledger entries strictly from LINKEN_HOME/post-log.json. */
-export function readOutcomeLedger(home: string): PostLogState {
-  const file = join(home, 'post-log.json');
-  try {
-    const parsed = JSON.parse(readFileSync(file, 'utf8')) as unknown;
-    const entries = Array.isArray(parsed) ? (parsed as PostLogEntry[]) : [];
-    return { entries, summary: summarizeEntries(entries) };
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { entries: [], summary: summarizeEntries([]) };
-    throw new LinkError(`Could not read ${file}: please fix or remove corrupt post-log.json.`, 400);
-  }
+/** Reads the local Outcome Ledger entries from the post-log document. */
+export function readOutcomeLedger(config: StateConfig): PostLogState {
+  const parsed = readDoc<unknown>(config, 'post-log', () => []);
+  const entries = Array.isArray(parsed) ? (parsed as PostLogEntry[]) : [];
+  return { entries, summary: summarizeEntries(entries) };
 }
 
-/** Appends a single outcome record to LINKEN_HOME/post-log.json with 0600 permissions. */
+/** Adds one outcome record to the post-log document, newest first, keeping 50. */
 export function appendOutcomeLedger(
-  home: string,
+  config: StateConfig,
   input: { title?: string; pillar?: string; impressions?: number; comments?: number; reactions?: number },
 ): PostLogState {
   const num = (v: unknown) => Math.max(0, Math.round(Number(v) || 0));
@@ -144,10 +137,7 @@ export function appendOutcomeLedger(
     impressions, comments, reactions,
     rareDrop: comments >= 3 || impressions >= 500 || reactions >= 15,
   };
-  const next = [entry, ...readOutcomeLedger(home).entries].slice(0, 50);
-  const file = join(home, 'post-log.json');
-  mkdirSync(home, { recursive: true, mode: 0o700 });
-  writeFileSync(file, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 });
-  chmodSync(file, 0o600);
+  const next = [entry, ...readOutcomeLedger(config).entries].slice(0, 50);
+  writeDoc(config, 'post-log', next);
   return { entries: next, summary: summarizeEntries(next) };
 }

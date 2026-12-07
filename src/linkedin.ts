@@ -8,8 +8,9 @@
 // little-text-format and sign-in-with-linkedin-v2; view li-lms-2026-10, read 2026-11-12).
 import { execFile, spawn } from 'node:child_process';
 import { childEnv, LinkError, type Config, type HelperResult, type Transport } from './core.ts';
-import { lastLedgerLines, readHomeText } from './ledger.ts';
+import { lastLedgerLines } from './ledger.ts';
 import { API_VERSION, openSession, whoAmI, where } from './session.ts';
+import { filesOf } from './state.ts';
 
 const TOKEN_MISSING =
   "The LinkedIn helper had no usable token. Generate one in LinkedIn's Token Generator and store it (about 1 minute), and check that LINKEN_HELPER_CMD starts the helper through the key tool.";
@@ -168,8 +169,8 @@ export async function linkStatus(
   transport: Transport,
   storedAt: StoredAt = async () => null,
 ): Promise<Record<string, unknown>> {
-  const voice = readHomeText(config.home, 'voice.md');
-  const fixed = { api_version: API_VERSION, dry_run: config.dryRun, ledger: lastLedgerLines(config.home, 5), voice };
+  const voice = filesOf(config).read('voice.md');
+  const fixed = { api_version: API_VERSION, dry_run: config.dryRun, ledger: lastLedgerLines(config, 5), voice };
   const nobody = { name: null, author: null };
   try {
     const session = openSession(config, transport);

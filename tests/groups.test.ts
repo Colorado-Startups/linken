@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { groupsCheck, groupsList, groupsMark } from '../src/groups.ts';
 import type { Config } from '../src/core.ts';
+import { closeState } from '../src/state.ts';
 import { call } from './rpc.ts';
 
 const tmp = join(tmpdir(), `linken-groups-${process.pid}`);
@@ -59,5 +60,6 @@ test('groups_list, groups_check, groups_mark, and MCP tools enforce gate tiers, 
   assert.equal(warned.halted, true);
   assert.throws(() => groupsCheck({ mode: 'request', headline: 'Founder', location: 'Denver' }, config, env), /Halted/);
   assert.equal(groupsList(config, env).pace.halted, true);
+  closeState(tmp);
   rmSync(tmp, { recursive: true, force: true });
 });

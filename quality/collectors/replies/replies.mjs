@@ -3,7 +3,7 @@
 // a sync and an answer to each as dry runs against a transport and desk that record every call. It checks the promises:
 // comment text is flagged as untrusted, marks hold, each answer goes under the right comment, and a dry run sends and
 // saves nothing. Fictional posts, names and text only. Targets: targets/replies.json.
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -44,7 +44,9 @@ export async function collect({ root }) {
   const work = mkdtempSync(join(tmpdir(), 'linken-replies-'));
   try {
     const src = (file) => import(pathToFileURL(join(root, 'src', file)).href);
-    const [{ repliesAdd, repliesMark, repliesNext, repliesSync }, { commentCreate }, { configFrom }] = await Promise.all(['replies.ts', 'comments.ts', 'core.ts'].map(src));
+    const [{ repliesAdd, repliesMark, repliesNext, repliesSync }, { commentCreate }, { configFrom }, { ledgerLines, readDoc }] = await Promise.all(
+      ['replies.ts', 'comments.ts', 'core.ts', 'state.ts'].map(src),
+    );
     const config = configFrom({ LINKEN_HOME: join(work, 'home'), LINKEN_DRY_RUN: '1' });
     const rows = sample();
     const byId = new Map(rows.map((r) => [r.id, r]));
@@ -71,14 +73,14 @@ export async function collect({ root }) {
     const calls = [];
     const transport = async (spec) => (calls.push(spec), { status: 500, headers: {}, body: '' });
     const desk = { copy: async () => calls.push('copy'), open: async () => calls.push('open') };
-    const boardFile = join(config.home, 'replies.json');
-    const before = readFileSync(boardFile, 'utf8');
+    const board = () => JSON.stringify(readDoc(config, 'replies', () => null));
+    const before = board();
     const sync = await repliesSync({ posts: [POST_URL] }, config, transport);
     const text = 'A fictional answer. Nothing is sent.';
     const answers = [];
     for (const item of whole.items) answers.push({ item, run: await commentCreate({ post: item.reply_to.post, parent: item.reply_to.parent, text }, config, transport, desk) });
     const runs = [sync, ...answers.map((a) => a.run)];
-    const touched = calls.length > 0 || existsSync(join(config.home, 'ledger.jsonl')) || readFileSync(boardFile, 'utf8') !== before;
+    const touched = calls.length > 0 || ledgerLines(config).length > 0 || board() !== before;
     const silent = touched ? 0 : runs.filter((r) => r.dry_run === true).length;
     const right = answers.filter(({ item, run }) => {
       const want = byId.get(item.id)?.parent;
@@ -101,6 +103,7 @@ export async function collect({ root }) {
   } catch (error) {
     return Object.fromEntries(IDS.map((id) => [id, { could_not_check: `the sample run failed: ${error.message}`, source: 'state: sample run' }]));
   } finally {
+    (await import(pathToFileURL(join(root, 'src', 'state.ts')).href)).closeState(join(work, 'home'));
     rmSync(work, { recursive: true, force: true });
   }
 }

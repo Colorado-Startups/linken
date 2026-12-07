@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { commentLink } from '../src/replies.ts';
+import { ledgerLines, readDoc } from '../src/state.ts';
 import { AUTHOR, fakeLinkedIn, liveConfig, reply } from './fake-linkedin.ts';
 import { call } from './rpc.ts';
 
@@ -103,5 +104,6 @@ test('replies_sync in a dry run returns the requests and writes nothing', async 
   assert.equal(out.dry_run, true);
   assert.equal(out.requests.length, 2);
   assert.equal(calls.length, 0);
-  assert.equal(existsSync(join(config.home, 'replies.json')), false);
+  assert.equal(readDoc(config, 'replies', () => null), null);
+  assert.deepEqual(ledgerLines(config), []);
 });

@@ -6,6 +6,8 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pace } from '../src/connections.ts';
+import { readDoc } from '../src/state.ts';
+import { readConnections } from '../src/store.ts';
 import { liveConfig } from './fake-linkedin.ts';
 import { call } from './rpc.ts';
 
@@ -57,10 +59,12 @@ test('a corrupt removals.json is a tool error naming the file, and is not overwr
   assert.equal(readFileSync(file, 'utf8'), '[{"time":');
 });
 
-test('writes go through a rename: the marks land and no temp file is left behind', async () => {
+test('a mark lands in linken.db, the 1.2 file is kept as .imported, and no temp file is left behind', async () => {
   const { config, tool } = seeded();
   assert.ok(!(await tool('connections_mark', { url: 'https://www.linkedin.com/in/example-ann', action: 'removed' })).isError);
   const files = readdirSync(config.home);
-  assert.ok(files.includes('removals.json') && files.includes('connections.json'));
+  assert.ok(files.includes('linken.db') && files.includes('connections.json.imported') && !files.includes('connections.json'), files.join());
   assert.deepEqual(files.filter((f) => f.endsWith('.tmp')), []);
+  assert.deepEqual(readDoc<{ action: string }[]>(config, 'removals', () => []).map((e) => e.action), ['removed']);
+  assert.equal(readConnections(config)[0].state, 'removed');
 });

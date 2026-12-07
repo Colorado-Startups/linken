@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // What every other module shares and nothing here imports from src/: the LinkError type, the Config the server reads
 // from its environment, childEnv (the minimal environment of every process the server starts) and the shapes of a
-// request to the helper and its result. A leaf, so no module cycles back through it.
+// request to the helper and its result. A leaf: it imports only a type from src/, so no module cycles back through it.
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import type { State } from './state.ts';
 
 /** The only variables a process the server starts gets from it. Never the token, NODE_OPTIONS, BASH_ENV or ENV. */
 const CHILD_ENV = ['HOME', 'USER', 'LOGNAME', 'PATH', 'TMPDIR'];
@@ -30,12 +31,14 @@ export interface Config {
   host?: string;
   /** LINKEN_DRY_RUN=1: no helper call and no ledger line. */
   dryRun: boolean;
-  /** LINKEN_HOME, default ~/.linken: the folder that holds the ledger. */
+  /** LINKEN_HOME, default ~/.linken: the folder that holds the database and the member's own files. */
   home: string;
   /** LINKEN_GATES: the pre-publish gate commands, as a JSON array of argument arrays (src/gates.ts). */
   gates: string | undefined;
   /** LINKEN_GATE_TOOL_PREFIX, default mcp__linken__: what a gate sees before the tool's name. */
   gatePrefix: string;
+  /** Where the tools keep their state. A Worker sets it; under Node it opens from `home` (src/state.ts). */
+  state?: State;
 }
 
 /** The Config an environment describes: each LINK_ variable, with the defaults for the ones that are unset. */

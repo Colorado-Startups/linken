@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // groups_list, groups_check, and groups_mark: local rule gating and pace limits for LinkedIn group admin review.
 // None of these talk to LinkedIn: the member or visible browser approves, declines, or removes one card at a time.
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
 import { LinkError, type Config } from './core.ts';
-import { gapRange, haltPath, pace, refuseWhileHalted, writeHalt, type Event } from './connections.ts';
+import { gapRange, isHalted, pace, refuseWhileHalted, writeHalt, type Event } from './connections.ts';
 import { hasWord, loadRules, normUrl, type Rules } from './rater.ts';
-import { readJson, writeJson } from './store.ts';
+import { filesOf, readDoc, StateCorruptError, writeDoc } from './state.ts';
 
 type Env = Record<string, string | undefined>;
 export type GroupMode = 'request' | 'member';
@@ -36,13 +34,22 @@ export interface GroupCandidate {
   url?: string;
 }
 
-const groupsFile = (config: Config) => join(config.home, 'groups.json');
-const eventsFile = (config: Config) => join(config.home, 'group-events.json');
+const groupEvents = (config: Config): Event[] => readDoc<Event[]>(config, 'group-events', () => []);
 const paceOf = (events: Event[], env: Env) => pace(events, new Date(), env, ['declined', 'removed']);
 const matched = (text: string, words: string[]) => [...new Set(words.filter((w) => w && hasWord(text, [w])))];
 
 function loadGroups(config: Config): GroupRule[] {
-  const rows = readJson<GroupRule[]>(groupsFile(config), () => []);
+  // groups.json is the member's own file: they write the rules for their groups.
+  const files = filesOf(config);
+  const text = files.read('groups.json');
+  let rows: GroupRule[] = [];
+  if (text !== null) {
+    try {
+      rows = JSON.parse(text) as GroupRule[];
+    } catch {
+      throw new StateCorruptError(files.where('groups.json'));
+    }
+  }
   return rows.length > 0 ? rows : [{ slug: 'default', name: 'Default Community Group', community: [] }];
 }
 
@@ -85,14 +92,14 @@ function pickVerdict(mode: GroupMode, hits: { spam: number; community: number; p
 /** Configured groups and shared anti-automation pace status. */
 export function groupsList(config: Config, env: Env) {
   const groups = loadGroups(config);
-  const p = paceOf(readJson<Event[]>(eventsFile(config), () => []), env);
+  const p = paceOf(groupEvents(config), env);
   return {
     groups,
     pace: {
       today: { done: p.doneToday, cap: p.dailyCap },
       sitting: { done: p.doneSitting, cap: p.sittingCap },
       gap_seconds: gapRange(env.LINKEN_GAP),
-      halted: existsSync(haltPath(env, config)),
+      halted: isHalted(env, config),
     },
   };
 }
@@ -101,7 +108,7 @@ export function groupsList(config: Config, env: Env) {
 export function groupsCheck(input: GroupCandidate, config: Config, env: Env) {
   refuseWhileHalted(env, config);
   const rule = selectGroup(loadGroups(config), input.group);
-  const sets = resolveWordSets(rule, loadRules(env));
+  const sets = resolveWordSets(rule, loadRules(env, filesOf(config)));
   const loc = input.location ?? '';
   const roleBlob = [input.headline, input.company ?? '', input.note ?? ''].join(' ');
   const fullBlob = [input.name ?? '', roleBlob, loc].join(' ');
@@ -115,7 +122,7 @@ export function groupsCheck(input: GroupCandidate, config: Config, env: Env) {
     { spam: spamHits.length, community: communityHits.length, place: placeHits.length, sales: salesHits.length, mission: missionHits.length, hasPlaces: sets.places.length > 0 },
     (input.mutuals ?? 0) >= sets.minMutuals,
   );
-  const p = paceOf(readJson<Event[]>(eventsFile(config), () => []), env);
+  const p = paceOf(groupEvents(config), env);
   return {
     group: rule.slug,
     mode: input.mode,
@@ -135,9 +142,9 @@ export function groupsCheck(input: GroupCandidate, config: Config, env: Env) {
 export function groupsMark(input: { group: string; mode: GroupMode; url?: string; action: string; note?: string }, config: Config, env: Env) {
   const time = new Date().toISOString();
   const url = normUrl(input.url ?? '');
-  const events = readJson<Event[]>(eventsFile(config), () => []);
+  const events = groupEvents(config);
   events.push({ time, url, action: input.action, note: `${input.group}:${input.mode}${input.note ? ` ${input.note}` : ''}` });
   if (input.action === 'warning') writeHalt(time, input.note, config, env);
-  writeJson(eventsFile(config), events);
+  writeDoc(config, 'group-events', events);
   return { marked: input.action, group: input.group, mode: input.mode, url, halted: input.action === 'warning' };
 }

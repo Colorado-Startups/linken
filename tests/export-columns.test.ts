@@ -7,7 +7,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { liveConfig, tempDir } from './fake-linkedin.ts';
 import { call } from './rpc.ts';
-import { connectionsFile, readConnections, writeJson } from '../src/store.ts';
+import { readConnections, writeConnections } from '../src/store.ts';
 
 const URL_OF = (slug: string) => `https://www.linkedin.com/in/example-${slug}`;
 const WITH_JOB = 'First Name,Last Name,URL,Email Address,Company,Position,Connected On';
@@ -77,6 +77,6 @@ test('a store an older Linken filled from an export with no job data is not trus
   const { config, load } = setup();
   await load(NO_JOB, [bare('Ann'), bare('Bob')]);
   // Older versions saved such rows with blank fields and no jobUnknown flag.
-  writeJson(connectionsFile(config), readConnections(config).map(({ jobUnknown: _dropped, ...c }) => c));
+  writeConnections(config, readConnections(config).map(({ jobUnknown: _dropped, ...c }) => c));
   assert.deepEqual((await load(NO_JOB, [bare('Ann'), bare('Bob')])).by_reason, { low: 2 });
 });

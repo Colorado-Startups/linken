@@ -2,9 +2,8 @@
 // Host-agnostic LinkedIn draft and rebuttal analyzers (no embedded LLM API keys): scores post drafts for human voice,
 // dry wit, resonance, and mission alignment, and structures comments into intent, misinformation risk, and witty rebuttal
 // strategy before post_publish or comment_create.
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { LinkError } from './core.ts';
+import { nodeFiles, type Files } from './state.ts';
 
 export interface MissionProfile {
   mission?: string;
@@ -71,17 +70,20 @@ function matchingPhrases(lowerText: string, list: readonly string[]): string[] {
   return list.filter((phrase) => lowerText.includes(phrase.toLowerCase()));
 }
 
-/** Reads optional mission.json from LINKEN_HOME; returns empty profile on ENOENT, throws LinkError on corrupt JSON. */
-export function loadMissionProfile(home: string): MissionProfile {
-  const path = join(home, 'mission.json');
-  let raw: string;
+/**
+ * Reads the member's optional mission.json: from `source`'s files, or from a home folder under Node. No file gives an
+ * empty profile; a file that is not a JSON object throws a LinkError naming it.
+ */
+export function loadMissionProfile(source: string | Files): MissionProfile {
+  const files = typeof source === 'string' ? nodeFiles(source) : source;
+  const path = files.where('mission.json');
+  let raw: string | null;
   try {
-    raw = readFileSync(path, 'utf8');
+    raw = files.read('mission.json');
   } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code === 'ENOENT') return {};
-    throw new LinkError(`Could not read ${path}: ${code ?? 'read error'}`);
+    throw new LinkError(`Could not read ${path}: ${(error as NodeJS.ErrnoException).code ?? 'read error'}`);
   }
+  if (raw === null) return {};
   try {
     const parsed = JSON.parse(raw) as unknown;
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
@@ -204,7 +206,7 @@ function aggregatePostScore(humanVoice: number, wit: number, resonance: number, 
 }
 
 /** Evaluates a LinkedIn post draft for human tone, dry wit, discussion resonance, and mission alignment. */
-export function analyzePostDraft(input: { text: string; goal?: string; home?: string; profile?: MissionProfile }): PostAnalysis {
+export function analyzePostDraft(input: { text: string; goal?: string; home?: string | Files; profile?: MissionProfile }): PostAnalysis {
   const text = input.text.trim();
   const lower = text.toLowerCase();
   const profile = input.profile ?? (input.home ? loadMissionProfile(input.home) : {});
@@ -311,7 +313,7 @@ export function analyzeCommentRebuttal(input: {
   comment: string;
   postContext?: string;
   knownFacts?: string[];
-  home?: string;
+  home?: string | Files;
   profile?: MissionProfile;
 }): CommentAnalysis {
   const comment = input.comment.trim();

@@ -13,10 +13,10 @@ import { peopleSuggest } from './grow.ts';
 import { inboxNext } from './inbox.ts';
 import { hostStoredAt } from './host.ts';
 import { osStoredAt, refuseToken, tokenExpiry, type StoredAt } from './linkedin.ts';
-import { readHomeText } from './ledger.ts';
 import { publishPost } from './publish.ts';
 import { repliesNext } from './replies.ts';
 import { API_VERSION } from './session.ts';
+import { filesOf, type Files } from './state.ts';
 import { appendOutcomeLedger, buildCompassPillars, buildTrollEncounter, extractHookshotUrls, readOutcomeLedger } from './ui-rpg.ts';
 
 type Env = Record<string, string | undefined>;
@@ -123,7 +123,7 @@ const NOOP_DESK: Desk = { copy: async () => {}, open: async () => {} };
 /** Reads non-secret connection, voice.md, and dry-run readiness for the HUD. */
 async function collectHealthStatus(config: Config, storedAt: StoredAt) {
   const stored = await storedAt();
-  const voice = readHomeText(config.home, 'voice.md');
+  const voice = filesOf(config).read('voice.md');
   return {
     keychain: stored ? { status: 'configured', ...tokenExpiry(stored) } : { status: 'missing', token_expires: null, token_days_left: null },
     voice: { loaded: voice !== null, chars: voice ? voice.trim().length : 0 },
@@ -152,15 +152,15 @@ async function collectHudState(config: Config, env: Env, roots: string[], stored
   const inbox = safeRead(() => inboxNext({ limit: 8 }, config), { waiting: 0, untrusted: '', threads: [] });
   const replies = safeRead(() => repliesNext({ limit: 8 }, config), { waiting: 0, items: [] });
   const allies = safeRead(() => peopleSuggest({ limit: 8 }, config, env), { totalEligible: 0, limit: 8, suggestions: [] });
-  const mission = loadMissionProfile(config.home);
+  const mission = loadMissionProfile(filesOf(config));
   const health = await collectHealthStatus(config, storedAt);
   const compass = buildCompassPillars(mission);
-  const postLog = readOutcomeLedger(config.home);
+  const postLog = readOutcomeLedger(config);
   return { summary, inbox, replies, allies, mission, health, compass, postLog, assets: listAssets(roots) };
 }
 
 /** Handles POST /api/analyze-post requests. */
-function handleAnalyzePost(body: Record<string, unknown>, home: string) {
+function handleAnalyzePost(body: Record<string, unknown>, home: Files) {
   const text = typeof body.text === 'string' ? body.text : '';
   if (!text.trim()) throw new LinkError('Draft post text is required.', 400);
   const goal = typeof body.goal === 'string' ? body.goal : undefined;
@@ -168,7 +168,7 @@ function handleAnalyzePost(body: Record<string, unknown>, home: string) {
 }
 
 /** Handles POST /api/analyze-comment requests. */
-function handleAnalyzeComment(body: Record<string, unknown>, home: string) {
+function handleAnalyzeComment(body: Record<string, unknown>, home: Files) {
   const comment = typeof body.comment === 'string' ? body.comment : '';
   if (!comment.trim()) throw new LinkError('Comment text is required.', 400);
   const postContext = typeof body.postContext === 'string' ? body.postContext : undefined;
@@ -185,8 +185,8 @@ function handleHookshot(body: Record<string, unknown>) {
 }
 
 /** Handles POST /api/post-log requests to append one local post outcome entry. */
-function handlePostLog(body: Record<string, unknown>, home: string) {
-  return appendOutcomeLedger(home, {
+function handlePostLog(body: Record<string, unknown>, config: Config) {
+  return appendOutcomeLedger(config, {
     title: typeof body.title === 'string' ? body.title : undefined,
     pillar: typeof body.pillar === 'string' ? body.pillar : undefined,
     impressions: typeof body.impressions === 'number' ? body.impressions : Number(body.impressions),
@@ -197,10 +197,10 @@ function handlePostLog(body: Record<string, unknown>, home: string) {
 
 /** Handles POST HUD API requests. */
 async function handlePostApi(pathname: string, req: IncomingMessage, res: ServerResponse, config: Config): Promise<boolean> {
-  if (pathname === '/api/analyze-post') return sendJson(res, 200, handleAnalyzePost(await readJsonBody(req), config.home)), true;
-  if (pathname === '/api/analyze-comment') return sendJson(res, 200, handleAnalyzeComment(await readJsonBody(req), config.home)), true;
+  if (pathname === '/api/analyze-post') return sendJson(res, 200, handleAnalyzePost(await readJsonBody(req), filesOf(config))), true;
+  if (pathname === '/api/analyze-comment') return sendJson(res, 200, handleAnalyzeComment(await readJsonBody(req), filesOf(config))), true;
   if (pathname === '/api/hookshot') return sendJson(res, 200, handleHookshot(await readJsonBody(req))), true;
-  if (pathname === '/api/post-log') return sendJson(res, 200, handlePostLog(await readJsonBody(req), config.home)), true;
+  if (pathname === '/api/post-log') return sendJson(res, 200, handlePostLog(await readJsonBody(req), config)), true;
   if (pathname === '/api/practice-dispatch') return sendJson(res, 200, await runPracticeRehearsal(await readJsonBody(req), config)), true;
   return false;
 }
@@ -216,7 +216,7 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse, config: 
     }
     if (pathname.startsWith('/assets/')) return serveAsset(pathname.slice('/assets/'.length), roots, res);
     if (pathname === '/api/state') return sendJson(res, 200, await collectHudState(config, env, roots, storedAt));
-    if (pathname === '/api/post-log') return sendJson(res, 200, readOutcomeLedger(config.home));
+    if (pathname === '/api/post-log') return sendJson(res, 200, readOutcomeLedger(config));
   }
   if (req.method === 'POST' && (await handlePostApi(pathname, req, res, config))) return;
   res.writeHead(404).end('Not found');

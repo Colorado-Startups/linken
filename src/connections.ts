@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // connections_list, connections_mark, connections_next, connections_check, and the halt file. None of them talks to
-// LinkedIn: they read and write LINKEN_HOME/connections.json and removals.json (600). A person or an agent does the removing,
+// LinkedIn: they read and write the connections and removals documents (src/state.ts). A person or an agent does the removing,
 // one at a time, and reports back with connections_mark. connections_next paces it: a daily cap that ramps up, a sitting
 // cap, a random gap since the last removal or skip, and a stop while the halt file exists.
-import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
 import { LinkError, type Config } from './core.ts';
-import { connectionsFile, readConnections, readJson, writeJson, type Connection } from './store.ts';
+import { readConnections, writeConnections, type Connection } from './store.ts';
+import { filesOf, readDoc, stateOf, writeDoc, type Files } from './state.ts';
 import { loadRules, normUrl, type Rules } from './rater.ts';
 import { levelOf, liveVerdict, queueLevels } from './levels.ts';
 
@@ -18,18 +17,30 @@ export interface Event {
   note?: string;
 }
 
-const removalsFile = (config: Config) => join(config.home, 'removals.json');
 const IDLE_MS = 30 * 60_000;
 
-const events = (config: Config): Event[] => readJson<Event[]>(removalsFile(config), () => []);
+const events = (config: Config): Event[] => readDoc<Event[]>(config, 'removals', () => []);
 
-/** The halt file: LINKEN_HALT_FILE, or `halt` in LINKEN_HOME when it is unset. */
-export const haltPath = (env: Env, config: Config): string => env.LINKEN_HALT_FILE || join(config.home, 'halt');
+/** The halt file's name: LINKEN_HALT_FILE, or `halt` in LINKEN_HOME when it is unset. */
+const haltName = (env: Env, files: Files): string => (env.LINKEN_HALT_FILE ? files.named(env.LINKEN_HALT_FILE) : 'halt');
+
+/** Where the member finds the halt file: its path under Node. */
+export const haltPath = (env: Env, config: Config): string => {
+  const files = filesOf(config);
+  return files.where(haltName(env, files));
+};
+
+/** Whether the halt file exists. */
+export const isHalted = (env: Env, config: Config): boolean => {
+  const files = filesOf(config);
+  return files.read(haltName(env, files)) !== null;
+};
 
 /** Throws while the halt file exists: every LinkedIn action stops until a person deletes it. */
 export function refuseWhileHalted(env: Env, config: Config): void {
-  const file = haltPath(env, config);
-  if (existsSync(file)) throw new LinkError(`Halted: ${file} exists, written after a LinkedIn warning. Read it, wait, and delete it yourself to continue.`);
+  if (isHalted(env, config)) {
+    throw new LinkError(`Halted: ${haltPath(env, config)} exists, written after a LinkedIn warning. Read it, wait, and delete it yourself to continue.`);
+  }
 }
 
 const name = (c: Connection) => `${c.first} ${c.last}`.trim();
@@ -52,10 +63,8 @@ export function connectionsList(input: { tier?: string; reason?: string; limit: 
 
 /** Writes the halt file: every LinkedIn action stops until a person deletes it. */
 export function writeHalt(time: string, note: string | undefined, config: Config, env: Env): void {
-  const file = haltPath(env, config);
-  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-  writeFileSync(file, `${time}\n${note ?? 'LinkedIn warning'}\n`, { mode: 0o600 });
-  chmodSync(file, 0o600);
+  const files = filesOf(config);
+  files.write(haltName(env, files), `${time}\n${note ?? 'LinkedIn warning'}\n`);
 }
 
 /** Records one mark on its connection. A removal is final: a removed row refuses any later mark. */
@@ -68,19 +77,24 @@ function markRow(input: { url: string; action: string; note?: string }, url: str
   else if (input.action === 'remove') Object.assign(c, { mark: 'remove', tier: 'REMOVE', reason: 'override', state: undefined });
   else c.state = input.action as 'removed' | 'skipped';
   if (input.note) c.note = input.note;
-  writeJson(connectionsFile(config), rows);
+  writeConnections(config, rows);
 }
 
-/** Records the owner's decision for one connection; a warning also writes the halt file. */
+/**
+ * Records the owner's decision for one connection; a warning also writes the halt file. The event and the row change
+ * land together or not at all, and a second server on the same folder waits for the first.
+ */
 export function connectionsMark(input: { url: string; action: string; note?: string }, config: Config, env: Env) {
   const time = new Date().toISOString();
   const url = normUrl(input.url);
   if (!url && input.action !== 'warning') throw new LinkError('connections_mark needs a profile URL.');
-  const all = events(config);
-  all.push({ time, url, action: input.action, ...(input.note ? { note: input.note } : {}) });
-  if (input.action === 'warning') writeHalt(time, input.note, config, env);
-  else markRow(input, url, config);
-  writeJson(removalsFile(config), all);
+  stateOf(config).sql.transaction(() => {
+    const all = events(config);
+    all.push({ time, url, action: input.action, ...(input.note ? { note: input.note } : {}) });
+    if (input.action === 'warning') writeHalt(time, input.note, config, env);
+    else markRow(input, url, config);
+    writeDoc(config, 'removals', all);
+  });
   return { marked: input.action, url, halted: input.action === 'warning' };
 }
 
@@ -122,7 +136,7 @@ export async function connectionsNext(config: Config, env: Env) {
   const [lo, hi] = gapRange(env.LINKEN_GAP);
   const gap = (lo + Math.random() * (hi - lo)) * 1000 - (p.lastActed ? Date.now() - Date.parse(p.lastActed) : Infinity);
   if (gap > 0) await new Promise((done) => setTimeout(done, gap));
-  const rules = loadRules(env);
+  const rules = loadRules(env, filesOf(config));
   const rows = readConnections(config).filter((c) => !c.state && c.url);
   for (const level of queueLevels(rules)) {
     const c = rows.find((r) => levelOf(r, rules)[0] === level);
@@ -157,13 +171,13 @@ function verdictFor(c: Connection | undefined, page: Page, rules: Rules) {
 
 /** REMOVE or SKIP for one profile page, from what the page shows. The export has no location or headline. */
 export function connectionsCheck(input: Page, config: Config, env: Env) {
-  return verdictFor(readConnections(config).find((r) => r.url === normUrl(input.url)), input, loadRules(env));
+  return verdictFor(readConnections(config).find((r) => r.url === normUrl(input.url)), input, loadRules(env, filesOf(config)));
 }
 
 /** One verdict per row of one screen of the Connections list using a single rules load. */
 export function connectionsCheckList(input: { rows: Omit<Page, 'degree'>[] }, config: Config, env: Env) {
   const all = readConnections(config);
-  const rules = loadRules(env);
+  const rules = loadRules(env, filesOf(config));
   return { verdicts: input.rows.map((r) => ({ url: r.url, ...verdictFor(all.find((c) => c.url === normUrl(r.url)), r, rules) })) };
 }
 
@@ -172,7 +186,7 @@ const countOf = (values: string[]) => values.reduce<Record<string, number>>((n, 
 /** The state of the clean-up in one call: counts, queue, 30k capacity headroom, caps, and last warning. */
 export function connectionsSummary(config: Config, env: Env) {
   const rows = readConnections(config);
-  const rules = loadRules(env);
+  const rules = loadRules(env, filesOf(config));
   const all = events(config);
   const now = new Date();
   const p = pace(all, now, env);
@@ -199,6 +213,6 @@ export function connectionsSummary(config: Config, env: Env) {
     last_removed: all.findLast((e) => e.action === 'removed')?.time ?? null,
     last_warning: warning ?? null,
     days_since_warning: warning ? days(warning) : null,
-    halted: existsSync(haltPath(env, config)),
+    halted: isHalted(env, config),
   };
 }

@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { readDoc, RECORD_FIX, stateOf, writeDoc } from '../src/state.ts';
 import { StateCorruptError } from '../src/store.ts';
 import { assertMode, liveConfig } from './fake-linkedin.ts';
 import { call } from './rpc.ts';
@@ -25,7 +26,7 @@ function setup() {
     { first: 'Sal', last: 'Sales', url: URL_OF('sal'), email: '', company: 'Pitch Co', position: 'Sales Rep', connected: '2025-01-01', sent: 0, received: 0, started: false, endorsed: false, invited: false, pitchFirst: true, keep: false, tier: 'REMOVE', reason: 'pitch' },
     { first: 'Rem', last: 'Removed', url: URL_OF('rem'), email: '', company: 'Northstar', position: 'Engineer', connected: '2025-01-01', sent: 0, received: 0, started: false, endorsed: false, invited: false, pitchFirst: false, keep: false, tier: 'KEEP', reason: 'mission', state: 'removed' },
   ];
-  writeFileSync(join(config.home, 'connections.json'), JSON.stringify(rows));
+  writeDoc(config, 'connections', rows);
   const env = { PATH: process.env.PATH, HOME: process.env.HOME };
   const tool = async (name: string, args: Record<string, unknown> = {}) => {
     const r = await call(config, undefined, name, args, env);
@@ -44,12 +45,13 @@ test('people_suggest ranks mission allies first and excludes REMOVE and removed 
   assert.match(out.suggestions[0].starter, /Quick catch-up about/);
 });
 
-test('people_mark records decisions in 600 grow-state.json, hides marked URLs, and guards corrupt JSON', async () => {
+test('people_mark records decisions in linken.db at 600, hides marked URLs, and guards a corrupt record', async () => {
   const { config, tool } = setup();
   const marked = (await tool('people_mark', { url: URL_OF('ada'), action: 'contacted', note: 'Sent Q4 note' })).json;
   assert.equal(marked.marked, 'contacted');
   assert.deepEqual(marked.counts, { ally: 0, contacted: 1, skipped: 0 });
-  assertMode(join(config.home, 'grow-state.json'), 0o600);
+  assertMode(join(config.home, 'linken.db'), 0o600);
+  assert.equal(readDoc<Record<string, { action: string }>>(config, 'grow-state', () => ({}))[URL_OF('ada')]?.action, 'contacted');
 
   const after = (await tool('people_suggest', { limit: 10 })).json;
   assert.deepEqual(after.suggestions.map((s: { name: string }) => s.name), ['Bob Builder', 'Ned Neutral']);
@@ -57,9 +59,9 @@ test('people_mark records decisions in 600 grow-state.json, hides marked URLs, a
   const unknown = await tool('people_mark', { url: URL_OF('ghost'), action: 'ally' });
   assert.equal(unknown.isError, true);
 
-  writeFileSync(join(config.home, 'grow-state.json'), '{broken');
+  stateOf(config).sql.run("UPDATE docs SET body = '{broken' WHERE name = 'grow-state'");
   const corrupt = await tool('people_suggest', { limit: 5 });
   assert.equal(corrupt.isError, true);
-  assert.match(corrupt.text, /not readable JSON/);
+  assert.equal(corrupt.text, `The "grow-state" record in ${join(config.home, 'linken.db')} is not readable JSON. ${RECORD_FIX}`);
   assert.throws(() => { throw new StateCorruptError('/tmp/grow-state.json'); }, StateCorruptError);
 });

@@ -31,6 +31,7 @@ import { hostStoredAt, hostTransport } from './host.ts';
 import { helperTransport, linkStatus, osStoredAt, refuseToken, type StoredAt } from './linkedin.ts';
 import { publishPost } from './publish.ts';
 import { repliesAdd, repliesMark, repliesNext, repliesSync } from './replies.ts';
+import { filesOf } from './state.ts';
 
 const Tier = z.enum(['PROTECTED', 'KEEP', 'REVIEW', 'REMOVE']);
 
@@ -293,7 +294,7 @@ function registerAnalyzeTools(deps: Deps): void {
       goal: z.string().max(400).optional().describe('Optional mission, product, or discussion objective for this post.'),
     }),
     annotations: { readOnlyHint: true, ...local },
-  }, (input) => ({ ...analyzePostDraft({ text: input.text, goal: input.goal, home: config.home }) }));
+  }, (input) => ({ ...analyzePostDraft({ text: input.text, goal: input.goal, home: filesOf(config) }) }));
 
   tool(deps, 'comment_analyze', {
     title: 'Analyze a comment for rebuttal',
@@ -304,7 +305,7 @@ function registerAnalyzeTools(deps: Deps): void {
       knownFacts: z.array(z.string().min(1)).max(20).optional().describe('Optional grounded facts to cross-check claims against.'),
     }),
     annotations: { readOnlyHint: true, ...local },
-  }, (input) => ({ ...analyzeCommentRebuttal({ comment: input.comment, postContext: input.postContext, knownFacts: input.knownFacts, home: config.home }) }));
+  }, (input) => ({ ...analyzeCommentRebuttal({ comment: input.comment, postContext: input.postContext, knownFacts: input.knownFacts, home: filesOf(config) }) }));
 }
 
 /** Registers people_suggest and people_mark: export-only ally suggestions and tracking. */
@@ -322,7 +323,7 @@ function registerGrowTools(deps: Deps): void {
 
   tool(deps, 'people_mark', {
     title: 'Mark a suggested ally',
-    description: 'Records ally, contacted, or skipped in local LINKEN_HOME/grow-state.json so future people_suggest calls do not repeat the same connection. Changes nothing on LinkedIn.',
+    description: 'Records ally, contacted, or skipped in local LINKEN_HOME/linken.db so future people_suggest calls do not repeat the same connection. Changes nothing on LinkedIn.',
     inputSchema: z.strictObject({
       url,
       action: z.enum(['ally', 'contacted', 'skipped']).describe('ally: keep highlighted. contacted: reached out. skipped: not now.'),
@@ -362,7 +363,7 @@ function registerGroupTools(deps: Deps): void {
 
   tool(deps, 'groups_mark', {
     title: 'Record one group admin action',
-    description: 'Logs approved, declined, removed, kept, skipped, or warning in LINKEN_HOME/group-events.json (0600). Warning writes the shared halt file.',
+    description: 'Logs approved, declined, removed, kept, skipped, or warning in LINKEN_HOME/linken.db (0600). Warning writes the shared halt file.',
     inputSchema: z.strictObject({
       group: z.string().min(1).describe('Group slug from groups_list.'),
       mode,

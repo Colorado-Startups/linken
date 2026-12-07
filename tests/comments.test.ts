@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ledgerLines } from '../src/state.ts';
 import { AUTHOR, fakeLinkedIn, liveConfig, reply, tempDir } from './fake-linkedin.ts';
 import { call } from './rpc.ts';
 
@@ -32,7 +33,7 @@ test('a comment on a post: one userinfo read, one POST to /v2/socialActions, pla
   const spec = linkedin.calls[1];
   assert.equal(spec.url, `https://api.linkedin.com/v2/socialActions/${encodeURIComponent(POST)}/comments`);
   assert.deepEqual(spec.json, { actor: AUTHOR, object: POST, message: { text: 'Great point (really) #fusion' } });
-  assert.equal(JSON.parse(readFileSync(join(config.home, 'ledger.jsonl'), 'utf8')).kind, 'comment');
+  assert.deepEqual(ledgerLines(config).map((line) => JSON.parse(line).kind), ['comment']);
 });
 
 test('a reply under a comment targets the comment and names it as parentComment, in its full form', async () => {

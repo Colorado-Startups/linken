@@ -125,6 +125,6 @@ export async function publishPost(
   const kind = media?.kind ?? 'text';
   const url = `https://www.linkedin.com/feed/update/${post.id}/`;
   const entry = { time: now.toISOString(), kind, urn: post.id, url, media: media?.name ?? null };
-  const ledger = recordLedger(config.home, entry, input.text);
+  const ledger = recordLedger(config, entry, input.text);
   return { urn: post.id, url, kind, chars: input.text.length, ledger };
 }
