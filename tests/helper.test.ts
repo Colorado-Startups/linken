@@ -460,6 +460,13 @@ test('the result keeps the status, four headers at most, and the body as JSON, t
   assert.deepEqual(shapeResult(204, new Headers(), ''), { status: 204, headers: {}, body: null });
 });
 
+test('a host app can import the helper whatever its own arguments are, and nothing runs', () => {
+  const load = `await import(${JSON.stringify(new URL('../trusted/linken-linkedin.mjs', import.meta.url).href)}); console.log('imported');`;
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', load, '--', '/no/such/file'], { input: '', encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, 'imported\n');
+});
+
 test('run as a program: one JSON line on stdout, the documented exit code, and a silent stderr', () => {
   const start = (input: string, env: Record<string, string>) =>
     spawnSync(process.execPath, [HELPER], { input, env, encoding: 'utf8' });

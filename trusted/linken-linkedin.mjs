@@ -305,5 +305,14 @@ async function main() {
   process.stdout.write(`${output}\n`, () => process.exit(code));
 }
 
-// Run only when executed as a program. Tests import the parts above.
-if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) await main();
+/** Whether this file is the program being run. An argument that is no file (a host app's own flags) means no. */
+function runAsProgram() {
+  try {
+    return process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
+  } catch {
+    return false;
+  }
+}
+
+// Run only when executed as a program. Tests and host apps import the parts above.
+if (runAsProgram()) await main();
