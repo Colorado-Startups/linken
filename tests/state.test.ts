@@ -24,7 +24,8 @@ import {
 } from '../src/state.ts';
 import { haltPath } from '../src/connections.ts';
 import { loadRules } from '../src/rater.ts';
-import { readConnections, removalEvents } from '../src/store.ts';
+import { readConnections, removalEvents, writeConnections } from '../src/store.ts';
+import { writeInbox } from '../src/inbox.ts';
 import { assertMode, fakeLinkedIn, liveConfig, tempDir } from './fake-linkedin.ts';
 import { fail, fakeDurableStorage } from './fake-durable.ts';
 import { call } from './rpc.ts';
@@ -276,6 +277,43 @@ test('connections_mark is one transaction: when its event cannot be stored, the 
   assert.equal(result.isError, true);
   assert.equal(readConnections(config)[0].state, undefined);
   assert.deepEqual(removalEvents(config), []);
+});
+
+test('a version 1 connections or removals record that is JSON but not what Linken 1.2 wrote is refused by name, and stays', () => {
+  const url = 'https://www.linkedin.com/in/example-ann';
+  const cases: [string, unknown][] = [
+    ['connections', [{ first: 'Ann', last: 'Example', url }, null]],
+    ['connections', { first: 'Ann' }],
+    ['removals', [{ time: 'not a time', url, action: 'removed' }]],
+    ['removals', [{ time: '2026-11-20T09:00:00.000Z', url }]],
+    ['removals', [{ time: '2026-11-20T09:00:00.000Z', url, action: 'removed', note: { text: 'not text' } }]],
+  ];
+  for (const [name, body] of cases) {
+    const sql = durableSql(fakeDurableStorage());
+    const config = { ...liveConfig(), state: { sql, files: sqlFiles(sql) } };
+    writeDoc(config, name, body);
+    const said = `The "${name}" record in the Linken app does not hold what Linken 1.2 wrote. ${RECORD_FIX}`;
+    assert.throws(() => removalEvents(config), (error: Error) => error instanceof StateCorruptError && error.message === said, JSON.stringify(body));
+    assert.deepEqual(readDoc(config, name, () => null), body);
+    assert.deepEqual(sql.all('SELECT * FROM events'), []);
+  }
+});
+
+test('a load of more rows than one insert takes keeps every row, in order, with no gap in the ids', () => {
+  const sql = durableSql(fakeDurableStorage());
+  const config = { ...liveConfig(), state: { sql, files: sqlFiles(sql) } };
+  const rows = Array.from({ length: 1201 }, (_, i) => ({ first: `Ada${i}`, last: 'Example', url: `https://www.linkedin.com/in/example-${i}` }));
+  writeConnections(config, rows);
+  const span = (table: string, id: string) => ({ ...sql.all(`SELECT MIN(${id}) AS lo, MAX(${id}) AS hi, COUNT(*) AS n FROM ${table}`)[0] });
+  assert.deepEqual(span('connections', 'id'), { lo: 1, hi: 1201, n: 1201 });
+  assert.deepEqual(readConnections(config).map((c) => c.url), rows.map((c) => c.url));
+  // The inbox too, where the first thread of an id wins even when its twin comes in a later insert.
+  const thread = (id: string, text: string) => ({ id, title: '', with: ['Cy Example'], last: '2026-11-20T09:00:00.000Z', messages: [{ from: 'Cy Example', date: '2026-11-20T09:00:00.000Z', text }] });
+  const threads = Array.from({ length: 1201 }, (_, i) => thread(`t${i}`, 'first'));
+  threads[1100] = thread('t3', 'twin');
+  writeInbox(config, threads);
+  assert.deepEqual(span('inbox', 'seq'), { lo: 1, hi: 1201, n: 1200 });
+  assert.equal(JSON.parse(sql.all<{ data: string }>("SELECT data FROM inbox WHERE id = 't3'")[0].data).messages[0].text, 'first');
 });
 
 test('a COMMIT that fails is rolled back, and the next transaction starts clean', () => {

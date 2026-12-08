@@ -247,9 +247,11 @@ test('the pace reads a cut of the events and answers as it would on every event'
   }
 });
 
-test('connections_next: daily cap, sitting cap, and the gap setting', async () => {
+test('connections_next: daily cap, sitting cap, and the gap setting', async (t) => {
   const { config, tool } = setup();
   await tool('archive_load', { path: exportFolder() });
+  // Local noon, so 40 minutes back is still today: run near midnight, the caps counted yesterday's removals (#219).
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 10, 20, 12, 0).getTime() });
   const seed = (events: Event[]) => {
     stateOf(config).sql.run('DELETE FROM events');
     for (const e of events) appendEvent(config, e);

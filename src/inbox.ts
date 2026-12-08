@@ -7,7 +7,7 @@ import { analyzeCommentRebuttal, extractMissionTerms, loadMissionProfile, type F
 import { refuseWhileHalted } from './connections.ts';
 import type { Desk } from './desk.ts';
 import { LinkError, type Config } from './core.ts';
-import { filesOf, metaOf, moveDocs, RECORD_FIX, setMeta, StateCorruptError, storeWhere, type Sql } from './state.ts';
+import { filesOf, insertBatches, metaOf, moveDocs, RECORD_FIX, setMeta, StateCorruptError, storeWhere, type Sql } from './state.ts';
 
 type Env = Record<string, string | undefined>;
 type Message = Record<string, string>;
@@ -57,7 +57,7 @@ const isMark = (m: unknown): m is Mark => typeof m === 'object' && m !== null &&
 /** Replaces every thread, keeping the marks. The first thread of an id wins, as find() read it before. */
 function replaceThreads(sql: Sql, threads: Thread[]): void {
   sql.run('DELETE FROM inbox');
-  sql.run(`INSERT OR IGNORE INTO inbox (seq, id, last, data) SELECT key + 1, value->>'id', value->>'last', value FROM json_each(?)`, JSON.stringify(threads));
+  insertBatches(sql, `INSERT OR IGNORE INTO inbox (seq, id, last, data) SELECT ?2 + key + 1, value->>'id', value->>'last', value FROM json_each(?1)`, threads);
   setMeta(sql, LOADED, new Date().toISOString());
 }
 

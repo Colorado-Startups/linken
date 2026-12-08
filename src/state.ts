@@ -48,11 +48,11 @@ export interface StateConfig {
   state?: State;
 }
 
-/** Thrown when stored state is not readable JSON. Linken stops instead of overwriting it, so nothing is lost silently. */
+/** Thrown when stored state is not readable JSON, or not what Linken wrote. Linken stops instead of overwriting it, so nothing is lost silently. */
 export class StateCorruptError extends LinkError {
   path: string;
-  constructor(path: string, fix = 'Fix or delete it.') {
-    super(`${path} is not readable JSON. ${fix}`);
+  constructor(path: string, fix = 'Fix or delete it.', problem = 'is not readable JSON') {
+    super(`${path} ${problem}. ${fix}`);
     this.path = path;
   }
 }
@@ -320,10 +320,23 @@ export function setMeta(sql: Sql, key: string, value: string | undefined): void 
   else sql.run('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value', key, value);
 }
 
+/** Rows per insert statement. */
+export const BATCH = 500;
+
+/**
+ * Runs an insert once for each BATCH rows: ?1 is the batch as one JSON string, ?2 how many rows came before it. A
+ * Durable Object refuses a string over 8 MB (developers.cloudflare.com/durable-objects/platform/limits, read
+ * 2026-12-07), so one string for a whole export would cap its size. A batch of the 5,000-row test export
+ * (tests/big-export.ts) is under 300 KB. An inbox thread keeps 3 messages of at most 1,500 characters (src/inbox.ts).
+ */
+export function insertBatches(sql: Sql, insert: string, rows: unknown[]): void {
+  for (let at = 0; at < rows.length; at += BATCH) sql.run(insert, JSON.stringify(rows.slice(at, at + BATCH)), at);
+}
+
 /**
  * The database, after moving version 1 documents into the tables that replaced them, once: each document present is
  * parsed, handed to its mover inside one transaction, then deleted. A document that is not readable JSON, or that its
- * mover refuses by returning false, throws StateCorruptError naming the record, and nothing moves.
+ * mover refuses by returning false, throws StateCorruptError naming the record and which it was, and nothing moves.
  */
 export function moveDocs(config: StateConfig, movers: Record<string, (sql: Sql, value: unknown) => boolean>): Sql {
   const { sql } = stateOf(config);
@@ -332,15 +345,14 @@ export function moveDocs(config: StateConfig, movers: Record<string, (sql: Sql, 
   if (sql.all(present, ...names).length === 0) return sql;
   sql.transaction(() => {
     for (const { name, body } of sql.all<{ name: string; body: string }>(present, ...names)) {
+      const record = `The "${name}" record in ${storeWhere(config)}`;
       let value: unknown;
       try {
         value = JSON.parse(body);
       } catch {
-        value = undefined;
+        throw new StateCorruptError(record, RECORD_FIX);
       }
-      if (value === undefined || value === null || !movers[name](sql, value)) {
-        throw new StateCorruptError(`The "${name}" record in ${storeWhere(config)}`, RECORD_FIX);
-      }
+      if (value === null || !movers[name](sql, value)) throw new StateCorruptError(record, RECORD_FIX, 'does not hold what Linken 1.2 wrote');
       sql.run('DELETE FROM docs WHERE name = ?', name);
     }
   });

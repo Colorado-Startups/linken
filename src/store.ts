@@ -8,7 +8,7 @@
 import { LinkError, type Config } from './core.ts';
 import { levelOf } from './levels.ts';
 import { allyBase, matchedTerms, type Row, type Rules } from './rater.ts';
-import { metaOf, moveDocs, RECORD_FIX, setMeta, StateCorruptError, storeWhere, type Sql, type SqlValue } from './state.ts';
+import { insertBatches, metaOf, moveDocs, RECORD_FIX, setMeta, StateCorruptError, storeWhere, type Sql, type SqlValue } from './state.ts';
 
 export { StateCorruptError } from './state.ts';
 
@@ -60,13 +60,13 @@ function columns(c: Connection, derive: Derive) {
 }
 
 const INSERT = `INSERT INTO connections (id, url, tier, reason, state, position, company, level, matched, base, msgs, connected, sort, data)
-  SELECT key + 1, value->>'url', value->>'tier', value->>'reason', value->>'state', value->>'position', value->>'company', value->>'level',
-    value->>'matched', value->>'base', value->>'msgs', value->>'connected', value->>'sort', value->'data' FROM json_each(?)`;
+  SELECT ?2 + key + 1, value->>'url', value->>'tier', value->>'reason', value->>'state', value->>'position', value->>'company', value->>'level',
+    value->>'matched', value->>'base', value->>'msgs', value->>'connected', value->>'sort', value->'data' FROM json_each(?1)`;
 
 /** Replaces every row with `rows`, in export order, and records what the derived columns came from. */
 function replaceRows(sql: Sql, rows: Connection[], derive: Derive): void {
   sql.run('DELETE FROM connections');
-  sql.run(INSERT, JSON.stringify(rows.map((c) => columns(c, derive))));
+  insertBatches(sql, INSERT, rows.map((c) => columns(c, derive)));
   setMeta(sql, LOADED, new Date().toISOString());
   for (const [key, source] of [[LEVELS, derive.rules], [MATCHED, derive.terms]] as const) {
     setMeta(sql, key, from(source));
@@ -85,11 +85,20 @@ function insertEvent(sql: Sql, e: Event): void {
   sql.run('INSERT INTO events (time, day, url, action, note) VALUES (?, ?, ?, ?, ?)', e.time, localDay(e.time), e.url, e.action, e.note ?? null);
 }
 
-/** The database, after moving a version 1 database's connections and removals documents into rows, once. */
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const text = (v: unknown): v is string => typeof v === 'string';
+/** An event as Linken 1.2 wrote it: a readable time, a URL and an action, and a note only as text. */
+const isEvent = (e: unknown): e is Event =>
+  isRecord(e) && text(e.time) && !Number.isNaN(Date.parse(e.time)) && text(e.url) && text(e.action) && (e.note == null || text(e.note));
+
+/**
+ * The database, after moving a version 1 database's connections and removals documents into rows, once. A document
+ * whose items are not what Linken 1.2 wrote is refused, so the error names it and nothing moves.
+ */
 const sqlOf = (config: Config): Sql =>
   moveDocs(config, {
-    connections: (sql, value) => Array.isArray(value) && (replaceRows(sql, value as Connection[], {}), true),
-    removals: (sql, value) => Array.isArray(value) && ((value as Event[]).forEach((e) => insertEvent(sql, e)), true),
+    connections: (sql, value) => Array.isArray(value) && value.every(isRecord) && (replaceRows(sql, value as Connection[], {}), true),
+    removals: (sql, value) => Array.isArray(value) && value.every(isEvent) && (value.forEach((e) => insertEvent(sql, e)), true),
   });
 
 /** The database, once connections are loaded. None loaded yet throws a LinkError that names the fix. */
@@ -169,7 +178,8 @@ function refresh(config: Config, sql: Sql, key: string, source: unknown, column:
     if (done >= (config.rowsPerCall ?? Infinity)) {
       const total = sql.all<{ n: number }>('SELECT COUNT(*) AS n FROM connections')[0].n;
       const left = sql.all<{ n: number }>('SELECT COUNT(*) AS n FROM connections WHERE id > ?', at)[0].n;
-      throw new LinkError(`Linken is re-rating your connections for changed rules: ${total - left} of ${total} done. Call this tool again to go on.`);
+      const doing = column === 'level' ? 're-rating your connections for changed rules' : 're-matching your connections to changed mission words';
+      throw new LinkError(`Linken is ${doing}: ${total - left} of ${total} done. Call this tool again to go on.`);
     }
     sql.transaction(() => {
       const memo = new Map<string, SqlValue>();
