@@ -155,7 +155,7 @@ type Job = { id: number; url: string; tier: string; reason: string; position: st
 const STEP = 500;
 
 /**
- * Rebuilds one derived column when what it came from changed, STEP rows at a time in export order, each step its own
+ * Rebuilds one derived column when what it came from changed, STEP rows at a time (fewer if rowsPerCall is lower) in export order, each step its own
  * transaction that writes only the rows whose value changed. `${key}_at` keeps where the rebuild got to, so a call
  * that stops keeps its steps. With config.rowsPerCall set, a call reworks at most that many rows and then throws a
  * LinkError that says how far it got; the next call goes on. A Worker's CPU limit per request needs that bound.
@@ -172,8 +172,9 @@ function refresh(config: Config, sql: Sql, key: string, source: unknown, column:
   } catch {
     at = 0;
   }
-  for (let done = 0; ; done += STEP) {
-    const jobs = sql.all<Job>(`SELECT id, url, tier, reason, position, company, ${column} AS old FROM connections WHERE id > ? ORDER BY id LIMIT ?`, at, STEP);
+  const step = Math.min(STEP, config.rowsPerCall ?? STEP);
+  for (let done = 0; ; done += step) {
+    const jobs = sql.all<Job>(`SELECT id, url, tier, reason, position, company, ${column} AS old FROM connections WHERE id > ? ORDER BY id LIMIT ?`, at, step);
     if (jobs.length === 0) break;
     if (done >= (config.rowsPerCall ?? Infinity)) {
       const total = sql.all<{ n: number }>('SELECT COUNT(*) AS n FROM connections')[0].n;

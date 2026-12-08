@@ -1,29 +1,41 @@
 // SPDX-License-Identifier: Apache-2.0
-// The CPU budget at 5,000 fictional connections: every tool a member calls again and again answers in under 5 ms,
+// The CPU budget at 5,000 fictional connections: every tool a member calls again and again answers within it,
 // through a whole MCP request on a Durable Object's SQLite (the stand-in in fake-durable.ts), as the Worker runs it.
 // Workers Free stops a request at 10 ms of CPU, and a Durable Object has the same limit per invocation
-// (developers.cloudflare.com/workers/platform/limits and /durable-objects/platform/limits, read 2026-12-07); 5 ms is
-// the goal. Each figure is this thread's CPU time (process.threadCpuUsage) averaged over many calls: the limit counts
-// CPU, and CI runs test files side by side, so wall time there counts the wait for a core. An average also covers a
-// clock that ticks every 15.6 ms, as Windows' does. archive_load is not here: a load runs in calls of its own. After a
-// rules or mission change, the rebuild runs in calls of at most rowsPerCall rows.
+// (developers.cloudflare.com/workers/platform/limits and /durable-objects/platform/limits, read 2026-12-07).
+//
+// | Check | Rule |
+// | Goal | the mean of many calls is under 5 ms |
+// | Limit | 95% of calls are under 10 ms. One call can carry a garbage collection: on this Mac, one linken_status call |
+// |       | of 40 took 6.29 ms against a mean of 0.76 ms. Cloudflare stops a Worker that hits the limit consistently, |
+// |       | not one that infrequently runs over (/workers/platform/limits, read 2026-12-07) |
+// | Clock | this thread's CPU time (process.threadCpuUsage), as the limit counts CPU. Windows counts it in ticks of |
+// |       | about 15.6 ms, so there only the means are checked |
+// | Alone | tests/solo runs after the rest (npm test): other test files on the same cores made every call here 3 to |
+// |       | 5 times slower on CI |
+//
+// archive_load is not here: a load runs in calls of its own. After a rules or mission change, the rebuild runs in calls
+// of at most rowsPerCall rows.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { levelOf } from '../src/levels.ts';
-import { scoreCandidate, missionTerms } from '../src/grow.ts';
-import { loadRules } from '../src/rater.ts';
-import { durableSql, sqlFiles } from '../src/state.ts';
-import { allyCandidates, appendEvent, readConnections } from '../src/store.ts';
-import { writeBigExport } from './big-export.ts';
-import { fakeDurableStorage } from './fake-durable.ts';
-import { fakeLinkedIn, liveConfig, tempDir } from './fake-linkedin.ts';
-import { call } from './rpc.ts';
+import { levelOf } from '../../src/levels.ts';
+import { scoreCandidate, missionTerms } from '../../src/grow.ts';
+import { loadRules } from '../../src/rater.ts';
+import { durableSql, sqlFiles } from '../../src/state.ts';
+import { allyCandidates, appendEvent, readConnections } from '../../src/store.ts';
+import { writeBigExport } from '../big-export.ts';
+import { fakeDurableStorage } from '../fake-durable.ts';
+import { fakeLinkedIn, liveConfig, tempDir } from '../fake-linkedin.ts';
+import { call } from '../rpc.ts';
 
 const BUDGET_MS = 5;
 const ROWS_PER_CALL = 500;
+const LIMIT_MS = 10;
 const CALLS = 40;
 const ROUNDS = 4;
+/** Whether one call's CPU time can be read: Windows counts it in clock ticks. */
+const FINE_CLOCK = process.platform !== 'win32';
 
 const now = new Date();
 const big = writeBigExport(join(tempDir(), 'export'), 5000, now);
@@ -46,12 +58,32 @@ const cpu = () => {
   return (user + system) / 1000;
 };
 
-/** The mean CPU time of CALLS calls, after one call to warm up. */
-async function mean(fn: () => Promise<unknown>): Promise<number> {
+/** The CPU time of each of CALLS calls, after one call to warm up. */
+async function costsOf(fn: () => Promise<unknown>): Promise<number[]> {
   await fn();
-  const start = cpu();
-  for (let i = 0; i < CALLS; i++) await fn();
-  return (cpu() - start) / CALLS;
+  const costs: number[] = [];
+  for (let i = 0; i < CALLS; i++) {
+    const start = cpu();
+    await fn();
+    costs.push(cpu() - start);
+  }
+  return costs;
+}
+
+const meanOf = (costs: number[]) => costs.reduce((a, b) => a + b, 0) / costs.length;
+
+/** The call that 95% of calls take no longer than. */
+const p95Of = (costs: number[]) => [...costs].sort((a, b) => a - b)[Math.ceil(costs.length * 0.95) - 1];
+
+const summary = (costs: number[]) => `mean ${meanOf(costs).toFixed(2)} ms, 95% within ${p95Of(costs).toFixed(2)} ms, max ${Math.max(...costs).toFixed(2)} ms`;
+
+/** What is wrong with these costs: a mean at the goal, or 95% of calls not within the limit, where one call can be read. */
+function overBudget(label: string, costs: number[]): string[] {
+  const [mean, p95] = [meanOf(costs), p95Of(costs)];
+  return [
+    ...(mean >= BUDGET_MS ? [`${label}: mean ${mean.toFixed(2)} ms, goal ${BUDGET_MS} ms`] : []),
+    ...(FINE_CLOCK && p95 >= LIMIT_MS ? [`${label}: 95% within ${p95.toFixed(2)} ms, limit ${LIMIT_MS} ms`] : []),
+  ];
 }
 
 /** Calls a tool until it stops answering with a progress error, and returns what each call said and cost. */
@@ -76,7 +108,7 @@ const loading = (async () => {
   for (let i = 0; i < 2500; i++) appendEvent(config, { time: new Date(end - (2499 - i) * gap).toISOString(), url: big.urls[i], action: i % 5 ? 'removed' : 'skipped' });
 })();
 
-test(`every repeated tool answers in under ${BUDGET_MS} ms at 5,000 connections, through a whole request on Worker state`, async (t) => {
+test(`every repeated tool answers within the CPU budget at 5,000 connections, through a whole request on Worker state`, async (t) => {
   await loading;
   const page = { url: big.urls[4500], name: 'Ada4500 thread', degree: '1st', location: '', headline: 'Analyst at Acme Corp', company: 'Acme Corp', mutuals: 12 };
   const ids: string[] = (await tool('inbox_next', { limit: 20 })).threads.map((x: { id: string }) => x.id);
@@ -99,14 +131,14 @@ test(`every repeated tool answers in under ${BUDGET_MS} ms at 5,000 connections,
   ];
   const over: string[] = [];
   for (const [label, fn] of calls) {
-    const ms = await mean(fn);
-    t.diagnostic(`${label.padEnd(42)} ${ms.toFixed(2)} ms`);
-    if (ms >= BUDGET_MS) over.push(`${label}: ${ms.toFixed(2)} ms`);
+    const costs = await costsOf(fn);
+    t.diagnostic(`${label.padEnd(42)} ${summary(costs)}`);
+    over.push(...overBudget(label, costs));
   }
-  assert.deepEqual(over, [], `over the ${BUDGET_MS} ms budget`);
+  assert.deepEqual(over, [], 'over the CPU budget');
 });
 
-test(`a rules change rebuilds levels and matches ${ROWS_PER_CALL} rows a call, under ${BUDGET_MS} ms a call on average, and ends where a full rebuild would`, async (t) => {
+test(`a rules change rebuilds levels and matches ${ROWS_PER_CALL} rows a call, within the CPU budget, and ends where a full rebuild would`, async (t) => {
   await loading;
   // Mission words for nearly every company, then a word for none: each change moves almost every row's level and
   // match count, the worst case for a step. ROUNDS changes, ending on the words, so the checks below have matches.
@@ -121,9 +153,8 @@ test(`a rules change rebuilds levels and matches ${ROWS_PER_CALL} rows a call, u
     assert.deepEqual(matched.said, progress('re-matching your connections to changed mission words'), `round ${round}`);
     costs.push(...rated.costs, ...matched.costs);
   }
-  const average = costs.reduce((a, b) => a + b, 0) / costs.length;
-  t.diagnostic(`rebuild calls: ${costs.length}, mean ${average.toFixed(2)} ms, max ${Math.max(...costs).toFixed(2)} ms of CPU`);
-  assert.ok(average < BUDGET_MS, `the mean rebuild call takes ${average.toFixed(2)} ms of CPU, over the ${BUDGET_MS} ms goal`);
+  t.diagnostic(`rebuild, ${costs.length} calls: ${summary(costs)}`);
+  assert.deepEqual(overBudget('rebuild', costs), [], 'over the CPU budget');
   const rules = loadRules(env, files);
   const levels = sql.all<{ data: string; level: string }>('SELECT data, level FROM connections ORDER BY id');
   const wrong = levels.filter((row) => row.level !== levelOf(JSON.parse(row.data), rules)[0]);
