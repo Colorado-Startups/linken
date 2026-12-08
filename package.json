@@ -14,7 +14,7 @@
   "scripts": {
     "start": "node src/server.ts",
     "sample": "node tools/sample-export.mjs",
-    "test": "node --test \"tests/**/*.test.ts\""
+    "test": "node --test \"tests/*.test.ts\" && node --test \"tests/solo/*.test.ts\""
   },
   "dependencies": {
     "@modelcontextprotocol/server": "2.4.0",

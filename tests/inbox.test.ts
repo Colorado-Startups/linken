@@ -66,7 +66,8 @@ test('inbox_mark: done and skip come back on a newer message, spam does not, and
   await tool('archive_load', { path: dir });
   assert.deepEqual((await tool('inbox_next')).json.threads.map((t: { id: string }) => t.id), ['c2']);
   assert.equal((await tool('inbox_mark', { thread: 'zz', action: 'done' })).isError, true);
-  stateOf(config).sql.run("UPDATE docs SET body = '{broken' WHERE name = 'inbox-marks'");
+  // A version 1 database's marks record that is not readable JSON: nothing moves, and the error names the record.
+  stateOf(config).sql.run("INSERT INTO docs (name, body) VALUES ('inbox-marks', '{broken')");
   const text = `The "inbox-marks" record in ${join(config.home, 'linken.db')} is not readable JSON. ${RECORD_FIX}`;
   assert.equal((await tool('inbox_mark', { thread: 'c2', action: 'done' })).text, text);
 });

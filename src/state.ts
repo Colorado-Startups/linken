@@ -5,7 +5,7 @@
 //          own SQLite, through durableSql(ctx.storage).
 //   Files  the files a member reads, edits or deletes by hand: voice.md, mission.json, rater.json, groups.json, the halt
 //          file and the two refusal flags. Under Node: real files in LINKEN_HOME. In a Worker: rows in the same database.
-// Tool-owned state (connections, marks, boards, the ledger) lives only in Sql. No static import, so a Worker bundle that
+// Tool-owned state (connections, events, marks, boards, the ledger) lives only in Sql. No static import, so a Worker bundle that
 // imports this file does not pull in node:sqlite or node:fs.
 import { LinkError } from './core.ts';
 
@@ -48,28 +48,46 @@ export interface StateConfig {
   state?: State;
 }
 
-/** Thrown when stored state is not readable JSON. Linken stops instead of overwriting it, so nothing is lost silently. */
+/** Thrown when stored state is not readable JSON, or not what Linken wrote. Linken stops instead of overwriting it, so nothing is lost silently. */
 export class StateCorruptError extends LinkError {
   path: string;
-  constructor(path: string, fix = 'Fix or delete it.') {
-    super(`${path} is not readable JSON. ${fix}`);
+  constructor(path: string, fix = 'Fix or delete it.', problem = 'is not readable JSON') {
+    super(`${path} ${problem}. ${fix}`);
     this.path = path;
   }
 }
 
-// Schema version 1. Each statement runs on its own: a Durable Object's exec takes one at a time.
+// Schema version 2. Each statement runs on its own: a Durable Object's exec takes one at a time. Version 2 adds the
+// connections and events tables (src/store.ts) and the inbox tables (src/inbox.ts). Each owner moves a version 1
+// database's documents into its tables on first use (moveDocs).
 const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)',
   'CREATE TABLE IF NOT EXISTS docs (name TEXT PRIMARY KEY, body TEXT NOT NULL)',
   'CREATE TABLE IF NOT EXISTS ledger (seq INTEGER PRIMARY KEY AUTOINCREMENT, line TEXT NOT NULL)',
   'CREATE TABLE IF NOT EXISTS files (name TEXT PRIMARY KEY, text TEXT NOT NULL)',
+  `CREATE TABLE IF NOT EXISTS connections (
+    id INTEGER PRIMARY KEY, url TEXT NOT NULL, tier TEXT NOT NULL, reason TEXT NOT NULL, state TEXT,
+    position TEXT NOT NULL, company TEXT NOT NULL, level TEXT NOT NULL, matched INTEGER NOT NULL,
+    base INTEGER NOT NULL, msgs INTEGER NOT NULL, connected TEXT NOT NULL, sort TEXT NOT NULL, data TEXT NOT NULL)`,
+  'CREATE INDEX IF NOT EXISTS connections_url ON connections (url)',
+  'CREATE INDEX IF NOT EXISTS connections_list ON connections (state, id, tier, reason)',
+  'CREATE INDEX IF NOT EXISTS connections_level ON connections (level, state, id)',
+  // Covering indexes: the summary's counts and people_suggest's ranking read these instead of the rows.
+  'CREATE INDEX IF NOT EXISTS connections_counts ON connections (tier, reason, state, level)',
+  'CREATE INDEX IF NOT EXISTS connections_ally ON connections (state, tier, url, base, matched, msgs, connected, sort)',
+  'CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY AUTOINCREMENT, time TEXT NOT NULL, day TEXT NOT NULL, url TEXT NOT NULL, action TEXT NOT NULL, note TEXT)',
+  'CREATE INDEX IF NOT EXISTS events_action ON events (action, seq)',
+  'CREATE INDEX IF NOT EXISTS events_day ON events (action, day, seq)',
+  'CREATE TABLE IF NOT EXISTS inbox (seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, last TEXT NOT NULL, data TEXT NOT NULL)',
+  'CREATE INDEX IF NOT EXISTS inbox_order ON inbox (last DESC, seq, id)',
+  'CREATE TABLE IF NOT EXISTS inbox_marks (id TEXT PRIMARY KEY, action TEXT NOT NULL, last TEXT NOT NULL, time TEXT NOT NULL)',
 ];
 
 /** Creates the tables when they are missing. Safe to run on every open. */
 export function migrate(sql: Sql): void {
   sql.transaction(() => {
     for (const statement of SCHEMA) sql.run(statement);
-    sql.run("INSERT OR IGNORE INTO meta (key, value) VALUES ('schema', '1')");
+    sql.run("INSERT INTO meta (key, value) VALUES ('schema', '2') ON CONFLICT (key) DO UPDATE SET value = excluded.value");
   });
 }
 
@@ -291,6 +309,54 @@ export function readDoc<T>(config: StateConfig, name: string, missing: () => T):
   } catch {
     throw new StateCorruptError(`The "${name}" record in ${storeWhere(config)}`, RECORD_FIX);
   }
+}
+
+/** A meta value, or undefined when the key is not set. */
+export const metaOf = (sql: Sql, key: string) => sql.all<{ value: string }>('SELECT value FROM meta WHERE key = ?', key)[0]?.value;
+
+/** Sets a meta value; undefined deletes the key. */
+export function setMeta(sql: Sql, key: string, value: string | undefined): void {
+  if (value === undefined) sql.run('DELETE FROM meta WHERE key = ?', key);
+  else sql.run('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value', key, value);
+}
+
+/** Rows per insert statement. */
+export const BATCH = 500;
+
+/**
+ * Runs an insert once for each BATCH rows: ?1 is the batch as one JSON string, ?2 how many rows came before it. A
+ * Durable Object refuses a string over 8 MB (developers.cloudflare.com/durable-objects/platform/limits, read
+ * 2026-12-07), so one string for a whole export would cap its size. A batch of the 5,000-row test export
+ * (tests/big-export.ts) is under 300 KB. An inbox thread keeps 3 messages of at most 1,500 characters (src/inbox.ts).
+ */
+export function insertBatches(sql: Sql, insert: string, rows: unknown[]): void {
+  for (let at = 0; at < rows.length; at += BATCH) sql.run(insert, JSON.stringify(rows.slice(at, at + BATCH)), at);
+}
+
+/**
+ * The database, after moving version 1 documents into the tables that replaced them, once: each document present is
+ * parsed, handed to its mover inside one transaction, then deleted. A document that is not readable JSON, or that its
+ * mover refuses by returning false, throws StateCorruptError naming the record and which it was, and nothing moves.
+ */
+export function moveDocs(config: StateConfig, movers: Record<string, (sql: Sql, value: unknown) => boolean>): Sql {
+  const { sql } = stateOf(config);
+  const names = Object.keys(movers);
+  const present = `SELECT name, body FROM docs WHERE name IN (${names.map(() => '?').join(', ')}) ORDER BY name`;
+  if (sql.all(present, ...names).length === 0) return sql;
+  sql.transaction(() => {
+    for (const { name, body } of sql.all<{ name: string; body: string }>(present, ...names)) {
+      const record = `The "${name}" record in ${storeWhere(config)}`;
+      let value: unknown;
+      try {
+        value = JSON.parse(body);
+      } catch {
+        throw new StateCorruptError(record, RECORD_FIX);
+      }
+      if (value === null || !movers[name](sql, value)) throw new StateCorruptError(record, RECORD_FIX, 'does not hold what Linken 1.2 wrote');
+      sql.run('DELETE FROM docs WHERE name = ?', name);
+    }
+  });
+  return sql;
 }
 
 /** Stores a document, replacing the one of that name. */

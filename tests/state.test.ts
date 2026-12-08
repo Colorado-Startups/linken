@@ -24,7 +24,8 @@ import {
 } from '../src/state.ts';
 import { haltPath } from '../src/connections.ts';
 import { loadRules } from '../src/rater.ts';
-import { readConnections } from '../src/store.ts';
+import { readConnections, removalEvents, writeConnections } from '../src/store.ts';
+import { writeInbox } from '../src/inbox.ts';
 import { assertMode, fakeLinkedIn, liveConfig, tempDir } from './fake-linkedin.ts';
 import { fail, fakeDurableStorage } from './fake-durable.ts';
 import { call } from './rpc.ts';
@@ -84,9 +85,9 @@ for (const [store, make] of STORES) {
     migrate(sql);
     migrate(sql);
     assert.equal(readDoc(config, 'kept', () => null), 'yes');
-    assert.deepEqual(sql.all("SELECT key, value FROM meta WHERE key = 'schema'").map((row) => ({ ...row })), [{ key: 'schema', value: '1' }]);
+    assert.deepEqual(sql.all("SELECT key, value FROM meta WHERE key = 'schema'").map((row) => ({ ...row })), [{ key: 'schema', value: '2' }]);
     const tables = sql.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name");
-    assert.deepEqual(tables.map((t) => t.name), ['docs', 'files', 'ledger', 'meta']);
+    assert.deepEqual(tables.map((t) => t.name), ['connections', 'docs', 'events', 'files', 'inbox', 'inbox_marks', 'ledger', 'meta']);
   });
 
   test(`${store}: a record that is not JSON throws StateCorruptError naming it, and is left as it was`, () => {
@@ -178,6 +179,12 @@ test('the first open moves 1.2 files into linken.db once, keeps each as .importe
   assert.deepEqual(ledgerLines(again).map((line) => JSON.parse(line).n), [1, 2]);
   assert.equal(readDoc<unknown[]>(again, 'removals', () => []).length, 1);
   assert.ok(existsSync(join(home, 'removals.json')));
+
+  // The connections tools move the two records into their own tables, once, by either path.
+  assert.deepEqual(readConnections(config).map((c) => [c.first, c.url]), [['Ann', 'https://www.linkedin.com/in/example-ann']]);
+  assert.deepEqual(removalEvents(again).map((e) => e.url), ['u']);
+  assert.deepEqual(removalEvents(config).map((e) => e.url), ['u']);
+  assert.deepEqual([readDoc(config, 'connections', () => 'moved'), readDoc(config, 'removals', () => 'moved')], ['moved', 'moved']);
 });
 
 test('a corrupt 1.2 file stops the open, names the file, and moves nothing; once fixed, the next open moves it all', () => {
@@ -228,7 +235,7 @@ test('the tools run on Worker state: every write lands in the Durable Object and
   assert.equal((await tool('connections_summary')).capacity.active, 2);
   assert.equal((await tool('connections_mark', { url: ann, action: 'removed' })).marked, 'removed');
   assert.equal((await tool('connections_summary')).by_state.removed, 1);
-  assert.deepEqual(readDoc<{ url: string; action: string }[]>(config, 'removals', () => []).map((e) => [e.url, e.action]), [[ann, 'removed']]);
+  assert.deepEqual(removalEvents(config).map((e) => [e.url, e.action]), [[ann, 'removed']]);
   assert.ok((await tool('people_suggest', { limit: 5 })).suggestions.some((s: { name: string }) => s.name === 'Bo Example'));
   await tool('people_mark', { url: bo, action: 'contacted' });
   assert.equal(readDoc<Record<string, { action: string }>>(config, 'grow-state', () => ({}))[bo]?.action, 'contacted');
@@ -236,6 +243,11 @@ test('the tools run on Worker state: every write lands in the Durable Object and
   const comment = { link: 'https://www.linkedin.com/feed/update/urn:li:activity:7100000000000000001/?commentUrn=urn%3Ali%3Acomment%3A%28activity%3A7100000000000000001%2C7100000000000000002%29', text: 'A fictional comment.', author_name: 'Sample Commenter', created_at: '2026-11-20T09:00:00.000Z' };
   assert.equal((await tool('replies_add', { items: [comment] })).waiting, 1);
   assert.equal((await tool('replies_next')).items.length, 1);
+  // A version 1 inbox record moves into rows on first use; a mark is a row too.
+  const note = { from: 'Cy Example', date: '2026-11-20T09:00:00.000Z', text: 'A fictional note.' };
+  writeDoc(config, 'inbox', [{ id: 'c1', title: '', with: ['Cy Example'], last: note.date, messages: [note] }]);
+  assert.equal((await tool('inbox_next')).waiting, 1);
+  assert.equal((await tool('inbox_mark', { thread: 'c1', action: 'done' })).waiting, 0);
   assert.equal((await tool('post_publish', { text: 'A fictional post (Worker test)' })).ledger, 'written');
   const status = await tool('linken_status');
   assert.equal(status.voice, 'Fictional voice: short and warm.');
@@ -250,19 +262,58 @@ test('the tools run on Worker state: every write lands in the Durable Object and
   assert.match(halted.content[0].text, /halt in the Linken app/);
 
   assert.equal(existsSync(config.home), false);
-  assert.ok(Number(storage.db.prepare('SELECT count(*) AS n FROM docs').get()?.n) >= 4);
+  const count = (table: string) => Number(storage.db.prepare(`SELECT count(*) AS n FROM ${table}`).get()?.n);
+  assert.deepEqual([count('connections'), count('events'), count('inbox'), count('inbox_marks')], [2, 2, 1, 1]);
+  assert.ok(count('docs') >= 2);
 });
 
 test('connections_mark is one transaction: when its event cannot be stored, the row keeps its old state', async () => {
   const sql = durableSql(fakeDurableStorage());
-  const refusing = { ...sql, run: (query: string, ...params: SqlValue[]) => (params.includes('removals') ? fail() : sql.run(query, ...params)) };
+  const refusing = { ...sql, run: (query: string, ...params: SqlValue[]) => (query.startsWith('INSERT INTO events') ? fail() : sql.run(query, ...params)) };
   const config = { ...liveConfig(), state: { sql: refusing, files: sqlFiles(sql) } };
   const url = 'https://www.linkedin.com/in/example-cy';
   writeDoc(config, 'connections', [{ first: 'Cy', last: 'Example', url, tier: 'REMOVE', reason: 'sales' }]);
   const result = await call(config, undefined, 'connections_mark', { url, action: 'removed' }, { LINKEN_GAP: '0-0' });
   assert.equal(result.isError, true);
   assert.equal(readConnections(config)[0].state, undefined);
-  assert.equal(readDoc(config, 'removals', () => 'none'), 'none');
+  assert.deepEqual(removalEvents(config), []);
+});
+
+test('a version 1 connections or removals record that is JSON but not what Linken 1.2 wrote is refused by name, and stays', () => {
+  const url = 'https://www.linkedin.com/in/example-ann';
+  const cases: [string, unknown][] = [
+    ['connections', [{ first: 'Ann', last: 'Example', url }, null]],
+    ['connections', { first: 'Ann' }],
+    ['removals', [{ time: 'not a time', url, action: 'removed' }]],
+    ['removals', [{ time: '2026-11-20T09:00:00.000Z', url }]],
+    ['removals', [{ time: '2026-11-20T09:00:00.000Z', url, action: 'removed', note: { text: 'not text' } }]],
+  ];
+  for (const [name, body] of cases) {
+    const sql = durableSql(fakeDurableStorage());
+    const config = { ...liveConfig(), state: { sql, files: sqlFiles(sql) } };
+    writeDoc(config, name, body);
+    const said = `The "${name}" record in the Linken app does not hold what Linken 1.2 wrote. ${RECORD_FIX}`;
+    assert.throws(() => removalEvents(config), (error: Error) => error instanceof StateCorruptError && error.message === said, JSON.stringify(body));
+    assert.deepEqual(readDoc(config, name, () => null), body);
+    assert.deepEqual(sql.all('SELECT * FROM events'), []);
+  }
+});
+
+test('a load of more rows than one insert takes keeps every row, in order, with no gap in the ids', () => {
+  const sql = durableSql(fakeDurableStorage());
+  const config = { ...liveConfig(), state: { sql, files: sqlFiles(sql) } };
+  const rows = Array.from({ length: 1201 }, (_, i) => ({ first: `Ada${i}`, last: 'Example', url: `https://www.linkedin.com/in/example-${i}` }));
+  writeConnections(config, rows);
+  const span = (table: string, id: string) => ({ ...sql.all(`SELECT MIN(${id}) AS lo, MAX(${id}) AS hi, COUNT(*) AS n FROM ${table}`)[0] });
+  assert.deepEqual(span('connections', 'id'), { lo: 1, hi: 1201, n: 1201 });
+  assert.deepEqual(readConnections(config).map((c) => c.url), rows.map((c) => c.url));
+  // The inbox too, where the first thread of an id wins even when its twin comes in a later insert.
+  const thread = (id: string, text: string) => ({ id, title: '', with: ['Cy Example'], last: '2026-11-20T09:00:00.000Z', messages: [{ from: 'Cy Example', date: '2026-11-20T09:00:00.000Z', text }] });
+  const threads = Array.from({ length: 1201 }, (_, i) => thread(`t${i}`, 'first'));
+  threads[1100] = thread('t3', 'twin');
+  writeInbox(config, threads);
+  assert.deepEqual(span('inbox', 'seq'), { lo: 1, hi: 1201, n: 1200 });
+  assert.equal(JSON.parse(sql.all<{ data: string }>("SELECT data FROM inbox WHERE id = 't3'")[0].data).messages[0].text, 'first');
 });
 
 test('a COMMIT that fails is rolled back, and the next transaction starts clean', () => {

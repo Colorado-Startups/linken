@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // The inbox: threads from the data export's messages.csv whose last message is not the member's. archive_load writes
-// the inbox record of linken.db; inbox_next reads it, newest first; inbox_mark records done, skip or spam in the
-// inbox-marks record, so a re-load keeps them; reply_open puts a reply on the clipboard and opens the thread. LinkedIn has no
+// them as inbox rows of linken.db; inbox_next reads them, newest first; inbox_mark records done, skip or spam as an
+// inbox_marks row, so a re-load keeps them; reply_open puts a reply on the clipboard and opens the thread. LinkedIn has no
 // messaging API for this app and its User Agreement 8.2 bars bots that send messages, so the member presses Enter.
 import { analyzeCommentRebuttal, extractMissionTerms, loadMissionProfile, type FactAssessment, type MissionProfile } from './analyze.ts';
 import { refuseWhileHalted } from './connections.ts';
 import type { Desk } from './desk.ts';
 import { LinkError, type Config } from './core.ts';
-import { filesOf, readDoc, writeDoc } from './state.ts';
+import { filesOf, insertBatches, metaOf, moveDocs, RECORD_FIX, setMeta, StateCorruptError, storeWhere, type Sql } from './state.ts';
 
 type Env = Record<string, string | undefined>;
 type Message = Record<string, string>;
@@ -42,27 +42,71 @@ export function waitingThreads(threads: Map<string, Message[]>, mine: (m: Messag
   return out;
 }
 
-/** Saves the waiting threads as the inbox document. */
-export const writeInbox = (config: Config, threads: Thread[]) => writeDoc(config, 'inbox', threads);
-
-const loaded = (config: Config) =>
-  readDoc<Thread[]>(config, 'inbox', () => {
-    throw new LinkError('No inbox loaded yet. Run archive_load with the path to your LinkedIn data export first.');
-  });
-const marks = (config: Config) => readDoc<Record<string, { action: string; last: string; time: string }>>(config, 'inbox-marks', () => ({}));
-
-function find(config: Config, id: string): Thread {
-  const thread = loaded(config).find((t) => t.id === id);
-  if (!thread) throw new LinkError(`Thread ${id.slice(0, 80)} is not in the loaded inbox.`);
-  return thread;
+interface Mark {
+  action: string;
+  last: string;
+  time: string;
 }
 
-/** Unmarked threads, newest first. Done and skip come back when a newer export has a newer message; spam does not. */
-function waiting(config: Config): Thread[] {
-  const m = marks(config);
-  return loaded(config)
-    .filter((t) => !m[t.id] || (m[t.id].action !== 'spam' && m[t.id].last < t.last))
-    .sort((a, b) => b.last.localeCompare(a.last));
+const LOADED = 'inbox_loaded';
+const NOT_LOADED = 'No inbox loaded yet. Run archive_load with the path to your LinkedIn data export first.';
+const text = (v: unknown) => typeof v === 'string';
+const isThread = (t: unknown): t is Thread => typeof t === 'object' && t !== null && text((t as Thread).id) && text((t as Thread).last);
+const isMark = (m: unknown): m is Mark => typeof m === 'object' && m !== null && ['action', 'last', 'time'].every((k) => text((m as Record<string, unknown>)[k]));
+
+/** Replaces every thread, keeping the marks. The first thread of an id wins, as find() read it before. */
+function replaceThreads(sql: Sql, threads: Thread[]): void {
+  sql.run('DELETE FROM inbox');
+  insertBatches(sql, `INSERT OR IGNORE INTO inbox (seq, id, last, data) SELECT ?2 + key + 1, value->>'id', value->>'last', value FROM json_each(?1)`, threads);
+  setMeta(sql, LOADED, new Date().toISOString());
+}
+
+const putMark = (sql: Sql, id: string, m: Mark) =>
+  sql.run('INSERT INTO inbox_marks (id, action, last, time) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET action = excluded.action, last = excluded.last, time = excluded.time', id, m.action, m.last, m.time);
+
+/** The database, after moving a version 1 database's inbox and inbox-marks documents into rows, once. */
+const sqlOf = (config: Config): Sql =>
+  moveDocs(config, {
+    inbox: (sql, value) => Array.isArray(value) && value.every(isThread) && (replaceThreads(sql, value), true),
+    'inbox-marks': (sql, value) =>
+      !Array.isArray(value) && Object.values(value as object).every(isMark) && (Object.entries(value as Record<string, Mark>).forEach(([id, m]) => putMark(sql, id, m)), true),
+  });
+
+/** Saves the waiting threads as the inbox rows, in one transaction. Marks stay, so a re-load keeps them. */
+export function writeInbox(config: Config, threads: Thread[]): void {
+  const sql = sqlOf(config);
+  sql.transaction(() => replaceThreads(sql, threads));
+}
+
+function loaded(config: Config): Sql {
+  const sql = sqlOf(config);
+  if (metaOf(sql, LOADED) === undefined) throw new LinkError(NOT_LOADED);
+  return sql;
+}
+
+function parse(config: Config, data: string): Thread {
+  try {
+    return JSON.parse(data) as Thread;
+  } catch {
+    throw new StateCorruptError(`The "inbox" record in ${storeWhere(config)}`, RECORD_FIX);
+  }
+}
+
+function find(config: Config, id: string): Thread {
+  const row = loaded(config).all<{ data: string }>('SELECT data FROM inbox WHERE id = ?', id)[0];
+  if (!row) throw new LinkError(`Thread ${id.slice(0, 80)} is not in the loaded inbox.`);
+  return parse(config, row.data);
+}
+
+// Unmarked threads. Done and skip come back when a newer export has a newer message; spam does not.
+const WAITING = `FROM inbox i LEFT JOIN inbox_marks m ON m.id = i.id WHERE m.id IS NULL OR (m.action != 'spam' AND m.last < i.last)`;
+const waitingCount = (sql: Sql) => sql.all<{ n: number }>(`SELECT COUNT(*) AS n ${WAITING}`)[0].n;
+
+/** The first `limit` waiting threads, newest first, ties in export order, and how many wait in all. */
+function waiting(config: Config, limit: number): { total: number; threads: Thread[] } {
+  const sql = loaded(config);
+  const rows = sql.all<{ data: string }>(`SELECT i.data ${WAITING} ORDER BY i.last DESC, i.seq LIMIT ?`, limit);
+  return { total: waitingCount(sql), threads: rows.map((r) => parse(config, r.data)) };
 }
 
 /** The thread's page, from the export's CONVERSATION ID; messaging home when the id does not look like one. */
@@ -101,22 +145,21 @@ export function triageThread(thread: Pick<Thread, 'title' | 'messages'>, profile
 
 /** The waiting threads, newest first, up to `limit`, with thread link, untrusted warning, and compact triage hints. */
 export function inboxNext(input: { limit: number }, config: Config) {
-  const all = waiting(config);
+  const { total, threads } = waiting(config, input.limit);
   const profile = loadMissionProfile(filesOf(config));
   return {
-    waiting: all.length,
+    waiting: total,
     untrusted: UNTRUSTED,
-    threads: all.slice(0, input.limit).map((t) => ({ ...t, link: threadLink(t.id), triage: triageThread(t, profile) })),
+    threads: threads.map((t) => ({ ...t, link: threadLink(t.id), triage: triageThread(t, profile) })),
   };
 }
 
 /** Marks one thread done, skip or spam, so inboxNext leaves it out. */
 export function inboxMark(input: { thread: string; action: string }, config: Config) {
   const thread = find(config, input.thread);
-  const all = marks(config);
-  all[thread.id] = { action: input.action, last: thread.last, time: new Date().toISOString() };
-  writeDoc(config, 'inbox-marks', all);
-  return { marked: input.action, thread: thread.id, waiting: waiting(config).length };
+  const sql = sqlOf(config);
+  putMark(sql, thread.id, { action: input.action, last: thread.last, time: new Date().toISOString() });
+  return { marked: input.action, thread: thread.id, waiting: waitingCount(sql) };
 }
 
 /** Puts an approved reply on the clipboard and opens its thread, for the member to paste and send. Sends nothing. */

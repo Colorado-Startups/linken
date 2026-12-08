@@ -31,6 +31,7 @@ npm test
 |---|---|
 | One change per pull request, with a test for code | Small PRs review fast |
 | `npm test` passes before you push | CI runs the same |
+| A test that measures CPU time goes in `tests/solo` | `npm test` runs that folder alone, after the rest, so other tests do not slow it |
 | Sign off each commit: `git commit -s` | The DCO check requires it |
 | No secrets, personal data or contact data | The repo is public |
 | Say so when an AI tool wrote part of the change | Reviewers read it with that in mind |
