@@ -11,7 +11,7 @@ import { archiveLoad } from '../src/archive.ts';
 import type { Config } from '../src/core.ts';
 import { parseExport, readsFile, type Parsed, type Thread } from '../src/export.ts';
 import { loadBegin, loadFinish, loadParsed, loadRows, loadStatus, type Finished, type Saved } from '../src/load.ts';
-import { durableSql, metaOf, sqlFiles, stateOf } from '../src/state.ts';
+import { durableSql, metaOf, setMeta, sqlFiles, stateOf, StateCorruptError } from '../src/state.ts';
 import { readConnections, removalEvents } from '../src/store.ts';
 import { writeBigExport } from './big-export.ts';
 import { fakeDurableStorage } from './fake-durable.ts';
@@ -177,6 +177,7 @@ test('a chunk that is too big, out of range or not what the parser writes is ref
     [{ kind: 'groups', at: 0, rows: [] }, 'A chunk holds people or threads.'],
     [{ kind: 'people', at: 10, rows: [person, person, person, { ...person, sent: '2' }] }, "Row 13 is not a person as Linken's export parser writes one."],
     [{ kind: 'people', at: 10, rows: [{ ...person, opened: [null] }] }, "Row 10 is not a person as Linken's export parser writes one."],
+    [{ kind: 'people', at: 10, rows: [person, { ...person, url: 'HTTPS://www.linkedin.com/in/Example-Sam/' }] }, "Row 11 is not a person as Linken's export parser writes one."],
     [{ kind: 'threads', at: 1, rows: [{ ...parsed.threads[0], messages: [{ from: 'x' }] }] }, "Row 1 is not a thread as Linken's export parser writes one."],
   ];
   for (const [chunk, message] of refused) assert.throws(() => loadRows(config, { load, ...chunk } as never), { message }, message);
@@ -190,7 +191,7 @@ test('twin thread ids in chunks sent out of order keep the first, as a load in o
   const threads = [thread('2-a', '2026-11-01T10:00:00.000Z'), thread('2-b', '2026-11-02T10:00:00.000Z'), thread('2-a', '2026-11-03T10:00:00.000Z')];
   const load = loadBegin(config, ENV, { people: 0, threads: 3, has: { company: true, position: true } }).load;
   for (const at of [2, 0, 1]) loadRows(config, { load, kind: 'threads', at, rows: threads.slice(at, at + 1) });
-  assert.deepEqual(finishAll(config, load).at(-1), { done: true, load, connections: 0, by_tier: {}, by_reason: {}, inbox_waiting: 3 });
+  assert.deepEqual(finishAll(config, load).at(-1), { done: true, load, connections: 0, by_tier: {}, by_reason: {}, inbox_waiting: 2 }, 'it counts the threads it kept');
   assert.deepEqual(stateOf(config).sql.all('SELECT seq, id, last FROM inbox ORDER BY seq').map((row) => ({ ...row })), [
     { seq: 1, id: '2-a', last: '2026-11-01T10:00:00.000Z' },
     { seq: 2, id: '2-b', last: '2026-11-02T10:00:00.000Z' },
@@ -213,6 +214,24 @@ test('archive_load finishes a save an earlier run left, then loads the new expor
   assert.deepEqual(readConnections(config).map((c) => c.url), second.urls);
   assert.deepEqual(loadStatus(config), { open: false });
   assert.notEqual((await tool(config, 'connections_list')).isError, true);
+});
+
+test('an unreadable open load is named; archive_load replaces it, and one whose save started says to restore', async () => {
+  const config = workerConfig(100);
+  const { dir, parsed } = exportOf(150);
+  const sql = stateOf(config).sql;
+  begin(config, parsed);
+  for (const raw of ['{not json', 'null']) {
+    setMeta(sql, 'load_open', raw);
+    assert.throws(() => loadStatus(config), (e: Error) => e instanceof StateCorruptError && e.message.endsWith('is not what Linken wrote. Start a new load: it replaces this one.'), raw);
+    assert.equal((await archiveLoad({ path: dir }, config, ENV)).connections, 150, raw);
+    assert.deepEqual(loadStatus(config), { open: false });
+  }
+  setMeta(sql, 'load_open', '{not json');
+  setMeta(sql, 'load_saving', JSON.stringify({ load: 'x', phases: [0, 0, 0, 0], phase: 0, at: 0, done: 0, total: 0 }));
+  assert.throws(() => loadStatus(config), { message: /is not what Linken wrote\. Restore linken\.db from a backup/ });
+  setMeta(sql, 'load_saving', '[]');
+  assert.throws(() => loadBegin(config, ENV, { people: 1, threads: 0, has: parsed.has }), { message: /being saved .* is not what Linken wrote\. Restore linken\.db/ });
 });
 
 test('the parser imports nothing that ties it to Node, so the Linken app can run it', () => {

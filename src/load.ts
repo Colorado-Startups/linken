@@ -11,7 +11,7 @@
 // | loadFinish | Checks every row arrived, then copies the staged rows over the stored ones; call it until it says done | rowsPerCall rows |
 // | loadStatus | Which load is open and how far it got, so an app that restarts can go on | A few queries |
 import { LinkError, type Config } from './core.ts';
-import { hasWord, type Parsed, type Person, type Thread } from './export.ts';
+import { hasWord, normUrl, type Parsed, type Person, type Thread } from './export.ts';
 import { missionTerms } from './grow.ts';
 import { inboxSql, markInboxLoaded } from './inbox.ts';
 import { loadKeep, loadRules, rate, type Keep, type Row, type Rules } from './rater.ts';
@@ -91,6 +91,8 @@ function personOf(v: unknown): Person | undefined {
   if (!isObject(v)) return undefined;
   const { first, last, url, email, company, position, connected, sent, received, started, opened, endorsed, invited } = v;
   if (![first, last, url, email, company, position, connected].every(isText) || !isCount(sent) || !isCount(received)) return undefined;
+  // Marks are found by URL, so a URL the parser would have changed would lose this person's marks.
+  if (normUrl(url as string) !== url) return undefined;
   if (![started, endorsed, invited].every((b) => typeof b === 'boolean') || !Array.isArray(opened) || !opened.every(isText)) return undefined;
   return { first, last, url, email, company, position, connected, sent, received, started, opened, endorsed, invited } as Person;
 }
@@ -103,15 +105,29 @@ function threadOf(v: unknown): Thread | undefined {
   return { id: v.id, title: v.title, with: v.with, last: v.last, messages } as Thread;
 }
 
-/** The open load, or undefined. */
+const UNREADABLE = 'is not what Linken wrote';
+const RESTORE = 'Restore linken.db from a backup, or delete it and load the export again.';
+
+/** The object a meta value holds, or undefined when it holds none. */
+function recordOf(raw: string): Record<string, unknown> | undefined {
+  try {
+    const value: unknown = JSON.parse(raw);
+    return isObject(value) ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The open load, or undefined. An unreadable one can be replaced by a new load, unless its save has started. */
 function openOf(config: Config, sql: Sql): Open | undefined {
   const raw = metaOf(sql, OPEN);
   if (raw === undefined) return undefined;
-  try {
-    return JSON.parse(raw) as Open;
-  } catch {
-    throw new StateCorruptError(`The open export load in ${storeWhere(config)}`, 'Start a new load: it replaces this one.');
+  const open = recordOf(raw);
+  if (open === undefined) {
+    const fix = metaOf(sql, SAVING) === undefined ? 'Start a new load: it replaces this one.' : RESTORE;
+    throw new StateCorruptError(`The open export load in ${storeWhere(config)}`, fix, UNREADABLE);
   }
+  return open as unknown as Open;
 }
 
 /** The open load if it is `load`; otherwise a LinkError that says so. */
@@ -125,11 +141,9 @@ function openFor(config: Config, sql: Sql, load: unknown): Open {
 function savingOf(config: Config, sql: Sql): Saving | undefined {
   const raw = metaOf(sql, SAVING);
   if (raw === undefined) return undefined;
-  try {
-    return JSON.parse(raw) as Saving;
-  } catch {
-    throw new StateCorruptError(`The export load being saved in ${storeWhere(config)}`, 'Restore linken.db from a backup, or delete it and load the export again.');
-  }
+  const saving = recordOf(raw);
+  if (saving === undefined) throw new StateCorruptError(`The export load being saved in ${storeWhere(config)}`, RESTORE, UNREADABLE);
+  return saving as unknown as Saving;
 }
 
 /** Everything the rating of one chunk reads besides its own rows. */
@@ -330,7 +344,9 @@ export function loadFinish(config: Config, input: { load: string }): Saved | Fin
     setMeta(sql, OPEN, undefined);
     setMeta(sql, SAVING, undefined);
   });
-  return { done: true, load: open.load, connections: open.people, by_tier: countsBy(sql, 'tier'), by_reason: countsBy(sql, 'reason'), inbox_waiting: open.threads };
+  // Twin thread ids keep only the first, so the inbox may hold fewer threads than came.
+  const waiting = count(sql, 'SELECT COUNT(*) AS n FROM inbox');
+  return { done: true, load: open.load, connections: open.people, by_tier: countsBy(sql, 'tier'), by_reason: countsBy(sql, 'reason'), inbox_waiting: waiting };
 }
 
 /** Which load is open, how many of its rows are in, and how far its save got. */
@@ -348,11 +364,13 @@ export function loadStatus(config: Config) {
 
 /**
  * Loads a parsed export through the calls the app makes, all in this process: archive_load under Node. A load that
- * an earlier run left saving finishes first, since its rows are all in.
+ * an earlier run left saving finishes first, since its rows are all in. One that never started saving is replaced,
+ * even when it is unreadable.
  */
 export function loadParsed(config: Config, env: Env, parsed: Parsed): Finished {
-  const left = loadStatus(config);
-  if (left.open && left.saving) while (!loadFinish(config, { load: left.load }).done);
+  const sql = connectionsSql(config);
+  const left = savingOf(config, sql) && openOf(config, sql);
+  if (left) while (!loadFinish(config, { load: left.load }).done);
   const { load } = loadBegin(config, env, { people: parsed.people.length, threads: parsed.threads.length, has: parsed.has });
   const size = config.rowsPerCall ?? BATCH;
   for (let at = 0; at < parsed.people.length; at += size) loadRows(config, { load, kind: 'people', at, rows: parsed.people.slice(at, at + size) });
