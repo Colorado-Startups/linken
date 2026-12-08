@@ -71,16 +71,16 @@ test('a load in calls of 100 rows, chunks out of order and one sent twice, store
   const one = workerConfig();
   const { load: _whole, ...whole } = loadParsed(one, ENV, parsed);
 
-  const split = workerConfig(100);
+  const split = workerConfig(200);
   const opened = loadBegin(split, ENV, { people: parsed.people.length, threads: parsed.threads.length, has: parsed.has });
-  assert.equal(opened.rows_per_call, 100);
+  assert.equal(opened.rows_per_call, 100, 'a chunk takes half of rowsPerCall rows');
   const sends = allChunks(parsed, 100).reverse();
   sends.splice(3, 0, sends[0]);
   for (const c of sends) assert.deepEqual(loadRows(split, { load: opened.load, ...c }), { load: opened.load, kind: c.kind, at: c.at, stored: c.rows.length });
   const answers = finishAll(split, opened.load);
   const total = parsed.people.length + parsed.threads.length;
-  assert.equal(answers.length, Math.ceil(total / 100), 'each call saves 100 rows, and the last one finishes');
-  answers.slice(0, -1).forEach((a, i) => assert.deepEqual(a, { done: false, load: opened.load, saved: (i + 1) * 100, of: total }));
+  assert.equal(answers.length, Math.ceil(total / 200), 'each call saves rowsPerCall rows, and the last one finishes');
+  answers.slice(0, -1).forEach((a, i) => assert.deepEqual(a, { done: false, load: opened.load, saved: (i + 1) * 200, of: total }));
   assert.deepEqual(answers.at(-1), { ...whole, load: opened.load });
   assert.deepEqual(stored(split), stored(one));
   assert.deepEqual(stored(split).tables, [], 'the staging tables are gone');
@@ -88,7 +88,7 @@ test('a load in calls of 100 rows, chunks out of order and one sent twice, store
 });
 
 test('finish names the rows that never came and changes nothing; once they come, it saves', async () => {
-  const config = workerConfig(100);
+  const config = workerConfig(200);
   const { parsed } = exportOf(450);
   loadParsed(config, ENV, parsed);
   const before = stored(config);
@@ -107,23 +107,23 @@ test('finish names the rows that never came and changes nothing; once they come,
 });
 
 test('while a save runs, the tools that read connections or the inbox wait and nothing can mark; then all goes on', async () => {
-  const config = workerConfig(100);
+  const config = workerConfig(200);
   const { parsed, urls } = exportOf(300);
   loadParsed(config, ENV, parsed);
   const load = begin(config, parsed);
   for (const c of allChunks(parsed, 100)) loadRows(config, { load, ...c });
   const total = 300 + 0 + parsed.threads.length * 2;
-  assert.deepEqual(loadFinish(config, { load }), { done: false, load, saved: 100, of: total });
+  assert.deepEqual(loadFinish(config, { load }), { done: false, load, saved: 200, of: total });
 
   for (const [name, args] of [['connections_list', {}], ['inbox_next', {}], ['connections_summary', {}], ['connections_mark', { url: urls[3], action: 'keep' }]] as const) {
     const r = await tool(config, name, args);
     assert.equal(r.isError, true, name);
-    assert.equal(r.content[0].text, SAVING(100, total), name);
+    assert.equal(r.content[0].text, SAVING(200, total), name);
   }
   assert.equal(removalEvents(config).length, 0, 'the refused mark left no event');
-  assert.throws(() => loadBegin(config, ENV, { people: 1, threads: 0, has: parsed.has }), { message: `Linken is still saving export load ${load}: 100 of ${total} rows. Finish that load first.` });
+  assert.throws(() => loadBegin(config, ENV, { people: 1, threads: 0, has: parsed.has }), { message: `Linken is still saving export load ${load}: 200 of ${total} rows. Finish that load first.` });
   assert.throws(() => loadRows(config, { load, kind: 'people', at: 0, rows: parsed.people.slice(0, 1) }), { message: `Export load ${load} is being saved: all its rows are in.` });
-  assert.deepEqual(loadStatus(config), { open: true, load, people: 300, threads: parsed.threads.length, staged: { people: 300, threads: parsed.threads.length }, saving: { saved: 100, of: total } });
+  assert.deepEqual(loadStatus(config), { open: true, load, people: 300, threads: parsed.threads.length, staged: { people: 300, threads: parsed.threads.length }, saving: { saved: 200, of: total } });
 
   assert.equal(finishAll(config, load).at(-1)!.done, true);
   assert.notEqual((await tool(config, 'connections_list')).isError, true);
@@ -132,7 +132,7 @@ test('while a save runs, the tools that read connections or the inbox wait and n
 });
 
 test('a mark made while a load is open is kept when it saves, as a load after the mark would keep it', async () => {
-  const config = workerConfig(100);
+  const config = workerConfig(200);
   const { parsed, urls } = exportOf(300);
   loadParsed(config, ENV, parsed);
   const load = begin(config, parsed);
@@ -151,7 +151,7 @@ test('a mark made while a load is open is kept when it saves, as a load after th
 });
 
 test('a newer load replaces an open one, and the old one takes no more rows', () => {
-  const config = workerConfig(100);
+  const config = workerConfig(200);
   const { parsed } = exportOf(150);
   const old = begin(config, parsed);
   loadRows(config, { load: old, ...allChunks(parsed, 100)[0] });
@@ -166,7 +166,7 @@ test('a newer load replaces an open one, and the old one takes no more rows', ()
 });
 
 test('a chunk that is too big, out of range or not what the parser writes is refused by row, and nothing is stored', () => {
-  const config = workerConfig(100);
+  const config = workerConfig(200);
   const { parsed } = exportOf(150);
   const load = begin(config, parsed);
   const person = parsed.people[0];
@@ -201,7 +201,7 @@ test('twin thread ids in chunks sent out of order keep the first, as a load in o
 });
 
 test('archive_load finishes a save an earlier run left, then loads the new export', async () => {
-  const config = workerConfig(100);
+  const config = workerConfig(200);
   const first = exportOf(300);
   const load = begin(config, first.parsed);
   for (const c of allChunks(first.parsed, 100)) loadRows(config, { load, ...c });

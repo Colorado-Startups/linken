@@ -28,9 +28,9 @@ export interface Config {
   /** Where the tools keep their state. A Worker sets it; under Node it opens from `home` (src/state.ts). */
   state?: State;
   /**
-   * The most connection rows one call may rework after the rules change, and the most rows one export load call takes
-   * or saves (src/load.ts), for a host with a CPU limit per request (a Worker). A rebuild call that reaches it says how
-   * far it got, and the next call goes on. Unset under Node: no limit.
+   * The most connection rows one call may rework after the rules change, and the most rows one export load call saves,
+   * for a host with a CPU limit per request (a Worker). A chunk of an export takes half as many (src/load.ts). A rebuild
+   * call that reaches it says how far it got, and the next call goes on. Unset under Node: no limit.
    */
   rowsPerCall?: number;
 }

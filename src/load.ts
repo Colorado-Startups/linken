@@ -7,7 +7,7 @@
 // | Call | Does | Work per call |
 // | --- | --- | --- |
 // | loadBegin | Opens a load: keeps the rules, the mission words and the time it rates with, and empties the staging tables | A few queries |
-// | loadRows | Rates one chunk of people against those and the earlier marks, or keeps one chunk of threads; a repeat replaces it | rowsPerCall rows |
+// | loadRows | Rates one chunk of people against those and the earlier marks, or keeps one chunk of threads; a repeat replaces it | Half of rowsPerCall rows |
 // | loadFinish | Checks every row arrived, then copies the staged rows over the stored ones; call it until it says done | rowsPerCall rows |
 // | loadStatus | Which load is open and how far it got, so an app that restarts can go on | A few queries |
 import { LinkError, type Config } from './core.ts';
@@ -67,6 +67,14 @@ const STAGE_THREADS = 'CREATE TABLE load_inbox (seq INTEGER PRIMARY KEY, id TEXT
  */
 const MAX_BOUND = 100;
 const PEOPLE = COLUMNS.split(', ');
+
+/**
+ * Rating and staging a person costs about twice what reworking a stored row costs. Per 250: 2.04 ms against 1.17 ms on
+ * a Mac, and 5.5 to 5.9 ms against 3.0 to 3.3 ms on Linux CI (tests/solo/cpu-budget.test.ts, #221, 2026-12-07). So a
+ * chunk takes half of rowsPerCall rows. Threads cost less, and one size keeps the app simple.
+ */
+const PERSON_COST = 2;
+const chunkRows = (config: Config) => (config.rowsPerCall === undefined ? undefined : Math.max(1, Math.floor(config.rowsPerCall / PERSON_COST)));
 
 /** One step of each save phase: `at` rows of the phase are done, and it does `n` more. */
 const STEPS: ((sql: Sql, open: Open, at: number, n: number) => void)[] = [
@@ -214,7 +222,7 @@ function stageConnections(sql: Sql, ids: number[], rows: Connection[], derive: D
 /**
  * Opens a load of an export with `people` connections and `threads` waiting threads, `has` saying which job fields it
  * carries (parseExport gives all three). An open load that is not saving yet is dropped. Returns the load's id and
- * the most rows one call takes, or null for no limit.
+ * the most rows one chunk takes, or null for no limit.
  */
 export function loadBegin(config: Config, env: Env, input: { people: number; threads: number; has: Has }): { load: string; rows_per_call: number | null } {
   const { people, threads, has } = input ?? {};
@@ -236,7 +244,7 @@ export function loadBegin(config: Config, env: Env, input: { people: number; thr
     for (const statement of ['DROP TABLE IF EXISTS load_connections', 'DROP TABLE IF EXISTS load_inbox', STAGE_PEOPLE, STAGE_THREADS]) sql.run(statement);
     setMeta(sql, OPEN, JSON.stringify(open));
   });
-  return { load: open.load, rows_per_call: config.rowsPerCall ?? null };
+  return { load: open.load, rows_per_call: chunkRows(config) ?? null };
 }
 
 /**
@@ -252,7 +260,8 @@ export function loadRows(config: Config, input: { load: string; kind: 'people' |
   const size = kind === 'people' ? open.people : kind === 'threads' ? open.threads : undefined;
   if (size === undefined) throw new LinkError('A chunk holds people or threads.');
   if (!isCount(at) || !Array.isArray(rows) || at + rows.length > size) throw new LinkError(`A chunk of ${kind} starts at row 0 or later and ends by row ${size}.`);
-  if (rows.length > (config.rowsPerCall ?? Infinity)) throw new LinkError(`A chunk holds at most ${config.rowsPerCall} rows here.`);
+  const most = chunkRows(config);
+  if (most !== undefined && rows.length > most) throw new LinkError(`A chunk holds at most ${most} rows here.`);
   if (kind === 'people') {
     const people = rows.map(personOf);
     const bad = people.indexOf(undefined);
@@ -372,7 +381,7 @@ export function loadParsed(config: Config, env: Env, parsed: Parsed): Finished {
   const left = savingOf(config, sql) && openOf(config, sql);
   if (left) while (!loadFinish(config, { load: left.load }).done);
   const { load } = loadBegin(config, env, { people: parsed.people.length, threads: parsed.threads.length, has: parsed.has });
-  const size = config.rowsPerCall ?? BATCH;
+  const size = chunkRows(config) ?? BATCH;
   for (let at = 0; at < parsed.people.length; at += size) loadRows(config, { load, kind: 'people', at, rows: parsed.people.slice(at, at + size) });
   for (let at = 0; at < parsed.threads.length; at += size) loadRows(config, { load, kind: 'threads', at, rows: parsed.threads.slice(at, at + size) });
   for (;;) {
