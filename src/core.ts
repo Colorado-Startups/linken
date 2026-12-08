@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// What every other module shares and nothing here imports from src/: the LinkError type, the Config the server reads
+// What every other module shares: the LinkError type (kept in src/errors.ts), the Config the server reads
 // from its environment, childEnv (the minimal environment of every process the server starts) and the shapes of a
-// request to the helper and its result. A leaf: it imports only a type from src/, so no module cycles back through it.
+// request to the helper and its result. A leaf: it imports only a type and src/errors.ts, so no module cycles back through it.
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { State } from './state.ts';
@@ -9,19 +9,7 @@ import type { State } from './state.ts';
 /** The only variables a process the server starts gets from it. Never the token, NODE_OPTIONS, BASH_ENV or ENV. */
 const CHILD_ENV = ['HOME', 'USER', 'LOGNAME', 'PATH', 'TMPDIR'];
 
-export type LinkErrorCode = 'TOKEN_MISSING' | 'TOKEN_INVALID' | 'TOKEN_IN_ENV' | 'HELPER_ERROR' | 'API_ERROR' | 'HALTED';
-
-/** A failure whose message is safe to show and names the fix. `status` is LinkedIn's HTTP status, when there was one. */
-export class LinkError extends Error {
-  status: number | undefined;
-  code: LinkErrorCode | undefined;
-
-  constructor(message: string, status?: number, code?: LinkErrorCode) {
-    super(message);
-    this.status = status;
-    this.code = code;
-  }
-}
+export { LinkError, type LinkErrorCode } from './errors.ts';
 
 /** What the server reads from its environment. None of it is a secret. */
 export interface Config {
@@ -40,8 +28,9 @@ export interface Config {
   /** Where the tools keep their state. A Worker sets it; under Node it opens from `home` (src/state.ts). */
   state?: State;
   /**
-   * The most connection rows one call may rework after the rules change, for a host with a CPU limit per request (a
-   * Worker). The call that reaches it says how far it got, and the next call goes on. Unset under Node: no limit.
+   * The most connection rows one call may rework after the rules change, and the most rows one export load call takes
+   * or saves (src/load.ts), for a host with a CPU limit per request (a Worker). A rebuild call that reaches it says how
+   * far it got, and the next call goes on. Unset under Node: no limit.
    */
   rowsPerCall?: number;
 }

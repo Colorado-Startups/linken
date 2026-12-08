@@ -320,6 +320,23 @@ export function setMeta(sql: Sql, key: string, value: string | undefined): void 
   else sql.run('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value', key, value);
 }
 
+/** The meta key that is set while an export load replaces the stored connections and inbox rows (src/load.ts). */
+export const SAVING = 'load_saving';
+
+/** Throws a LinkError while an export load replaces the stored rows, so no tool reads or marks a half-replaced table. */
+export function refuseWhileSaving(sql: Sql): void {
+  const saving = metaOf(sql, SAVING);
+  if (saving === undefined) return;
+  let where = '';
+  try {
+    const { done, total } = JSON.parse(saving) as { done: number; total: number };
+    where = `: ${done} of ${total} rows`;
+  } catch {
+    where = '';
+  }
+  throw new LinkError(`Linken is saving a newly loaded export${where}. Call this tool again in a moment. If this stays, open the Linken app, or run archive_load again, to finish the load.`);
+}
+
 /** Rows per insert statement. */
 export const BATCH = 500;
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // The stored connections and the clean-up's events, as rows of the database (src/state.ts). A tool reads the few rows
-// it needs, so its cost stays flat as the export grows. archive_load writes the connections; the connections and grow
+// it needs, so its cost stays flat as the export grows. An export load writes the connections (src/load.ts); the connections and grow
 // tools read them and connections_mark appends events. Two columns depend on the member's files as well as the row:
 // `level` (src/levels.ts, from the rules) and `matched` (how many ally terms the job holds). Each is stored with the
 // rules or terms it came from; archive_load fills both, and after those change the next read rebuilds the column in
@@ -8,7 +8,7 @@
 import { LinkError, type Config } from './core.ts';
 import { levelOf } from './levels.ts';
 import { allyBase, matchedTerms, type Row, type Rules } from './rater.ts';
-import { insertBatches, metaOf, moveDocs, RECORD_FIX, setMeta, StateCorruptError, storeWhere, type Sql, type SqlValue } from './state.ts';
+import { insertBatches, metaOf, moveDocs, RECORD_FIX, refuseWhileSaving, setMeta, StateCorruptError, storeWhere, type Sql, type SqlValue } from './state.ts';
 
 export { StateCorruptError } from './state.ts';
 
@@ -49,7 +49,7 @@ const sortKey = (c: Connection) => `${c.first ?? ''} ${c.last ?? ''}`.trim().nor
  * The columns of one connection's row. `data` holds the whole connection; the rest are what queries filter and rank on.
  * A field an older record left out is stored empty, as the export leaves it.
  */
-function columns(c: Connection, derive: Derive) {
+export function columns(c: Connection, derive: Derive) {
   const [url, position, company] = [c.url ?? '', c.position ?? '', c.company ?? ''];
   return {
     url, tier: c.tier ?? '', reason: c.reason ?? '', state: c.state ?? null, position, company,
@@ -59,19 +59,27 @@ function columns(c: Connection, derive: Derive) {
   };
 }
 
-const INSERT = `INSERT INTO connections (id, url, tier, reason, state, position, company, level, matched, base, msgs, connected, sort, data)
+/** The columns of the connections table, in its order. */
+export const COLUMNS = 'id, url, tier, reason, state, position, company, level, matched, base, msgs, connected, sort, data';
+
+const INSERT = `INSERT INTO connections (${COLUMNS})
   SELECT ?2 + key + 1, value->>'url', value->>'tier', value->>'reason', value->>'state', value->>'position', value->>'company', value->>'level',
     value->>'matched', value->>'base', value->>'msgs', value->>'connected', value->>'sort', value->'data' FROM json_each(?1)`;
 
-/** Replaces every row with `rows`, in export order, and records what the derived columns came from. */
-function replaceRows(sql: Sql, rows: Connection[], derive: Derive): void {
-  sql.run('DELETE FROM connections');
-  insertBatches(sql, INSERT, rows.map((c) => columns(c, derive)));
+/** Records that the connections are loaded, and what their derived columns came from. */
+export function markConnectionsLoaded(sql: Sql, derive: Derive): void {
   setMeta(sql, LOADED, new Date().toISOString());
   for (const [key, source] of [[LEVELS, derive.rules], [MATCHED, derive.terms]] as const) {
     setMeta(sql, key, from(source));
     setMeta(sql, `${key}_at`, undefined);
   }
+}
+
+/** Replaces every row with `rows`, in export order, and records what the derived columns came from. */
+function replaceRows(sql: Sql, rows: Connection[], derive: Derive): void {
+  sql.run('DELETE FROM connections');
+  insertBatches(sql, INSERT, rows.map((c) => columns(c, derive)));
+  markConnectionsLoaded(sql, derive);
 }
 
 /** The LOCAL calendar date (YYYY-MM-DD) of a time, so a day ends at the owner's midnight, not at UTC midnight. */
@@ -95,15 +103,18 @@ const isEvent = (e: unknown): e is Event =>
  * The database, after moving a version 1 database's connections and removals documents into rows, once. A document
  * whose items are not what Linken 1.2 wrote is refused, so the error names it and nothing moves.
  */
-const sqlOf = (config: Config): Sql =>
+export const connectionsSql = (config: Config): Sql =>
   moveDocs(config, {
     connections: (sql, value) => Array.isArray(value) && value.every(isRecord) && (replaceRows(sql, value as Connection[], {}), true),
     removals: (sql, value) => Array.isArray(value) && value.every(isEvent) && (value.forEach((e) => insertEvent(sql, e)), true),
   });
 
-/** The database, once connections are loaded. None loaded yet throws a LinkError that names the fix. */
+const sqlOf = connectionsSql;
+
+/** The database, once connections are loaded and no export load is saving. Otherwise a LinkError names the fix. */
 function loaded(config: Config): Sql {
   const sql = sqlOf(config);
+  refuseWhileSaving(sql);
   if (metaOf(sql, LOADED) === undefined) throw new LinkError(NOT_LOADED);
   return sql;
 }
@@ -131,6 +142,16 @@ export function readConnections(config: Config): Connection[] {
   return loaded(config)
     .all<{ data: string }>('SELECT data FROM connections ORDER BY id')
     .map((row) => parse(config, row.data));
+}
+
+/**
+ * The stored connections with these profile URLs, by URL; the last of a URL wins, as a re-load always kept them. A row
+ * the export load reads must parse: a row of someone no longer in the export is replaced without being read.
+ */
+export function connectionsByUrl(config: Config, urls: string[]): Map<string, Connection> {
+  const wanted = JSON.stringify([...new Set(urls.filter(Boolean))]);
+  const rows = sqlOf(config).all<{ url: string; data: string }>('SELECT url, data FROM connections WHERE url IN (SELECT value FROM json_each(?)) ORDER BY id', wanted);
+  return new Map(rows.map((row) => [row.url, parse(config, row.data)]));
 }
 
 /** Replaces the stored connections. `derive` fills the level and match columns now; what it leaves out is rebuilt on its next read. */
