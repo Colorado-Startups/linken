@@ -23,8 +23,8 @@ export async function collect({ root }) {
   const work = mkdtempSync(join(tmpdir(), 'linken-cleanup-'));
   try {
     const src = (file) => import(pathToFileURL(join(root, 'src', file)).href);
-    const [{ archiveLoad }, c, { levelOf, liveVerdict, queueLevels }, { loadRules }, { readConnections }, { configFrom }, { readDoc }] = await Promise.all(
-      ['archive.ts', 'connections.ts', 'levels.ts', 'rater.ts', 'store.ts', 'core.ts', 'state.ts'].map(src),
+    const [{ archiveLoad }, c, { levelOf, liveVerdict, queueLevels }, { loadRules }, { readConnections, removalEvents }, { configFrom }] = await Promise.all(
+      ['archive.ts', 'connections.ts', 'levels.ts', 'rater.ts', 'store.ts', 'core.ts'].map(src),
     );
     execFileSync(process.execPath, [join(root, 'tools/sample-export.mjs'), join(work, 'sample')], { stdio: 'pipe' });
     writeFileSync(join(work, 'rules.json'), JSON.stringify({ mission: ['fusion'], also_remove: ['seller'] }));
@@ -49,7 +49,7 @@ export async function collect({ root }) {
     } catch {
       refused = true;
     }
-    const events = readDoc(config, 'removals', () => []);
+    const events = removalEvents(config);
     const state = new Map(readConnections(config).map((r) => [r.url, r.state]));
     const agrees = [gone, passed].filter((r) => events.findLast((e) => e.url === r.url)?.action === state.get(r.url)).length + (refused ? 1 : 0);
     const value = (v, source) => ({ value: v, source, read_at });

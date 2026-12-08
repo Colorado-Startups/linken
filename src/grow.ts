@@ -3,9 +3,9 @@
 // high-value mission/vision/product allies to reconnect with and persists marks in the grow-state record of linken.db.
 import { extractMissionTerms, loadMissionProfile } from './analyze.ts';
 import { LinkError, type Config } from './core.ts';
-import { loadRules, normUrl, scoreMissionValue, utcDaysBetween } from './rater.ts';
-import { readConnections, type Connection } from './store.ts';
-import { filesOf, readDoc, writeDoc } from './state.ts';
+import { loadRules, normUrl, scoreMissionValue, utcDaysBetween, type Rules } from './rater.ts';
+import { allyCandidates, connectionAt, requireConnections, type Connection } from './store.ts';
+import { filesOf, readDoc, writeDoc, type Files } from './state.ts';
 
 export type GrowMark = 'ally' | 'contacted' | 'skipped';
 type Env = Record<string, string | undefined>;
@@ -24,10 +24,9 @@ export interface AllySuggestion {
 }
 
 
-/** Builds the combined unique lowercased mission/vision/product/company term set. */
-function combinedTerms(config: Config, env: Env): string[] {
-  const profile = loadMissionProfile(filesOf(config));
-  const rules = loadRules(env, filesOf(config));
+/** The combined unique lowercased mission, vision, product and company terms, from mission.json and the rules. */
+export function missionTerms(files: Files, rules: Rules): string[] {
+  const profile = loadMissionProfile(files);
   const raw = [
     ...extractMissionTerms(profile),
     ...rules.mission,
@@ -54,7 +53,7 @@ function candidateTopic(c: Connection, matched: readonly string[]): string {
 }
 
 /** Counts reasons and computes rank score for one eligible connection. */
-function scoreCandidate(c: Connection, terms: readonly string[], dormantDays: number, now: Date): AllySuggestion {
+export function scoreCandidate(c: Connection, terms: readonly string[], dormantDays: number, now: Date): AllySuggestion {
   const base = scoreMissionValue(c, terms);
   const days = utcDaysBetween(c.connected, now);
   const dormant = Number.isFinite(days) && days >= dormantDays;
@@ -74,11 +73,6 @@ function scoreCandidate(c: Connection, terms: readonly string[], dormantDays: nu
   };
 }
 
-/** True when a stored connection is eligible to suggest as a growth ally. */
-function isEligible(c: Connection, marks: GrowState): boolean {
-  return Boolean(c.url) && !c.state && c.tier !== 'REMOVE' && !marks[c.url];
-}
-
 /** Counts recorded grow actions by status. */
 function markCounts(state: GrowState): Record<GrowMark, number> {
   const counts: Record<GrowMark, number> = { ally: 0, contacted: 0, skipped: 0 };
@@ -86,21 +80,21 @@ function markCounts(state: GrowState): Record<GrowMark, number> {
   return counts;
 }
 
-/** Suggests worthwhile mission allies purely from the member's loaded data export. */
+/**
+ * Suggests worthwhile mission allies purely from the member's loaded data export. SQL ranks every eligible row by
+ * scoreCandidate's score (src/store.ts allyCandidates), then ties by name, so only the suggestions are built here.
+ */
 export function peopleSuggest(input: { limit: number; dormantDays?: number }, config: Config, env: Env) {
-  const rows = readConnections(config);
+  requireConnections(config);
   const marks = readDoc<GrowState>(config, 'grow-state', () => ({}));
-  const terms = combinedTerms(config, env);
+  const terms = missionTerms(filesOf(config), loadRules(env, filesOf(config)));
   const dormantDays = input.dormantDays ?? 90;
   const now = new Date();
-  const candidates = rows
-    .filter((c) => isEligible(c, marks))
-    .map((c) => scoreCandidate(c, terms, dormantDays, now))
-    .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+  const { total, rows } = allyCandidates(config, { terms, marked: Object.keys(marks), limit: input.limit, dormantDays, now });
   return {
-    totalEligible: candidates.length,
+    totalEligible: total,
     limit: input.limit,
-    suggestions: candidates.slice(0, input.limit),
+    suggestions: rows.map(({ c }) => scoreCandidate(c, terms, dormantDays, now)),
   };
 }
 
@@ -108,8 +102,7 @@ export function peopleSuggest(input: { limit: number; dormantDays?: number }, co
 export function peopleMark(input: { url: string; action: GrowMark; note?: string }, config: Config) {
   const url = normUrl(input.url);
   if (!url) throw new LinkError('people_mark needs a profile URL.');
-  const exists = readConnections(config).some((c) => c.url === url);
-  if (!exists) throw new LinkError(`${input.url} is not in the loaded connections.`);
+  if (!connectionAt(config, url)) throw new LinkError(`${input.url} is not in the loaded connections.`);
   const state = readDoc<GrowState>(config, 'grow-state', () => ({}));
   state[url] = { action: input.action, ...(input.note ? { note: input.note } : {}), time: new Date().toISOString() };
   writeDoc(config, 'grow-state', state);

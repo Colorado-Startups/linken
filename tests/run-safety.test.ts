@@ -6,8 +6,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pace } from '../src/connections.ts';
-import { readDoc } from '../src/state.ts';
-import { readConnections } from '../src/store.ts';
+import { readConnections, removalEvents } from '../src/store.ts';
 import { liveConfig } from './fake-linkedin.ts';
 import { call } from './rpc.ts';
 
@@ -65,6 +64,6 @@ test('a mark lands in linken.db, the 1.2 file is kept as .imported, and no temp 
   const files = readdirSync(config.home);
   assert.ok(files.includes('linken.db') && files.includes('connections.json.imported') && !files.includes('connections.json'), files.join());
   assert.deepEqual(files.filter((f) => f.endsWith('.tmp')), []);
-  assert.deepEqual(readDoc<{ action: string }[]>(config, 'removals', () => []).map((e) => e.action), ['removed']);
+  assert.deepEqual(removalEvents(config).map((e) => e.action), ['removed']);
   assert.equal(readConnections(config)[0].state, 'removed');
 });

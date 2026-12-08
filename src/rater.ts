@@ -186,17 +186,29 @@ function toValueTier(missionScore: number, tier?: string): MissionValueTier {
   return missionScore >= 50 ? 'useful' : 'neutral';
 }
 
+/** The ally terms a connection's job holds as whole words. */
+export const matchedTerms = (row: Pick<Row, 'position' | 'company'>, terms: readonly string[]): string[] =>
+  terms.filter((t) => hasWord(`${row.position} ${row.company}`, [t]));
+
+/**
+ * The part of a mission score that needs no terms: 40, 10 more for any message, 12 more for a warm tie, 30 less for a
+ * removal. src/store.ts stores it beside each connection, so people_suggest can rank in SQL.
+ */
+export function allyBase(row: Pick<Row, 'sent' | 'received' | 'endorsed' | 'invited' | 'keep' | 'mark'> & { tier?: string }): number {
+  let score = 40;
+  if (row.sent > 0 || row.received > 0) score += 10;
+  if (hasWarmSignal(row)) score += 12;
+  if (row.tier === 'REMOVE' || row.mark === 'remove') score -= 30;
+  return score;
+}
+
 /** Scores how strongly a connection aligns with configured mission, vision, product, and company terms. */
 export function scoreMissionValue(
   row: Pick<Row, 'position' | 'company' | 'sent' | 'received' | 'endorsed' | 'invited' | 'keep' | 'mark'> & { tier?: string },
   terms: readonly string[],
 ): MissionValue {
-  const matched = terms.filter((t) => hasWord(`${row.position} ${row.company}`, [t]));
-  let score = 40 + Math.min(35, matched.length * 18);
-  if (row.sent > 0 || row.received > 0) score += 10;
-  if (hasWarmSignal(row)) score += 12;
-  if (row.tier === 'REMOVE' || row.mark === 'remove') score -= 30;
-  const missionScore = Math.max(0, Math.min(100, score));
+  const matched = matchedTerms(row, terms);
+  const missionScore = Math.max(0, Math.min(100, allyBase(row) + Math.min(35, matched.length * 18)));
   return { missionScore, valueTier: toValueTier(missionScore, row.tier), matched };
 }
 

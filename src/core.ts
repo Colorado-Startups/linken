@@ -39,6 +39,11 @@ export interface Config {
   gatePrefix: string;
   /** Where the tools keep their state. A Worker sets it; under Node it opens from `home` (src/state.ts). */
   state?: State;
+  /**
+   * The most connection rows one call may rework after the rules change, for a host with a CPU limit per request (a
+   * Worker). The call that reaches it says how far it got, and the next call goes on. Unset under Node: no limit.
+   */
+  rowsPerCall?: number;
 }
 
 /** The Config an environment describes: each LINK_ variable, with the defaults for the ones that are unset. */

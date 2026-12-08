@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // archive_load: reads a LinkedIn data export (the .zip or the unpacked folder) once, rates every connection and writes
-// the connections and inbox records of LINKEN_HOME/linken.db (600). It reads local files only. A re-load keeps the owner's marks and states by URL.
+// the connections and inbox rows of LINKEN_HOME/linken.db (600), each connection's level and ally matches with it. It
+// reads local files only. A re-load keeps the owner's marks and states by URL.
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseCsv, records } from './csv.ts';
+import { missionTerms } from './grow.ts';
 import { waitingThreads, writeInbox } from './inbox.ts';
 import { LinkError, type Config } from './core.ts';
 import { hasWord, loadKeep, loadRules, normUrl, rate, type Keep, type Row, type Rules } from './rater.ts';
@@ -238,7 +240,7 @@ export async function archiveLoad(input: { path: string }, config: Config, env: 
   const priorHasJobs = [...prior.values()].some((c) => `${c.company}${c.position}`.trim() !== '');
   const context = { rules, keep, signals, endorsed: endorsedIn(files), invited, prior, now: new Date(), has, priorHasJobs };
   const out = people.map((p) => connectionOf(p, context));
-  writeConnections(config, out);
+  writeConnections(config, out, { rules, terms: missionTerms(filesOf(config), rules) });
   dates.push(...out.map((c) => c.connected));
   const seen = dates.filter(Boolean).sort();
   return { connections: out.length, by_tier: countBy(out, 'tier'), by_reason: countBy(out, 'reason'), from: seen[0] ?? null, to: seen.at(-1) ?? null, owner_found: owner !== '', inbox_waiting: inbox.length, ...(people.length === 0 || (has.company && has.position) ? {} : { note: NO_JOB_DATA }) };

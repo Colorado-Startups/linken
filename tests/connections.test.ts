@@ -9,8 +9,9 @@ import { join } from 'node:path';
 import { parseCsv, records } from '../src/csv.ts';
 import { gapRange, pace } from '../src/connections.ts';
 import { loadKeep, loadRules, rate, scoreMissionValue, utcDaysBetween, type Row, type Rules } from '../src/rater.ts';
-import { writeDoc } from '../src/state.ts';
-import { readConnections, StateCorruptError } from '../src/store.ts';
+import { durableSql, sqlFiles, stateOf } from '../src/state.ts';
+import { appendEvent, paceEvents, readConnections, StateCorruptError, type Event } from '../src/store.ts';
+import { fakeDurableStorage } from './fake-durable.ts';
 import { assertMode, liveConfig, tempDir } from './fake-linkedin.ts';
 import { call } from './rpc.ts';
 import { folderItems, makeZip } from './zip-writer.ts';
@@ -224,10 +225,35 @@ test('pace: the ramp by distinct days, the sitting cap, and a new sitting after 
   assert.equal(pace(warned, now).dailyCap, 25);
 });
 
+test('the pace reads a cut of the events and answers as it would on every event', () => {
+  let seed = 7;
+  const random = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  for (let run = 0; run < 80; run++) {
+    // Half the runs end just after the member's midnight, so a sitting reaches back into yesterday.
+    const now = run % 2 ? new Date(2026, 10, 20, 0, 20) : new Date(2026, 10, 20, 15, 0);
+    const sql = durableSql(fakeDurableStorage());
+    const config = { ...liveConfig(), state: { sql, files: sqlFiles(sql) } };
+    // Fictional runs, drawn back from now: sittings of removals and skips, some marks and warnings, quiet days. Every
+    // fifth run sits for hours, so a sitting runs past one page of the cut.
+    const scale = run % 5 === 0 ? 8 : 40;
+    const all: Event[] = [];
+    const start = now.getTime() - (1 + random() * 14) * 86_400_000;
+    for (let t = now.getTime() - random() * 20 * 60_000; t > start; t -= random() < (run % 5 === 0 ? 0.99 : 0.9) ? random() * scale * 60_000 : random() * 2 * 86_400_000) {
+      const r = random();
+      all.unshift({ time: new Date(t).toISOString(), url: `u${all.length}`, action: r < 0.02 ? 'warning' : r < 0.2 ? 'skipped' : r < 0.24 ? 'keep' : 'removed' });
+    }
+    for (const e of all) appendEvent(config, e);
+    assert.deepEqual(pace(paceEvents(config, now), now), pace(all, now), `run ${run}, ${all.length} events`);
+  }
+});
+
 test('connections_next: daily cap, sitting cap, and the gap setting', async () => {
   const { config, tool } = setup();
   await tool('archive_load', { path: exportFolder() });
-  const seed = (events: unknown[]) => writeDoc(config, 'removals', events);
+  const seed = (events: Event[]) => {
+    stateOf(config).sql.run('DELETE FROM events');
+    for (const e of events) appendEvent(config, e);
+  };
   seed(removed(Date.now() - 60_000, 25));
   assert.match((await tool('connections_next')).text, /Daily cap/);
   const earlier = [1, 2, 3, 4].map((d) => ({ time: new Date(Date.now() - d * 86_400_000).toISOString(), url: 'u', action: 'removed' }));
