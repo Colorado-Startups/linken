@@ -16,12 +16,16 @@
 // |       | 6.51 ms beside other tests and 7.24 ms alone. Windows counts thread CPU in ticks of about 15.6 ms. Both |
 // |       | still run every other check here and print their numbers |
 //
-// archive_load is not here: a load runs in calls of its own. After a rules or mission change, the rebuild runs in calls
-// of at most rowsPerCall rows.
+// A new export loads as the Linken app sends it: chunks of at most half of rowsPerCall rows, then finish calls of at
+// most rowsPerCall rows (src/load.ts), each judged here. archive_load makes the same calls in one process under Node, so it is not judged. After a rules or mission
+// change, the rebuild runs in calls of at most rowsPerCall rows.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { parseExport, readsFile } from '../../src/export.ts';
 import { levelOf } from '../../src/levels.ts';
+import { loadBegin, loadFinish, loadRows } from '../../src/load.ts';
 import { scoreCandidate, missionTerms } from '../../src/grow.ts';
 import { loadRules } from '../../src/rater.ts';
 import { durableSql, sqlFiles } from '../../src/state.ts';
@@ -180,4 +184,38 @@ test(`a rules change rebuilds levels and matches ${ROWS_PER_CALL} rows a call, w
     assert.ok(scores.every(([score], i) => i === 0 || score <= scores[i - 1][0]), 'ranked by score, highest first');
   }
   assert.equal(readConnections(config).length, 5000);
+});
+
+test(`a new export loads in chunks of ${ROWS_PER_CALL / 2} rows as the app sends them, each within the CPU budget`, async (t) => {
+  await loading;
+  // The app parses the export on the device. Each call here starts from its JSON request body, as the Worker's does.
+  const parsed = parseExport(new Map(readdirSync(big.dir).filter((n) => readsFile(n.toLowerCase())).map((n) => [n.toLowerCase(), readFileSync(join(big.dir, n), 'utf8')])));
+  const costs: Record<string, number[]> = { begin: [], 'people chunk': [], 'threads chunk': [], finish: [] };
+  const timed = <T>(label: string, body: unknown, fn: (input: never) => T): T => {
+    const json = JSON.stringify(body);
+    const start = cpu();
+    const out = fn(JSON.parse(json) as never);
+    JSON.stringify(out);
+    costs[label].push(cpu() - start);
+    return out;
+  };
+  const { load, rows_per_call: size } = timed('begin', { people: parsed.people.length, threads: parsed.threads.length, has: parsed.has }, (input) => loadBegin(config, env, input));
+  assert.equal(size, ROWS_PER_CALL / 2);
+  for (const [kind, rows] of [['people', parsed.people], ['threads', parsed.threads]] as const) {
+    for (let at = 0; at < rows.length; at += size!) timed(`${kind} chunk`, { load, kind, at, rows: rows.slice(at, at + size!) }, (input) => loadRows(config, input));
+  }
+  // Marks made while the load is open: the first finish call re-rates those rows.
+  for (const url of big.urls.slice(10, 13)) await tool('connections_mark', { url, action: 'keep' });
+  let saved = timed('finish', { load }, (input) => loadFinish(config, input));
+  while (!saved.done) saved = timed('finish', { load }, (input) => loadFinish(config, input));
+  const over: string[] = [];
+  for (const [label, list] of Object.entries(costs)) {
+    t.diagnostic(`${label.padEnd(14)} ${list.length} calls: ${summary(list)}`);
+    over.push(...overBudget(label, list));
+  }
+  judge(t, over);
+  assert.equal(saved.connections, 5000);
+  const kept = readConnections(config).filter((c) => big.urls.slice(10, 13).includes(c.url));
+  assert.deepEqual(kept.map((c) => [c.mark, c.tier]), [['keep', 'KEEP'], ['keep', 'KEEP'], ['keep', 'KEEP']]);
+  assert.equal((await tool('connections_summary')).capacity.active > 0, true);
 });

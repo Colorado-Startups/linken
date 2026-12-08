@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import DEFAULT_RULES from '../rules/rater.default.json' with { type: 'json' };
 import { LinkError } from './core.ts';
 import { parseCsv } from './csv.ts';
+import { hasWord, normUrl } from './export.ts';
 import { nodeFiles, type Files } from './state.ts';
 
 type Tier = 'PROTECTED' | 'KEEP' | 'REVIEW' | 'REMOVE';
@@ -75,20 +76,8 @@ export interface Rating {
   reason: string;
 }
 
-/** The URL as a key: lower case, no query, no trailing slash. */
-export const normUrl = (url: string): string => url.trim().toLowerCase().replace(/[?#].*$/, '').replace(/\/+$/, '');
-
-/** True when `text` holds any of `words` as whole words or phrases, ignoring case. */
-export function hasWord(text: string, words: string[]): boolean {
-  const low = text.toLowerCase();
-  return words.some((word) => {
-    const w = word.toLowerCase();
-    for (let i = low.indexOf(w); i >= 0; i = low.indexOf(w, i + 1)) {
-      if (!/[a-z0-9]/.test(low[i - 1] ?? ' ') && !/[a-z0-9]/.test(low[i + w.length] ?? ' ')) return true;
-    }
-    return false;
-  });
-}
+// normUrl and hasWord live in src/export.ts, which the Linken app runs too.
+export { hasWord, normUrl } from './export.ts';
 
 /**
  * The default rules with the member's overlay, when there is one, merged on top. The overlay is LINKEN_RATER, else
