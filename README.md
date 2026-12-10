@@ -1,4 +1,4 @@
-# Linken `v1.4.3`: The Lightbringer's Realm
+# Linken `v1.4.4`: The Lightbringer's Realm
 
 <p align="center"><img src="ui/assets/art/hero-linken.png" alt="Linken hero character in stitched cobalt tunic, cap, and leather gauntlets" width="320"></p>
 
@@ -10,7 +10,7 @@ Host-agnostic LinkedIn MCP server (`30` tools, `7` skills) and local sunlit game
 
 ```mermaid
 flowchart LR
-  H["8 AI Hosts (Devin, Claude, Antigravity, Zed, OpenCode, Goose, Ollama, M365 Copilot)"] -->|stdio or /mcp OAuth| S["Linken v1.4.3 (30 MCP tools + 3D Diorama HUD)"]
+  H["8 AI Hosts (Devin, Claude, Antigravity, Zed, OpenCode, Goose, Ollama, M365 Copilot)"] -->|stdio or /mcp OAuth| S["Linken v1.4.4 (30 MCP tools + 3D Diorama HUD)"]
   S -->|LINKEN_GATES + auto-XP| G["Gates + Lightbringer's Realm Engine"]
   G -->|LINKEN_HELPER_CMD| K["Trusted Helper + Keychain Token"]
   K -->|Publish dialog = yes| L["LinkedIn REST API"]

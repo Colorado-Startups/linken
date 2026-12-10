@@ -66,7 +66,7 @@ function parsePostEntity(post: string): { urn: string; param: string } {
   let decoded = post;
   try { decoded = decodeURIComponent(post); } catch { /* keep raw if malformed */ }
   const m = POST_URN_RE.exec(decoded);
-  if (!m) throw new LinkError('post must contain a urn:li:share: or urn:li:ugcPost: URN for memberCreatorPostAnalytics.');
+  if (!m) throw new LinkError('post must be a canonical urn:li:share: or urn:li:ugcPost: URN (or URL containing one, as returned by post_publish); urn:li:activity: feed links are not supported by memberCreatorPostAnalytics.');
   return { urn: m[0], param: `(${m[1] === 'share' ? 'share' : 'ugc'}:${encodeURIComponent(m[0])})` };
 }
 
@@ -188,17 +188,18 @@ export async function analyticsSync(input: AnalyticsSyncInput, config: Config, t
   }
 
   let outcomeResult: Record<string, unknown> = {};
-  if (postTarget && !dateRange && input.recordOutcome !== false && ['IMPRESSION', 'COMMENT', 'REACTION'].some((k) => k in metricsOut)) {
+  if (postTarget && !dateRange && input.recordOutcome !== false) {
     const synced = readDoc<Record<string, string>>(config, 'analytics-outcomes', () => ({}));
-    if (synced[postTarget.urn]) {
+    const hasAll = ['IMPRESSION', 'COMMENT', 'REACTION'].every((k) => k in metricsOut);
+    if (synced[postTarget.urn] || !hasAll) {
       outcomeResult = { outcomeRecorded: false };
     } else {
       const ledger = appendOutcomeLedger(config, {
         title: input.title ?? postTarget.urn,
         pillar: input.pillar,
-        impressions: metricsOut.IMPRESSION?.total ?? 0,
-        comments: metricsOut.COMMENT?.total ?? 0,
-        reactions: metricsOut.REACTION?.total ?? 0,
+        impressions: metricsOut.IMPRESSION.total,
+        comments: metricsOut.COMMENT.total,
+        reactions: metricsOut.REACTION.total,
       });
       const outcome = ledger.entries[0];
       writeDoc(config, 'analytics-outcomes', { ...synced, [postTarget.urn]: now.toISOString() });
