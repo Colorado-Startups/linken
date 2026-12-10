@@ -11,7 +11,7 @@ import { LinkError, type Config, type Transport } from './core.ts';
 import type { Desk } from './desk.ts';
 import {
   claimDailyQuest, completeGuide, HERO_CLASSES, readGameState, readQuestBoard, recordGameEvent,
-  recordProfileAudit, setHeroClass, type HeroClassId,
+  recordProfileAudit, safeGameEvent, setHeroClass, type HeroClassId,
 } from './game.ts';
 import { peopleSuggest } from './grow.ts';
 import { getGuide, listGuides } from './guides.ts';
@@ -207,12 +207,16 @@ async function collectHudState(config: Config, env: Env, roots: string[], stored
   return { summary, inbox, replies, allies, mission, health, compass, postLog, assets: listAssets(roots) };
 }
 
-/** Handles POST /api/analyze-post requests. */
-function handleAnalyzePost(body: Record<string, unknown>, home: Files) {
+/** Handles POST /api/analyze-post requests, awarding Influence XP when verdict is ready and not dry-run. */
+function handleAnalyzePost(body: Record<string, unknown>, config: Config) {
   const text = typeof body.text === 'string' ? body.text : '';
   if (!text.trim()) throw new LinkError('Draft post text is required.', 400);
   const goal = typeof body.goal === 'string' ? body.goal : undefined;
-  return analyzePostDraft({ text, goal, home });
+  const result = analyzePostDraft({ text, goal, home: filesOf(config) });
+  if (result.verdict === 'ready') {
+    safeGameEvent(config, { kind: 'post_analyze_ready', score: result.score });
+  }
+  return result;
 }
 
 /** Handles POST /api/analyze-comment requests. */
@@ -311,7 +315,7 @@ async function handlePostApi(pathname: string, req: IncomingMessage, res: Server
   if (!ctype.toLowerCase().startsWith('application/json')) {
     throw new LinkError('Content-Type must be application/json.', 415);
   }
-  if (pathname === '/api/analyze-post') return sendJson(res, 200, handleAnalyzePost(await readJsonBody(req), filesOf(config))), true;
+  if (pathname === '/api/analyze-post') return sendJson(res, 200, handleAnalyzePost(await readJsonBody(req), config)), true;
   if (pathname === '/api/analyze-comment') return sendJson(res, 200, handleAnalyzeComment(await readJsonBody(req), filesOf(config))), true;
   if (pathname === '/api/hookshot') return sendJson(res, 200, handleHookshot(await readJsonBody(req))), true;
   if (pathname === '/api/post-log') return sendJson(res, 200, handlePostLog(await readJsonBody(req), config)), true;

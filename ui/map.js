@@ -156,14 +156,21 @@ function wireBasicControls(audio, refresh) {
       bars.appendChild(renderScoreRow('Discussion', res.breakdown.resonanceAndDiscussion));
       if (res.breakdown.missionAlignment !== null) bars.appendChild(renderScoreRow('Mission Fit', res.breakdown.missionAlignment));
       byId('postTips').textContent = (res.suggestions || []).join(' | ') || 'Clean voice: ready.';
+      if (res.verdict === 'ready') {
+        audio.playChime();
+        await refresh();
+      }
     } catch (err) {
+      const badge = byId('postVerdict');
+      if (badge) { badge.textContent = 'Error'; badge.className = badgeClass('danger'); }
+      clearNode(byId('postBars'));
       showUiError('postTips', err);
     }
   });
   byId('hookshotBtn')?.addEventListener('click', async () => {
     try {
       const out = await postJson('/api/hookshot', { text: byId('postText').value });
-      byId('postText').value = out.cleanedText;
+      if (out.urls.length > 0) byId('postText').value = out.cleanedText;
       const pre = byId('hookshotOut');
       pre.textContent = out.firstComment || 'No external URLs found.';
       pre.classList.remove('hidden');
@@ -227,7 +234,8 @@ function wireBasicControls(audio, refresh) {
   });
   byId('logSaveBtn')?.addEventListener('click', async () => {
     try {
-      await postJson('/api/post-log', {
+      await postJson('/api/game/act', {
+        action: 'log_outcome',
         title: byId('logTitle').value || 'Field Note',
         pillar: byId('logPillar').value || 'Build Proof',
         impressions: Number(byId('logImpr').value) || 0,
