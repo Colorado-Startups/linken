@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Builds a self-contained universal cross-host Linken plugin folder (Agent Plugins 1.0.0 + Claude/Cursor)
 // and an Anthropic Desktop Extensions (.mcpb) archive, strictly excluding AGENTS.md and CLAUDE.md (#224).
-import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { crc32, deflateRawSync } from 'node:zlib';
@@ -10,8 +10,8 @@ const DEFAULT_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const EXCLUDED_BASENAMES = new Set(['AGENTS.md', 'CLAUDE.md', 'node_modules', '.git', '.DS_Store']);
 const COPY_ITEMS = [
   'plugin.json', 'mcp.json', '.claude-plugin', '.cursor-plugin',
-  'skills', 'plugin', 'src', 'trusted', 'templates', 'ui', 'hooks',
-  'package.json', 'package-lock.json', 'LICENSE', 'README.md',
+  'skills', 'plugin', 'rules', 'src', 'trusted', 'templates', 'ui', 'hooks',
+  'package.json', 'package-lock.json', 'LICENSE', 'NOTICE', 'README.md',
 ];
 
 function stripExcluded(dir) {
@@ -28,7 +28,10 @@ function collectFiles(root, base = root, out = []) {
     const abs = join(root, name);
     const st = statSync(abs);
     if (st.isDirectory()) collectFiles(abs, base, out);
-    else if (st.isFile()) out.push({ rel: relative(base, abs).replace(/\\/g, '/'), data: readFileSync(abs), mode: st.mode });
+    else if (st.isFile()) {
+      const rel = relative(base, abs).replace(/\\/g, '/');
+      out.push({ rel, data: readFileSync(abs), mode: rel.endsWith('.sh') ? 0o755 : (st.mode & 0o777) });
+    }
   }
   return out;
 }
@@ -117,11 +120,9 @@ export function buildPluginBundle({ rootDir = DEFAULT_ROOT, outDir = join(DEFAUL
         args: ['${__dirname}/plugin/run.sh', '${__dirname}', '${__dirname}/.data'],
         env: {
           LINKEN_HELPER_CMD: '["/bin/sh","-c","LINKEDIN_ACCESS_TOKEN=\\"$(/usr/bin/security find-generic-password -s linken-linkedin -w)\\" exec /usr/local/bin/linken-linkedin"]',
-          LINKEN_MCP_SKILLS: '0',
         },
       },
     },
-    skills: './skills/',
   };
 
   const files = collectFiles(pluginDir);
