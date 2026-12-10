@@ -140,6 +140,10 @@ test(`every repeated tool answers within the CPU budget at 5,000 connections, th
     ['inbox_next (20)', () => tool('inbox_next', { limit: 20 })],
     ['inbox_mark', () => tool('inbox_mark', { thread: ids[k++ % ids.length], action: 'skip' })],
     ['reply_open (dry run)', () => tool('reply_open', { thread: ids[0], text: 'Thanks' })],
+    ['game_state', () => tool('game_state')],
+    ['game_quests', () => tool('game_quests')],
+    ['game_topvoice', () => tool('game_topvoice')],
+    ['game_guide', () => tool('game_guide', { id: 'lightbringers_code' })],
   ];
   const over: string[] = [];
   for (const [label, fn] of calls) {

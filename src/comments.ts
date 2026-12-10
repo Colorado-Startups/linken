@@ -3,6 +3,7 @@
 // /v2/socialActions endpoint. Where LinkedIn refuses that endpoint, the text goes on the clipboard for the member to paste.
 import { LinkError, type Config, type Transport } from './core.ts';
 import type { Desk } from './desk.ts';
+import { safeGameEvent } from './game.ts';
 import { recordLedger } from './ledger.ts';
 import { API, apiHeaders, openSession, whoAmI, type Reply } from './session.ts';
 import { filesOf } from './state.ts';
@@ -106,5 +107,6 @@ export async function commentCreate(input: CommentInput, config: Config, transpo
   if (session.planned) return { dry_run: true, requests: session.planned };
   const entry = { time: now.toISOString(), kind: 'comment' as const, urn: sent.id ?? '', url, media: null };
   const ledger = recordLedger(config, entry, input.text);
+  safeGameEvent(config, { kind: 'comment_create', urn: sent.id ?? undefined }, now);
   return { sent: true, comment: sent.id, url, ledger };
 }

@@ -215,9 +215,24 @@ function applyGameEvent(sql: Sql, input: GameEventInput, now: Date): GameEventRe
   const rule = EVENT_RULES[input.kind];
   {
     const before = ensureProfile(sql, now);
+    const region = input.region ?? rule.region;
+    if (input.kind === 'post_publish' && input.urn) {
+      const seen = sql.all<{ ok: number }>("SELECT 1 AS ok FROM game_beacons WHERE kind = 'post' AND urn = ? LIMIT 1", input.urn);
+      if (seen.length > 0) {
+        return {
+          xpGained: 0,
+          bonusXp: 0,
+          stat: rule.stat,
+          level: levelFromXp(before.xp).level,
+          leveledUp: false,
+          hearts: before.hearts,
+          goldenHourBonus: false,
+          region,
+        };
+      }
+    }
     const time = now.toISOString();
     const day = utcDay(now);
-    const region = input.region ?? rule.region;
     let xpGained = input.kind === 'outcome_logged' && input.rareDrop ? 40 : rule.xp;
     let bonusXp = 0;
     let heartsDelta = rule.heartsDelta ?? 0;
@@ -301,6 +316,17 @@ export function recordGameEvent(config: StateConfig, input: GameEventInput, now 
   if (owner !== undefined) throw new LinkError(`The "${input.kind}" reward is not recorded directly. Use ${owner} instead, so its guard runs.`);
   const { sql } = stateOf(config);
   return sql.transaction(() => applyGameEvent(sql, input, now));
+}
+
+/**
+ * Best-effort game telemetry helper: calls recordGameEvent and swallows errors so real LinkedIn actions never fail
+ * because of game state. Skips missing or corrupt state silently.
+ */
+export function safeGameEvent(config: StateConfig & { dryRun?: boolean }, input: GameEventInput, now = new Date()): void {
+  if (config.dryRun) return;
+  try {
+    recordGameEvent(config, input, now);
+  } catch { /* game telemetry never blocks LinkedIn actions */ }
 }
 
 /** Sets the hero class; an unknown id is a LinkError. Returns the fresh snapshot. */
@@ -406,7 +432,7 @@ export interface CadenceView {
 /** The Weekly Cadence Flame: lit at 2 or more beacons in the ISO week (the healthy pace is 2 to 4), with consecutive lit weeks counted. Rest days never break it. */
 function cadenceOf(sql: Sql, now: Date): CadenceView {
   const week = isoWeek(now);
-  const weeks = new Map(sql.all<{ week: string; n: number }>('SELECT week, COUNT(*) AS n FROM game_beacons GROUP BY week').map((row) => [row.week, row.n]));
+  const weeks = new Map(sql.all<{ week: string; n: number }>("SELECT week, COUNT(*) AS n FROM game_beacons WHERE kind = 'post' GROUP BY week").map((row) => [row.week, row.n]));
   const beacons = weeks.get(week) ?? 0;
   // The week in progress is not a miss: at 2 or more beacons it counts itself, otherwise the streak counts back
   // from the last completed week, so Monday morning never wipes it. Only a completed week under 2 resets it.

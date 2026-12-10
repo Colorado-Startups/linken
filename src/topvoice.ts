@@ -133,7 +133,7 @@ export function computeTopVoiceRadar(config: StateConfig, now = new Date()): Top
 
   // 3. Sustainable cadence: beacons across the trailing 12 weeks (target 24, so 2 or more a week) plus the streak.
   const windowStart = weekShiftedBack(now, 12);
-  const beacons12w = sql.all<{ n: number }>('SELECT COUNT(*) AS n FROM game_beacons WHERE week >= ?', windowStart)[0].n;
+  const beacons12w = sql.all<{ n: number }>("SELECT COUNT(*) AS n FROM game_beacons WHERE week >= ? AND kind = 'post'", windowStart)[0].n;
   const baseline = readDoc<{ shareDates?: string[] }>(config, 'export-baseline', () => ({}));
   const dayMs = 86_400_000;
   const windowDay = utcDay(new Date(now.getTime() - 12 * 7 * dayMs));
