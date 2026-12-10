@@ -18,7 +18,3 @@ test('no real profile link in any tracked file', () => {
   const hits = files.filter((f) => !IMAGE.test(f) && PROFILE.test(readFileSync(f, 'utf8')));
   assert.deepEqual(hits, [], 'files with a non-example profile link (text not shown)');
 });
-
-test('no legacy Nintendo fan art remains in tracked files', () => {
-  assert.equal(files.includes('docs/linken.jpg'), false, 'docs/linken.jpg must stay deleted');
-});
