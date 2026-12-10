@@ -312,6 +312,9 @@ test('all ui/*.{html,css,js} files enforce zero SVG, zero HTML sinks, zero em da
   assert.match(gameSrc, /LINKEN_HELPER_CMD/);
   assert.match(gameSrc, /getJson\('\/api\/post-log'\)/);
   assert.match(gameSrc, /I disagree\./);
+  assert.match(gameSrc, /saved\?\.outcome\?\.rareDrop/);
+  assert.doesNotMatch(gameSrc, /saved\?\.rareDrop/);
+  assert.match(mapSrc, /hitTargets\.push/);
   assert.match(html, /id="healthKeychain"/);
   assert.match(html, /id="rehearsalBtn"/);
   assert.match(html, /id="hookshotBtn"/);

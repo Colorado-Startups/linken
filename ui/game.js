@@ -271,8 +271,8 @@ window.addEventListener('DOMContentLoaded', async () => {
     try {
       const updated = await postJson('/api/game/act', { action: 'set_class', heroClass: e.target.value });
       renderHeroHeader(updated);
-      audio.playChime(saved?.rareDrop ? 'chest' : 'chime');
-      showXpToast(saved?.rareDrop ? '+40 XP Rare Drop!' : '+20 XP Logged!');
+      audio.playChime('chime');
+      showXpToast(updated?.hero?.className || 'Class Updated');
       refreshAll().catch(() => {});
     } catch (err) {
       const warn = byId('healthWarning');
@@ -427,8 +427,9 @@ window.addEventListener('DOMContentLoaded', async () => {
       if (saved?.summary && byId('postLogSummary')) {
         byId('postLogSummary').textContent = `${saved.summary.posts} Posts | ${saved.summary.rareDrops} Rare Drops`;
       }
-      audio.playChime(saved?.rareDrop ? 'chest' : 'chime');
-      showXpToast(saved?.rareDrop ? '+40 XP Rare Drop!' : '+20 XP Logged!');
+      const rare = Boolean(saved?.outcome?.rareDrop);
+      audio.playChime(rare ? 'chest' : 'chime');
+      showXpToast(rare ? '+40 XP Rare Drop!' : '+20 XP Logged!');
       refreshAll().catch(() => {});
     } catch (err) {
       showUiError('postLogSummary', err);

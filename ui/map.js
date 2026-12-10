@@ -10,10 +10,10 @@ import { createAudioController } from './audio.js';
 const DEFAULT_REGIONS = [
   { id: 'founders_forge', name: 'Forge', x: 16, y: 42, light: 0, beacons: 0, tab: 'forge' },
   { id: 'public_square', name: 'Square', x: 50, y: 26, light: 0, beacons: 0, tab: 'forge' },
-  { id: 'bridge_of_allies', name: 'Allies', x: 82, y: 42, light: 0, beacons: 0, tab: 'allies' },
+  { id: 'bridge_of_allies', name: 'Allies', x: 72, y: 34, light: 0, beacons: 0, tab: 'allies' },
   { id: 'trolls_ravine', name: 'Ravine', x: 24, y: 74, light: 0, beacons: 0, tab: 'arena' },
-  { id: 'whispering_inbox', name: 'Inbox', x: 76, y: 72, light: 0, beacons: 0, tab: 'dungeon' },
-  { id: 'guild_citadel', name: 'Citadel', x: 86, y: 56, light: 0, beacons: 0, tab: 'overworld' },
+  { id: 'whispering_inbox', name: 'Inbox', x: 74, y: 74, light: 0, beacons: 0, tab: 'dungeon' },
+  { id: 'guild_citadel', name: 'Citadel', x: 88, y: 54, light: 0, beacons: 0, tab: 'overworld' },
   { id: 'top_voice_lighthouse', name: 'Beacon', x: 50, y: 78, light: 0, beacons: 0, tab: 'codex' },
 ];
 
@@ -50,6 +50,7 @@ function drawPillLabel(ctx, text, x, y, lit) {
   ctx.textBaseline = 'middle';
   ctx.fillText(text, x, py + ph / 2 + 0.5);
   ctx.restore();
+  return { px, py, pw, ph };
 }
 
 export function createRealmMap(canvas, onRegionSelect) {
@@ -73,6 +74,7 @@ export function createRealmMap(canvas, onRegionSelect) {
   let moved = false;
   let lastX = 0;
   let lastY = 0;
+  let hitTargets = [];
 
   canvas.addEventListener('pointerdown', (e) => {
     dragging = true;
@@ -97,18 +99,34 @@ export function createRealmMap(canvas, onRegionSelect) {
   canvas.addEventListener('click', (e) => {
     if (moved) return;
     const rect = canvas.getBoundingClientRect();
-    const px = ((e.clientX - rect.left) / rect.width) * canvas.width;
-    const py = ((e.clientY - rect.top) / rect.height) * canvas.height;
+    const clickX = ((e.clientX - rect.left) / rect.width) * canvas.width;
+    const clickY = ((e.clientY - rect.top) / rect.height) * canvas.height;
     let best = null;
-    let bestDist = 48;
-    for (const r of regions) {
-      const c = posOf(r);
-      const nx = (c.x / 100) * canvas.width;
-      const ny = (c.y / 100) * canvas.height;
-      const d = Math.hypot(px - nx, py - ny);
-      if (d < bestDist) {
-        best = r;
-        bestDist = d;
+    for (let i = hitTargets.length - 1; i >= 0; i--) {
+      const t = hitTargets[i];
+      if (t.box && clickX >= t.box.px && clickX <= t.box.px + t.box.pw && clickY >= t.box.py && clickY <= t.box.py + t.box.ph) {
+        best = t.region;
+        break;
+      }
+    }
+    if (!best) {
+      let bestDist = 48;
+      for (const t of hitTargets) {
+        const d = Math.hypot(clickX - t.rx, clickY - t.ry);
+        if (d < bestDist) {
+          best = t.region;
+          bestDist = d;
+        }
+      }
+      if (!best) {
+        for (const r of regions) {
+          const c = posOf(r);
+          const d = Math.hypot(clickX - (c.x / 100) * canvas.width, clickY - (c.y / 100) * canvas.height);
+          if (d < bestDist) {
+            best = r;
+            bestDist = d;
+          }
+        }
       }
     }
     if (best) {
@@ -174,6 +192,7 @@ export function createRealmMap(canvas, onRegionSelect) {
     ctx.restore();
 
     // Floating 3D diorama islands & beacons
+    hitTargets = [];
     for (const r of regions) {
       const c = posOf(r);
       const rx = (c.x / 100) * w + panX * 0.55;
@@ -207,7 +226,8 @@ export function createRealmMap(canvas, onRegionSelect) {
         ctx.drawImage(sprites.chest, rx + 8, ry - 24, 24, 24);
       }
 
-      drawPillLabel(ctx, SHORT_NAMES.get(r.id) || r.name, rx, ry + 18, lit || active);
+      const box = drawPillLabel(ctx, SHORT_NAMES.get(r.id) || r.name, rx, ry + 18, lit || active);
+      hitTargets.push({ region: r, rx, ry, box });
     }
 
     // Smoothly glide Linken hero medallion + orbiting fairy orb to focused island
