@@ -67,6 +67,23 @@ window.addEventListener('DOMContentLoaded', async () => {
         audio.playChime();
       });
       renderCompassAndLog(hud);
+    } else {
+      getJson('/api/post-log').then((p) => {
+        const sum = byId('postLogSummary');
+        if (sum && p?.summary) sum.textContent = `${p.summary.posts} Posts | ${p.summary.rareDrops} Rare Drops`;
+        const rows = byId('postLogRows');
+        if (rows) {
+          clearNode(rows);
+          for (const item of p?.entries || []) {
+            rows.appendChild(el('tr', {},
+              el('td', { className: 'mono', textContent: item.time }),
+              el('td', { textContent: item.title }),
+              el('td', { textContent: item.pillar }),
+              el('td', { className: 'mono', textContent: `${item.impressions} / ${item.comments} / ${item.reactions}` }),
+            ));
+          }
+        }
+      }).catch(() => {});
     }
     if (game) {
       renderHeroHeader(game);
@@ -152,36 +169,46 @@ window.addEventListener('DOMContentLoaded', async () => {
     }
   }
 
+  function makeCopyButton(label, text) {
+    const btn = el('button', {
+      className: 'btn-secondary',
+      type: 'button',
+      textContent: label,
+      onClick: async () => {
+        if (!navigator.clipboard?.writeText || !text) {
+          btn.textContent = 'Copy Manually';
+          setTimeout(() => { btn.textContent = label; }, 1500);
+          return;
+        }
+        try {
+          await navigator.clipboard.writeText(text);
+          btn.textContent = 'Copied';
+          setTimeout(() => { btn.textContent = label; }, 1500);
+        } catch {
+          btn.textContent = 'Copy Failed';
+          setTimeout(() => { btn.textContent = label; }, 1500);
+        }
+      },
+    });
+    return btn;
+  }
+
   function renderHosts(hosts) {
     const grid = byId('hostRecipesGrid');
     if (!grid) return;
     clearNode(grid);
     for (const h of hosts) {
-      const cmd = h.stdioCli || h.remoteCli || h.stdioConfig || h.remoteConfig || h.deeplink || '';
-      const copyBtn = el('button', {
-        className: 'btn-secondary',
-        type: 'button',
-        textContent: 'Copy Recipe',
-        onClick: async () => {
-          if (!navigator.clipboard?.writeText || !cmd) {
-            copyBtn.textContent = 'Copy Manually';
-            setTimeout(() => { copyBtn.textContent = 'Copy Recipe'; }, 1500);
-            return;
-          }
-          try {
-            await navigator.clipboard.writeText(cmd);
-            copyBtn.textContent = 'Copied';
-            setTimeout(() => { copyBtn.textContent = 'Copy Recipe'; }, 1500);
-          } catch {
-            copyBtn.textContent = 'Copy Failed';
-            setTimeout(() => { copyBtn.textContent = 'Copy Recipe'; }, 1500);
-          }
-        },
-      });
-      grid.appendChild(el('div', { className: 'stat' },
-        el('div', { className: 'panel-head' }, el('strong', { textContent: `${h.name}${h.configPath ? ` (${h.configPath})` : ''}` }), copyBtn),
-        el('pre', { className: 'code-box', textContent: cmd }),
-      ));
+      const cfg = h.stdioConfig || h.remoteConfig || h.deeplink || '';
+      const cli = h.stdioCli || h.remoteCli || '';
+      const card = el('div', { className: 'stat' },
+        el('div', { className: 'panel-head' }, el('strong', { textContent: `${h.name}${h.configPath ? ` (${h.configPath})` : ''}` }), makeCopyButton('Copy Config', cfg)),
+        el('pre', { className: 'code-box', textContent: cfg }),
+      );
+      if (cli) {
+        card.appendChild(el('div', { className: 'panel-head' }, el('span', { className: 'muted', textContent: 'CLI Command' }), makeCopyButton('Copy CLI', cli)));
+        card.appendChild(el('pre', { className: 'code-box', textContent: cli }));
+      }
+      grid.appendChild(card);
     }
   }
 
@@ -369,7 +396,7 @@ window.addEventListener('DOMContentLoaded', async () => {
         byId('postLogSummary').textContent = `${saved.summary.posts} Posts | ${saved.summary.rareDrops} Rare Drops`;
       }
       audio.playChime();
-      refreshAll().catch(() => { getJson('/api/post-log').then((p) => renderCompassAndLog({ postLog: p })).catch(() => {}); });
+      refreshAll().catch(() => {});
     } catch (err) {
       showUiError('postLogSummary', err);
     } finally {

@@ -302,7 +302,8 @@ test('all ui/*.{html,css,js} files enforce zero SVG, zero HTML sinks, zero em da
   assert.match(gameSrc, /m\.trap \? 1 : 0/);
   assert.match(gameSrc, /Promise\.allSettled/);
   assert.match(gameSrc, /data-tab-panel="dungeon"/);
-  assert.match(gameSrc, /h\.stdioCli \|\| h\.remoteCli/);
+  assert.match(gameSrc, /h\.stdioConfig \|\| h\.remoteConfig/);
+  assert.match(gameSrc, /getJson\('\/api\/post-log'\)/);
   assert.match(gameSrc, /I disagree\./);
   assert.match(html, /id="healthKeychain"/);
   assert.match(html, /id="rehearsalBtn"/);
