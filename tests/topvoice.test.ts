@@ -85,6 +85,7 @@ test('auditProfileCoherence matches mission terms in the profile and names the m
   assert.equal(blank.matchedTerms.length, 0);
   assert.ok(blank.missingTerms.includes('shopbot'));
   assert.ok(blank.suggestions.length > 0);
+  assert.equal(blank.score, 0);
   assert.ok(blank.score < strong.score);
   const unconfigured = auditProfileCoherence({ headline: 'anything' }, {});
   assert.equal(unconfigured.score, 0);
@@ -186,7 +187,7 @@ test('parseExport attaches ownerProfile and shareDates when present, and omits t
   assert.equal(bare.ownerProfile, undefined);
   assert.equal(bare.shareDates, undefined);
 
-  const profile = 'First Name,Last Name,Headline,Summary,Industry\nPaul,Example,Founder building open local autonomy,We build small factory robots.,Industrial Automation\n';
+  const profile = 'First Name,Last Name,Headline,Summary,Industry\nOlive,Owner,Founder building open local autonomy,We build small factory robots.,Industrial Automation\n';
   const shares = 'Date,ShareLink,ShareCommentary,SharedUrl,MediaUrl,Visibility\n2026-02-10 09:00:00 UTC,https://example.com/1,note,,,PUBLIC\n2026-01-15 09:00:00 UTC,https://example.com/2,note,,,PUBLIC\n2026-02-10 12:00:00 UTC,https://example.com/3,duplicate day,,,PUBLIC\nnot a date,https://example.com/4,bad row,,,PUBLIC\n';
   const full = parseExport(
     new Map([
@@ -203,7 +204,7 @@ test('parseExport attaches ownerProfile and shareDates when present, and omits t
   const emptyProfile = parseExport(
     new Map([
       ['connections.csv', connections],
-      ['profile.csv', 'First Name,Last Name,Headline,Summary,Industry\nPaul,Example,,,\n'],
+      ['profile.csv', 'First Name,Last Name,Headline,Summary,Industry\nOlive,Owner,,,\n'],
       ['shares.csv', 'Date,ShareLink\n\n'],
     ]),
   );
@@ -224,7 +225,7 @@ for (const [store, make] of STORES) {
       const parsed = parseExport(
         new Map([
           ['connections.csv', 'First Name,Last Name,URL,Email Address,Company,Position,Connected On\nAnn,Example,https://www.linkedin.com/in/example-ann,,Acme,Founder,1 Jan 2020\n'],
-          ['profile.csv', 'First Name,Last Name,Headline,Summary,Industry\nPaul,Example,Founder building open local autonomy,We build ShopBot for small factories.,Industrial Automation\n'],
+          ['profile.csv', 'First Name,Last Name,Headline,Summary,Industry\nOlive,Owner,Founder building open local autonomy,We build ShopBot for small factories.,Industrial Automation\n'],
           [
             'shares.csv',
             [

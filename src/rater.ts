@@ -120,9 +120,14 @@ function addKeepRows(keep: Keep, text: string): void {
 export function loadKeep(rules: Rules, given?: Files): Keep {
   const keep: Keep = { urls: new Set(), emails: new Set(), names: new Set() };
   for (const file of rules.keep_files) {
-    const text = given ? given.read(given.named(file)) : readFileSync(file, 'utf8');
-    if (text === null) throw new LinkError(`Keep file ${given!.where(file)} does not exist.`);
-    addKeepRows(keep, text);
+    if (given) {
+      const name = given.named(file);
+      const text = given.read(name);
+      if (text === null) throw new LinkError(`Keep file ${given.where(name)} does not exist.`);
+      addKeepRows(keep, text);
+    } else {
+      addKeepRows(keep, readFileSync(file, 'utf8'));
+    }
   }
   return keep;
 }

@@ -68,7 +68,7 @@ export function auditProfileCoherence(
   }
   if ((input.headline ?? '').trim() === '') suggestions.push('Write a headline first: it is the one line every reader and editor sees.');
   const coverage = matchedTerms.length / Math.min(terms.length, 8);
-  const score = clamp(15 + coverage * 85);
+  const score = matchedTerms.length === 0 ? 0 : clamp(15 + coverage * 85);
   if (missingTerms.length > 0) {
     const key = missingTerms.slice(0, 3);
     suggestions.push(`Work ${key.map((t) => `"${t}"`).join(', ')} into your headline or About section, in your own words.`);
@@ -111,11 +111,12 @@ export function computeTopVoiceRadar(config: StateConfig, now = new Date()): Top
     'Original Voice',
     voiceScore,
     `${voice !== null && voice.trim().length > 0 ? 'voice.md loaded' : 'no voice.md'}, ${beaconAvg?.n ?? 0} beacons averaging ${Math.round(beaconAvg?.avg ?? 0)}, ${polished} polished drafts`,
-    voice === null ? 'Write voice.md so every draft sounds like you, not the model.' : 'Run post_analyze on your next draft and polish it to ready.',
+    voice === null || voice.trim().length === 0 ? 'Write voice.md so every draft sounds like you, not the model.' : 'Run post_analyze on your next draft and polish it to ready.',
   );
 
   // 2. Niche authority: a configured mission, distinct lit regions, logged outcomes and rare drops.
-  const missionTerms = extractMissionTerms(loadMissionProfile(files));
+  const mission = loadMissionProfile(files);
+  const missionTerms = extractMissionTerms(mission);
   const litRegions = game.regions.filter((r) => r.light > 0).length;
   const ledger = readOutcomeLedger(config);
   const authorityScore =
@@ -189,7 +190,7 @@ export function computeTopVoiceRadar(config: StateConfig, now = new Date()): Top
   const auditAgeDays = auditedAt === null ? null : (now.getTime() - new Date(auditedAt).getTime()) / dayMs;
   const auditScore = auditAgeDays === null ? 0 : auditAgeDays <= 7 ? 50 : auditAgeDays <= 30 ? 30 : 10;
   const exportProfile = readDoc<{ headline?: string; summary?: string }>(config, 'export-profile', () => ({}));
-  const coherence = auditProfileCoherence({ headline: exportProfile.headline, summary: exportProfile.summary }, missionTerms.length > 0 ? loadMissionProfile(files) : {});
+  const coherence = auditProfileCoherence({ headline: exportProfile.headline, summary: exportProfile.summary }, missionTerms.length > 0 ? mission : {});
   const coherenceScore = auditScore + (exportProfile.headline !== undefined || exportProfile.summary !== undefined ? Math.round(coherence.score / 2) : 0);
   const profileCoherence = pillar(
     'profile_coherence',

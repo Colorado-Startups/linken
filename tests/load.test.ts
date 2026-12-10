@@ -12,7 +12,7 @@ import type { Config } from '../src/core.ts';
 import { parseExport, readsFile, type Parsed, type Thread } from '../src/export.ts';
 import { loadBegin, loadFinish, loadParsed, loadRows, loadStatus, type Finished, type Saved } from '../src/load.ts';
 import { loadKeep, loadRules } from '../src/rater.ts';
-import { durableSql, metaOf, readDoc, setMeta, sqlFiles, stateOf, StateCorruptError, writeDoc } from '../src/state.ts';
+import { durableSql, filesOf, metaOf, readDoc, setMeta, sqlFiles, stateOf, StateCorruptError, writeDoc } from '../src/state.ts';
 import { readConnections, removalEvents } from '../src/store.ts';
 import { writeBigExport } from './big-export.ts';
 import { fakeDurableStorage } from './fake-durable.ts';
@@ -253,7 +253,7 @@ test('chunked load and loadParsed commit export-profile and export-baseline on c
   assert.throws(() => loadBegin(config, ENV, { people: 0, threads: 0, has: { company: true, position: true }, shareDates: ['2026-02-30'] }), /YYYY-MM-DD/);
 
   const connections = 'First Name,Last Name,URL,Email Address,Company,Position,Connected On\nAnn,Example,https://www.linkedin.com/in/example-ann,,Acme,Founder,1 Jan 2020\nBen,Example,https://www.linkedin.com/in/example-ben,,Acme,Engineer,2 Jan 2020\n';
-  const profile = 'First Name,Last Name,Headline,Summary,Industry\nPaul,Example,Founder building open local autonomy,Small factory robots,Robotics\n';
+  const profile = 'First Name,Last Name,Headline,Summary,Industry\nOlive,Owner,Founder building open local autonomy,Small factory robots,Robotics\n';
   const shares = 'Date,ShareLink,ShareCommentary\n2026-02-10 09:00:00 UTC,https://example.com/1,note\n2026-02-15 09:00:00 UTC,https://example.com/2,note\n';
   const parsed = parseExport(new Map([['connections.csv', connections], ['profile.csv', profile], ['shares.csv', shares]]));
 
@@ -295,7 +295,7 @@ test('chunked load and loadParsed commit export-profile and export-baseline on c
   // loadParsed commits the latest export-profile and export-baseline as well.
   const updated = parseExport(new Map([
     ['connections.csv', connections],
-    ['profile.csv', 'First Name,Last Name,Headline,Summary,Industry\nPaul,Example,Updated headline,Updated summary,Automation\n'],
+    ['profile.csv', 'First Name,Last Name,Headline,Summary,Industry\nOlive,Owner,Updated headline,Updated summary,Automation\n'],
     ['shares.csv', 'Date,ShareLink\n2026-03-01 09:00:00 UTC,https://example.com/3\n'],
   ]));
   assert.equal(loadParsed(config, ENV, updated).done, true);
@@ -326,4 +326,11 @@ test('loadKeep reads keep_files through sqlFiles inside durableSql and rates loa
   assert.equal(byUrl.get('https://www.linkedin.com/in/example-kept')?.tier, 'PROTECTED');
   assert.equal(byUrl.get('https://www.linkedin.com/in/example-kept')?.reason, 'keeplist');
   assert.equal(byUrl.get('https://www.linkedin.com/in/example-other')?.tier, 'REMOVE');
+
+  const nodeConfig = liveConfig(tempDir());
+  const nodeFiles = filesOf(nodeConfig);
+  assert.throws(
+    () => loadKeep({ ...rules, keep_files: ['missing-relative-keep.csv'] }, nodeFiles),
+    (err: unknown) => err instanceof Error && err.message.includes(join(process.cwd(), 'missing-relative-keep.csv')) && !err.message.includes(nodeConfig.home),
+  );
 });

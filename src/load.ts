@@ -115,7 +115,7 @@ function ownerProfileOf(v: unknown): OwnerProfile | undefined {
     if (!isText(value)) throw new LinkError(`ownerProfile.${key} must be a string.`);
     out[key] = value;
   }
-  return out;
+  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 function shareDatesOf(v: unknown): string[] | undefined {
