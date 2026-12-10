@@ -285,6 +285,7 @@ test('all ui/*.{html,css,js} files enforce zero SVG, zero HTML sinks, zero em da
   assert.match(domSrc, /t\.triage\?\.cat/);
   assert.match(domSrc, /t\.triage\?\.move/);
   assert.equal(parseCountInput('1,200', 'Views'), 1200);
+  assert.equal(parseCountInput('1,00,000', 'Views'), 100000);
   assert.equal(parseCountInput('12 000', 'Views'), 12000);
   assert.equal(parseCountInput('', 'Views'), 0);
   assert.equal(parseCountInput('   ', 'Views'), 0);
@@ -292,6 +293,7 @@ test('all ui/*.{html,css,js} files enforce zero SVG, zero HTML sinks, zero em da
   assert.throws(() => parseCountInput(',', 'Likes'), /whole number/);
   assert.throws(() => parseCountInput('12abc', 'Views'), /whole number/);
   assert.match(mapSrc, /if \(settled\) return/);
+  assert.match(mapSrc, /m\.trap \? 1 : 0/);
   assert.match(mapSrc, /disabled = disabled/);
   assert.match(html, /id="healthKeychain"/);
   assert.match(html, /id="rehearsalBtn"/);

@@ -235,7 +235,7 @@ export function renderInboxTable(threads, onSelect) {
 export function parseCountInput(raw, label) {
   const trimmed = String(raw ?? '').trim();
   if (!trimmed) return 0;
-  if (!/^(?:\d+|\d{1,3}(?:,\d{3})+|\d{1,3}(?:\s\d{3})+)$/.test(trimmed)) {
+  if (!/^(?:\d+|\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})+,\d{3}|\d{1,3}(?:\s\d{3})+)$/.test(trimmed)) {
     throw new Error(`${label} must be a whole number.`);
   }
   return Number(trimmed.replace(/[\s,]+/g, ''));

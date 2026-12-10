@@ -218,12 +218,12 @@ function wireBasicControls(audio, refresh) {
           onClick: async () => {
             if (settled) return;
             try {
-              hp = Math.max(0, hp + m.hpDelta);
+              hp = Math.max(m.trap ? 1 : 0, hp + m.hpDelta);
               byId('bossHpVal').textContent = String(hp);
               byId('bossHpBar').style.width = `${hp}%`;
               byId('trollReply').value = m.reply;
               byId('commentOut').textContent = m.note;
-              if (hp === 0) {
+              if (!m.trap && hp === 0) {
                 settled = true;
                 setMovesDisabled(true);
               }
