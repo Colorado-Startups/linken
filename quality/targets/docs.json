@@ -48,6 +48,14 @@
           ]
         },
         {
+          "doc": "skills/linken-play/SKILL.md",
+          "area": [
+            "src/game.ts",
+            "src/guides.ts",
+            "src/hosts.ts"
+          ]
+        },
+        {
           "doc": ".agents/skills/linken-post/SKILL.md",
           "area": [
             "src/linkedin.ts",
@@ -91,6 +99,14 @@
           ]
         },
         {
+          "doc": ".agents/skills/linken-play/SKILL.md",
+          "area": [
+            "src/game.ts",
+            "src/guides.ts",
+            "src/hosts.ts"
+          ]
+        },
+        {
           "doc": "docs/connections.md",
           "area": [
             "src/archive.ts",
@@ -118,6 +134,7 @@
             "src/gates.ts",
             "src/server.ts",
             "src/session.ts",
+            "src/hosts.ts",
             ".claude-plugin/plugin.json"
           ]
         },

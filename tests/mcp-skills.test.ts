@@ -6,9 +6,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createMcpHandler } from '@modelcontextprotocol/server';
 import { fakeLinkedIn, liveConfig } from './fake-linkedin.ts';
+import { CODEX_GUIDES } from '../src/guides.ts';
 import { buildServer, serverSkills, SKILLS_DIR } from '../src/server.ts';
 
-const NAMES = ['linken-cleanup', 'linken-groups', 'linken-grow', 'linken-inbox', 'linken-post', 'linken-replies'];
+const NAMES = ['linken-cleanup', 'linken-groups', 'linken-grow', 'linken-inbox', 'linken-play', 'linken-post', 'linken-replies'];
 
 async function rpc(env: Record<string, string | undefined>, method: string, params: Record<string, unknown> = {}) {
   const skills = await serverSkills(env);
@@ -39,6 +40,15 @@ test('resources/read returns a SKILL.md exactly as it is in the repo', async () 
   const out = await rpc({}, 'resources/read', { uri: 'skill://linken-post/SKILL.md' });
   assert.equal(out.error, undefined, JSON.stringify(out.error));
   assert.equal(out.result.contents[0].text, readFileSync(`${SKILLS_DIR}/linken-post/SKILL.md`, 'utf8'));
+
+  const play = await rpc({}, 'resources/read', { uri: 'skill://linken-play/SKILL.md' });
+  assert.equal(play.error, undefined, JSON.stringify(play.error));
+  const playText = play.result.contents[0].text as string;
+  for (const guide of CODEX_GUIDES) {
+    assert.ok(playText.includes(guide.title), `missing bundled guide title: ${guide.title}`);
+    for (const step of guide.steps) assert.ok(playText.includes(step), `missing bundled step: ${step}`);
+    for (const item of guide.checklist) assert.ok(playText.includes(item), `missing bundled checklist item: ${item}`);
+  }
 });
 
 test('an unknown skill is invalid params, and the tools are still there', async () => {
