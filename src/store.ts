@@ -158,8 +158,10 @@ export function connectionsByUrl(config: Config, urls: string[]): Map<string, Co
     if (existing === undefined) {
       byUrl.set(row.url, parsed);
     } else {
-      if (existing.mark === undefined && parsed.mark !== undefined) existing.mark = parsed.mark;
-      if (existing.state === undefined && parsed.state !== undefined) existing.state = parsed.state;
+      if (existing.mark === undefined && existing.state === undefined) {
+        if (parsed.mark !== undefined) existing.mark = parsed.mark;
+        if (parsed.state !== undefined) existing.state = parsed.state;
+      }
       if (existing.note === undefined && parsed.note !== undefined) existing.note = parsed.note;
     }
   }
@@ -176,6 +178,13 @@ export function writeConnections(config: Config, rows: Connection[], derive: Der
 export function connectionAt(config: Config, url: string): { id: number; c: Connection } | undefined {
   const row = loaded(config).all<{ id: number; data: string }>('SELECT id, data FROM connections WHERE url = ? ORDER BY id LIMIT 1', url)[0];
   return row && { id: row.id, c: parse(config, row.data) };
+}
+
+/** All stored connections with this profile URL, and their row ids, in export order. */
+export function connectionsAt(config: Config, url: string): { id: number; c: Connection }[] {
+  return loaded(config)
+    .all<{ id: number; data: string }>('SELECT id, data FROM connections WHERE url = ? ORDER BY id', url)
+    .map((row) => ({ id: row.id, c: parse(config, row.data) }));
 }
 
 /** Saves one connection after a mark, with its level under `rules`. Its job, and so its ally matches, do not change. */

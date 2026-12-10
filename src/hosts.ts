@@ -234,6 +234,7 @@ export function buildHostRecipes(mcpUrl?: string): HostRecipe[] {
           linken: {
             type: 'local',
             command: ['npx', '-y', 'linken'],
+            environment: {},
           },
         },
       }),

@@ -70,12 +70,16 @@ export function hostRequest(address: string, request: Record<string, unknown>, w
     socket.on('end', () =>
       settle(() => {
         if (text === '') return reject(new LinkError(HOST_LOST));
+        let answer: unknown;
         try {
-          JSON.parse(text);
-          parse(text);
+          answer = JSON.parse(text);
         } catch {
-          reject(new LinkError(HOST_LOST));
+          return reject(new LinkError(HOST_LOST));
         }
+        if (answer === null || typeof answer !== 'object' || Array.isArray(answer)) {
+          return reject(new LinkError('The Linken app gave an answer Linken could not read. Update Linken and the app to the same release.'));
+        }
+        resolve(answer as Answer);
       }),
     );
     socket.on('error', (error: NodeJS.ErrnoException) => {
