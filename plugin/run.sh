@@ -3,8 +3,11 @@
 # Plugin entrypoint: resolves Node >= 26 across macOS GUI/Homebrew paths and installs production deps synchronously on
 # first run so the server never races SessionStart.
 set -eu
-root=$1
-data=$2
+root=${1:-$(cd "$(dirname "$0")/.." && pwd)}
+data=${2:-}
+case "$data" in
+  ""|*PLUGIN_DATA*) data="${HOME:-/tmp}/.cache/linken-plugin" ;;
+esac
 
 NODE="${LINKEN_NODE:-}"
 if [ -z "$NODE" ]; then

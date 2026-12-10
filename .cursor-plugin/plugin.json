@@ -1,0 +1,11 @@
+{
+  "name": "linken",
+  "displayName": "Linken",
+  "description": "LinkedIn MCP server, 7 workflow skills, and Lightbringer HUD behind your approval gate.",
+  "author": { "name": "Colorado Startups" },
+  "homepage": "https://github.com/Colorado-Startups/linken",
+  "repository": "https://github.com/Colorado-Startups/linken",
+  "license": "Apache-2.0",
+  "keywords": ["linkedin", "mcp", "skills"],
+  "skills": "./skills/"
+}

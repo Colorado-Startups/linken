@@ -48,7 +48,16 @@ ollmcp mcp add --transport http linken https://linken.example.com/mcp
 ollmcp mcp add linken -- npx -y linken
 ```
 
-For Claude Desktop, open **Customize -> Connectors -> Add custom connector** for remote OAuth, or run `/plugin install linken --marketplace Colorado-Startups/linken` in Claude Code / Cowork. Open the local Linken 3D Studio HUD anytime with `npx linken ui` (`http://127.0.0.1:4173`).
+For Claude Desktop, open **Customize -> Connectors -> Add custom connector** for remote OAuth, drag `linken-v*.mcpb` into **Settings -> Extensions**, or run `/plugin install linken --marketplace Colorado-Startups/linken` in Claude Code / Cowork. Open the local Linken 3D Studio HUD anytime with `npx linken ui` (`http://127.0.0.1:4173`).
+
+## Universal Bundle (`.mcpb` + Agent Plugins 1.0.0)
+
+Run `npm run bundle:plugin` to emit a self-contained universal bundle under `dist/` that packages MCP server, 7 workflow skills, HUD, and connectors together while stripping contributor `AGENTS.md` / `CLAUDE.md` rules:
+
+| Artifact | Target Clients | Contents |
+| --- | --- | --- |
+| `dist/linken-v<ver>.mcpb` | Claude Desktop (one-click Extension) | `manifest.json` (v0.3), `icon.png`, `plugin/run.sh`, `src/`, `skills/` |
+| `dist/linken-plugin/` | Agent Plugins 1.0.0 (`plugin.json` + `mcp.json`), Claude, Cursor, Devin, Antigravity, Zed, OpenCode, Goose, Ollama, Microsoft Copilot | `plugin.json`, `mcp.json`, `.claude-plugin/`, `.cursor-plugin/`, all 7 `skills/` |
 
 ## Standard `mcpServers.linken` JSON (Devin, Claude, Antigravity, Ollama, Microsoft Copilot)
 

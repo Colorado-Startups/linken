@@ -1,0 +1,140 @@
+// SPDX-License-Identifier: Apache-2.0
+// Builds a self-contained universal cross-host Linken plugin folder (Agent Plugins 1.0.0 + Claude/Cursor)
+// and an Anthropic Desktop Extensions (.mcpb) archive, strictly excluding AGENTS.md and CLAUDE.md (#224).
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { crc32, deflateRawSync } from 'node:zlib';
+
+const DEFAULT_ROOT = fileURLToPath(new URL('..', import.meta.url));
+const EXCLUDED_BASENAMES = new Set(['AGENTS.md', 'CLAUDE.md', 'node_modules', '.git', '.DS_Store']);
+const COPY_ITEMS = [
+  'plugin.json', 'mcp.json', '.claude-plugin', '.cursor-plugin',
+  'skills', 'plugin', 'src', 'trusted', 'templates', 'ui', 'hooks',
+  'package.json', 'package-lock.json', 'LICENSE', 'README.md',
+];
+
+function stripExcluded(dir) {
+  for (const ent of readdirSync(dir, { withFileTypes: true })) {
+    const p = join(dir, ent.name);
+    if (EXCLUDED_BASENAMES.has(ent.name)) rmSync(p, { recursive: true, force: true });
+    else if (ent.isDirectory()) stripExcluded(p);
+  }
+}
+
+function collectFiles(root, base = root, out = []) {
+  for (const name of readdirSync(root).sort()) {
+    if (EXCLUDED_BASENAMES.has(name)) continue;
+    const abs = join(root, name);
+    const st = statSync(abs);
+    if (st.isDirectory()) collectFiles(abs, base, out);
+    else if (st.isFile()) out.push({ rel: relative(base, abs).replace(/\\/g, '/'), data: readFileSync(abs), mode: st.mode });
+  }
+  return out;
+}
+
+function writeZipFile(outPath, files) {
+  const localParts = [];
+  const centralParts = [];
+  let offset = 0;
+  for (const { rel, data, mode = 0o644 } of files) {
+    const nameBuf = Buffer.from(rel, 'utf8');
+    const raw = Buffer.isBuffer(data) ? data : Buffer.from(data);
+    const comp = deflateRawSync(raw);
+    const crc = crc32(raw) >>> 0;
+    const extAttr = (((0o100000 | (mode & 0o777)) << 16) >>> 0);
+
+    const lh = Buffer.alloc(30);
+    lh.writeUInt32LE(0x04034b50, 0);
+    lh.writeUInt16LE(20, 4);
+    lh.writeUInt16LE(0x0800, 6);
+    lh.writeUInt16LE(8, 8);
+    lh.writeUInt32LE(crc, 14);
+    lh.writeUInt32LE(comp.length, 18);
+    lh.writeUInt32LE(raw.length, 22);
+    lh.writeUInt16LE(nameBuf.length, 26);
+
+    const ch = Buffer.alloc(46);
+    ch.writeUInt32LE(0x02014b50, 0);
+    ch.writeUInt16LE(0x0314, 4);
+    ch.writeUInt16LE(20, 6);
+    ch.writeUInt16LE(0x0800, 8);
+    ch.writeUInt16LE(8, 10);
+    ch.writeUInt32LE(crc, 16);
+    ch.writeUInt32LE(comp.length, 20);
+    ch.writeUInt32LE(raw.length, 24);
+    ch.writeUInt16LE(nameBuf.length, 28);
+    ch.writeUInt32LE(extAttr, 38);
+    ch.writeUInt32LE(offset, 42);
+
+    localParts.push(lh, nameBuf, comp);
+    centralParts.push(ch, nameBuf);
+    offset += 30 + nameBuf.length + comp.length;
+  }
+  const cd = Buffer.concat(centralParts);
+  const eo = Buffer.alloc(22);
+  eo.writeUInt32LE(0x06054b50, 0);
+  eo.writeUInt16LE(files.length, 8);
+  eo.writeUInt16LE(files.length, 10);
+  eo.writeUInt32LE(cd.length, 12);
+  eo.writeUInt32LE(offset, 16);
+  writeFileSync(outPath, Buffer.concat([...localParts, cd, eo]));
+}
+
+export function buildPluginBundle({ rootDir = DEFAULT_ROOT, outDir = join(DEFAULT_ROOT, 'dist') } = {}) {
+  const root = resolve(rootDir);
+  const out = resolve(outDir);
+  const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+  const pluginDir = join(out, 'linken-plugin');
+  const mcpbPath = join(out, `linken-v${pkg.version}.mcpb`);
+
+  rmSync(pluginDir, { recursive: true, force: true });
+  mkdirSync(pluginDir, { recursive: true });
+  for (const item of COPY_ITEMS) {
+    const src = join(root, item);
+    if (existsSync(src)) cpSync(src, join(pluginDir, item), { recursive: true });
+  }
+  stripExcluded(pluginDir);
+  if (existsSync(join(pluginDir, 'plugin/run.sh'))) chmodSync(join(pluginDir, 'plugin/run.sh'), 0o755);
+  if (existsSync(join(pluginDir, 'plugin/deps.sh'))) chmodSync(join(pluginDir, 'plugin/deps.sh'), 0o755);
+
+  const manifest = {
+    manifest_version: '0.3',
+    name: 'linken',
+    display_name: 'Linken',
+    version: pkg.version,
+    description: 'LinkedIn MCP server, 7 workflow skills, and Lightbringer HUD behind your approval gate.',
+    author: { name: 'Colorado Startups', url: 'https://github.com/Colorado-Startups' },
+    repository: { type: 'git', url: 'https://github.com/Colorado-Startups/linken' },
+    homepage: 'https://github.com/Colorado-Startups/linken',
+    license: 'Apache-2.0',
+    icon: 'icon.png',
+    server: {
+      type: 'node',
+      entry_point: 'src/server.ts',
+      mcp_config: {
+        command: '/bin/sh',
+        args: ['${__dirname}/plugin/run.sh', '${__dirname}', '${__dirname}/.data'],
+        env: {
+          LINKEN_HELPER_CMD: '["/bin/sh","-c","LINKEDIN_ACCESS_TOKEN=\\"$(/usr/bin/security find-generic-password -s linken-linkedin -w)\\" exec /usr/local/bin/linken-linkedin"]',
+          LINKEN_MCP_SKILLS: '0',
+        },
+      },
+    },
+    skills: './skills/',
+  };
+
+  const files = collectFiles(pluginDir);
+  const iconSrc = join(root, 'ui/assets/art/hero-linken.png');
+  if (existsSync(iconSrc)) files.push({ rel: 'icon.png', data: readFileSync(iconSrc), mode: 0o644 });
+  files.push({ rel: 'manifest.json', data: Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`, 'utf8'), mode: 0o644 });
+  files.sort((a, b) => a.rel.localeCompare(b.rel));
+  writeZipFile(mcpbPath, files);
+  return { pluginDir, mcpbPath, version: pkg.version, fileCount: files.length };
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const outArg = process.argv[2] || join(DEFAULT_ROOT, 'dist');
+  const res = buildPluginBundle({ rootDir: DEFAULT_ROOT, outDir: outArg });
+  console.log(JSON.stringify(res, null, 2));
+}
