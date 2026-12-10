@@ -282,6 +282,12 @@ test('all ui/*.{html,css,js} files enforce zero SVG, zero HTML sinks, zero em da
   assert.ok(textareaMatch && !textareaMatch[1].includes('\\n'), 'default #postText must use real newlines');
   const mapSrc = readFileSync(new URL('../ui/map.js', import.meta.url), 'utf8');
   assert.match(mapSrc, /rotX\s*=\s*Math\.max/);
+  assert.match(mapSrc, /\/assets\/art\/realm-banner\.png/);
+  assert.match(mapSrc, /\/assets\/meshy\/island\.png/);
+  assert.match(mapSrc, /\/assets\/meshy\/orb\.png/);
+  const cssSrc = readFileSync(new URL('../ui/game.css', import.meta.url), 'utf8');
+  assert.match(cssSrc, /minmax\(0,\s*1fr\)/);
+  assert.match(cssSrc, /overflow-x:\s*clip/);
   const domSrc = readFileSync(new URL('../ui/dom.js', import.meta.url), 'utf8');
   assert.match(domSrc, /summary\.halted/);
   assert.match(domSrc, /t\.triage\?\.cat/);
