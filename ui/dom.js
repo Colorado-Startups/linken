@@ -1,0 +1,158 @@
+// SPDX-License-Identifier: Apache-2.0
+// Pure DOM helpers + L6a shell state bootstrap (zero HTML sinks, zero inline style strings).
+
+export const byId = (id) => document.getElementById(id);
+
+export function clearNode(node) {
+  if (!node) return;
+  while (node.firstChild) node.removeChild(node.firstChild);
+}
+
+export function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === undefined || v === null) continue;
+    if (k === 'className') node.className = String(v);
+    else if (k === 'textContent') node.textContent = String(v);
+    else if (k === 'disabled') node.disabled = Boolean(v);
+    else if (k === 'value') node.value = String(v);
+    else if (k.startsWith('on') && typeof v === 'function') node.addEventListener(k.slice(2).toLowerCase(), v);
+    else node.setAttribute(k, String(v));
+  }
+  for (const child of children) {
+    if (child === undefined || child === null || child === false) continue;
+    node.appendChild(typeof child === 'string' || typeof child === 'number' ? document.createTextNode(String(child)) : child);
+  }
+  return node;
+}
+
+export async function getJson(url) {
+  const res = await fetch(url);
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  return data;
+}
+
+export async function postJson(url, body) {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  return data;
+}
+
+export function badgeClass(level) {
+  if (level === 'danger') return 'badge danger';
+  if (level === 'warn') return 'badge warn';
+  return 'badge';
+}
+
+export function renderScoreRow(label, value, tone = 'emerald') {
+  const pct = Math.max(0, Math.min(100, Math.round(Number(value) || 0)));
+  const fill = el('div', { className: `bar-fill ${tone}` });
+  fill.style.width = `${pct}%`;
+  return el(
+    'div',
+    { className: 'score-row' },
+    el('span', { textContent: label }),
+    el('div', { className: 'bar-wrap' }, fill),
+    el('span', { className: 'mono', textContent: `${pct}` }),
+  );
+}
+
+export function setupViewTabs() {
+  const buttons = [...document.querySelectorAll('[data-tab-target]')];
+  const sections = [...document.querySelectorAll('[data-tab-panel]')];
+  const activate = (target) => {
+    for (const btn of buttons) {
+      btn.classList.toggle('active', btn.getAttribute('data-tab-target') === target);
+    }
+    for (const sec of sections) {
+      const match = sec.getAttribute('data-tab-panel') === target || target === 'all';
+      sec.classList.toggle('hidden', !match);
+    }
+  };
+  for (const btn of buttons) {
+    btn.addEventListener('click', () => activate(btn.getAttribute('data-tab-target')));
+  }
+  return { activate };
+}
+
+export function renderHeroHeader(game) {
+  const hero = game.hero || {};
+  const hearts = game.hearts || { current: 5, max: 5 };
+  const golden = game.goldenHour || { active: false, minutesLeft: 0 };
+  const cadence = game.cadence || { beacons: 0, targetMin: 2, targetMax: 4, weeklyStreak: 0 };
+
+  const titleEl = byId('heroTitleBadge');
+  if (titleEl) titleEl.textContent = `Lv ${hero.level ?? 1} ${hero.title || 'Spark Apprentice'}`;
+  const xpPill = byId('heroXpPill');
+  if (xpPill) xpPill.textContent = `${hero.xp ?? 0} / ${hero.nextLevelXp ?? 100} XP`;
+  const heartsPill = byId('rpgHeartsPill');
+  if (heartsPill) heartsPill.textContent = `Hearts ${hearts.current ?? 5}/${hearts.max ?? 5} | Flame ${cadence.beacons ?? 0}/${cadence.targetMax ?? 4}`;
+  const goldenPill = byId('goldenHourPill');
+  if (goldenPill) {
+    goldenPill.textContent = golden.active ? `Golden Hour ${golden.minutesLeft}m left` : 'Golden Hour idle';
+    goldenPill.className = badgeClass(golden.active ? 'ok' : 'warn');
+  }
+  const select = byId('heroClassSelect');
+  if (select && Array.isArray(game.heroClasses)) {
+    if (select.options.length === 0) {
+      for (const cls of game.heroClasses) {
+        select.appendChild(el('option', { value: cls.id, textContent: `${cls.name} (${cls.focusStat})` }));
+      }
+    }
+    if (hero.class) select.value = hero.class;
+  }
+}
+
+export function renderHealthSummary(hudState) {
+  const cap = hudState.summary?.capacity ?? { active: 0, remaining: 30000, removeQueue: 0 };
+  const activeEl = byId('statActive');
+  if (activeEl) activeEl.textContent = Number(cap.active || 0).toLocaleString();
+  const capBar = byId('capBar');
+  if (capBar) capBar.style.width = `${Math.min(100, ((Number(cap.active) || 0) / 30000) * 100).toFixed(1)}%`;
+  const headEl = byId('statHeadroom');
+  if (headEl) headEl.textContent = Number(cap.remaining ?? 30000).toLocaleString();
+  const pruneEl = byId('statPrune');
+  if (pruneEl) pruneEl.textContent = `Queue: ${cap.removeQueue ?? 0}`;
+  const inboxEl = byId('statInbox');
+  if (inboxEl) inboxEl.textContent = String(hudState.inbox?.waiting ?? 0);
+  const alliesEl = byId('statAllies');
+  if (alliesEl) alliesEl.textContent = String(hudState.allies?.totalEligible ?? 0);
+
+  const kc = hudState.health?.keychain;
+  const kcEl = byId('healthKeychain');
+  if (kcEl && kc) {
+    if (kc.status === 'configured') {
+      const days = kc.token_days_left ?? 60;
+      kcEl.className = badgeClass(days <= 7 ? 'danger' : days <= 14 ? 'warn' : 'ok');
+      kcEl.textContent = `Keychain: ${days}d left`;
+    } else {
+      kcEl.className = badgeClass('danger');
+      kcEl.textContent = 'Keychain: missing token';
+    }
+  }
+  const v = hudState.health?.voice;
+  const vEl = byId('healthVoice');
+  if (vEl && v) {
+    vEl.className = badgeClass(v.loaded ? 'ok' : 'warn');
+    vEl.textContent = v.loaded ? `voice.md: ${v.chars} chars` : 'voice.md: missing';
+  }
+  const mEl = byId('healthMode');
+  if (mEl && hudState.health) {
+    mEl.textContent = `${hudState.health.dryRun ? 'Dry-Run' : 'Live Gate'} | API ${hudState.health.apiVersion || ''}`;
+  }
+  const wEl = byId('healthWarning');
+  if (wEl) wEl.textContent = kc?.warning || '';
+
+  const m = hudState.mission || {};
+  const mText = byId('missionText');
+  if (mText) {
+    const parts = [m.company, m.mission, ...(m.products || []), ...(m.keywords || [])].filter(Boolean);
+    mText.textContent = parts.length ? parts.join(' | ') : 'Add mission.json in LINKEN_HOME to unlock Top Voice alignment scores.';
+  }
+}

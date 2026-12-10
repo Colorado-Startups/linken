@@ -9,7 +9,13 @@ import { commentCreate } from './comments.ts';
 import { connectionsSummary } from './connections.ts';
 import { LinkError, type Config, type Transport } from './core.ts';
 import type { Desk } from './desk.ts';
+import {
+  claimDailyQuest, completeGuide, HERO_CLASSES, readGameState, readQuestBoard, recordGameEvent,
+  recordProfileAudit, setHeroClass, type HeroClassId,
+} from './game.ts';
 import { peopleSuggest } from './grow.ts';
+import { getGuide, listGuides } from './guides.ts';
+import { buildHostRecipes } from './hosts.ts';
 import { inboxNext } from './inbox.ts';
 import { hostStoredAt } from './host.ts';
 import { osStoredAt, refuseToken, tokenExpiry, type StoredAt } from './linkedin.ts';
@@ -17,14 +23,26 @@ import { publishPost } from './publish.ts';
 import { repliesNext } from './replies.ts';
 import { API_VERSION } from './session.ts';
 import { filesOf, type Files } from './state.ts';
+import { auditProfileCoherence, computeTopVoiceRadar } from './topvoice.ts';
 import { appendOutcomeLedger, buildCompassPillars, buildTrollEncounter, extractHookshotUrls, readOutcomeLedger } from './ui-rpg.ts';
 
 type Env = Record<string, string | undefined>;
 const MAX_BODY = 32_768;
+const UI_ROOT = fileURLToPath(new URL('../ui', import.meta.url));
 const UI_HTML = new URL('../ui/index.html', import.meta.url);
 const BUNDLED_ASSETS = fileURLToPath(new URL('../ui/assets', import.meta.url));
+const UI_CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self'; connect-src 'self'";
+const STATIC_UI_FILES = new Map<string, string>([
+  ['/game.css', 'game.css'],
+  ['/dom.js', 'dom.js'],
+  ['/map.js', 'map.js'],
+  ['/audio.js', 'audio.js'],
+  ['/game.js', 'game.js'],
+]);
 
 const MIME: Record<string, string> = {
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
@@ -34,10 +52,35 @@ const MIME: Record<string, string> = {
   '.glb': 'model/gltf-binary',
 };
 
-/** Sends a JSON response with an explicit HTTP status. */
+/** Sends a JSON response with an explicit HTTP status and hardened headers. */
 function sendJson(res: ServerResponse, status: number, body: unknown): void {
-  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+  res.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
+    'referrer-policy': 'no-referrer',
+  });
   res.end(JSON.stringify(body));
+}
+
+/** Serves one top-level static UI file (`.css`/`.js`) strictly within `UI_ROOT`. */
+function serveStaticUiFile(pathname: string, res: ServerResponse): boolean {
+  const name = STATIC_UI_FILES.get(pathname);
+  if (!name) return false;
+  const target = resolve(UI_ROOT, name);
+  const mime = MIME[extname(name).toLowerCase()];
+  if (!target.startsWith(`${UI_ROOT}${sep}`) || !mime || !existsSync(target)) {
+    res.writeHead(404).end('Not found');
+    return true;
+  }
+  res.writeHead(200, {
+    'content-type': mime,
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
+    'referrer-policy': 'no-referrer',
+  });
+  res.end(readFileSync(target));
+  return true;
 }
 
 /** Reads at most MAX_BODY bytes of a JSON request body safely. */
@@ -108,7 +151,12 @@ function serveAsset(subpath: string, roots: string[], res: ServerResponse): void
   for (const root of roots) {
     const target = resolve(root, decoded);
     if (!target.startsWith(`${root}${sep}`) || !existsSync(target)) continue;
-    res.writeHead(200, { 'content-type': mime, 'cache-control': 'public, max-age=300' });
+    res.writeHead(200, {
+      'content-type': mime,
+      'cache-control': 'public, max-age=300',
+      'x-content-type-options': 'nosniff',
+      'referrer-policy': 'no-referrer',
+    });
     res.end(readFileSync(target));
     return;
   }
@@ -195,6 +243,60 @@ function handlePostLog(body: Record<string, unknown>, config: Config) {
   });
 }
 
+/** Applies one local Lightbringer game action requested by the HUD. */
+function handleGameAct(body: Record<string, unknown>, config: Config): Record<string, unknown> {
+  const action = typeof body.action === 'string' ? body.action : '';
+  const detail = typeof body.detail === 'string' ? body.detail.slice(0, 400) : undefined;
+  switch (action) {
+    case 'set_class': {
+      if (typeof body.heroClass !== 'string') throw new LinkError('heroClass is required.', 400);
+      return { ...setHeroClass(config, body.heroClass as HeroClassId), heroClasses: HERO_CLASSES };
+    }
+    case 'complete_guide': {
+      if (typeof body.guideId !== 'string') throw new LinkError('guideId is required.', 400);
+      const guide = getGuide(body.guideId);
+      return { ...completeGuide(config, body.guideId), guide };
+    }
+    case 'claim_quest': {
+      if (typeof body.questId !== 'string') throw new LinkError('questId is required.', 400);
+      return { ...claimDailyQuest(config, body.questId) };
+    }
+    case 'profile_audit': {
+      const headline = typeof body.headline === 'string' ? body.headline : undefined;
+      const summary = typeof body.summary === 'string' ? body.summary : undefined;
+      const audit = recordProfileAudit(config, detail);
+      return {
+        ...audit,
+        ...(headline !== undefined || summary !== undefined
+          ? { coherence: auditProfileCoherence({ headline, summary }, filesOf(config)) }
+          : {}),
+      };
+    }
+    case 'log_outcome': {
+      const ledger = handlePostLog(body, config);
+      const outcome = ledger.entries[0];
+      const event = recordGameEvent(config, {
+        kind: 'outcome_logged',
+        title: outcome.title,
+        rareDrop: outcome.rareDrop,
+        detail,
+      });
+      return { event, outcome, summary: ledger.summary };
+    }
+    case 'spar_win':
+    case 'bait_trap': {
+      return {
+        ...recordGameEvent(config, {
+          kind: action === 'spar_win' ? 'troll_spar_win' : 'troll_bait_trap',
+          detail,
+        }),
+      };
+    }
+    default:
+      throw new LinkError(`Unsupported game action "${action}".`, 400);
+  }
+}
+
 /** Handles POST HUD API requests. */
 async function handlePostApi(pathname: string, req: IncomingMessage, res: ServerResponse, config: Config): Promise<boolean> {
   if (pathname === '/api/analyze-post') return sendJson(res, 200, handleAnalyzePost(await readJsonBody(req), filesOf(config))), true;
@@ -202,6 +304,7 @@ async function handlePostApi(pathname: string, req: IncomingMessage, res: Server
   if (pathname === '/api/hookshot') return sendJson(res, 200, handleHookshot(await readJsonBody(req))), true;
   if (pathname === '/api/post-log') return sendJson(res, 200, handlePostLog(await readJsonBody(req), config)), true;
   if (pathname === '/api/practice-dispatch') return sendJson(res, 200, await runPracticeRehearsal(await readJsonBody(req), config)), true;
+  if (pathname === '/api/game/act') return sendJson(res, 200, handleGameAct(await readJsonBody(req), config)), true;
   return false;
 }
 
@@ -210,13 +313,24 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse, config: 
   const { pathname } = new URL(req.url ?? '/', 'http://127.0.0.1');
   if (req.method === 'GET') {
     if (pathname === '/') {
-      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+      res.writeHead(200, {
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-store',
+        'content-security-policy': UI_CSP,
+        'x-content-type-options': 'nosniff',
+        'referrer-policy': 'no-referrer',
+      });
       res.end(readFileSync(UI_HTML, 'utf8'));
       return;
     }
+    if (serveStaticUiFile(pathname, res)) return;
     if (pathname.startsWith('/assets/')) return serveAsset(pathname.slice('/assets/'.length), roots, res);
     if (pathname === '/api/state') return sendJson(res, 200, await collectHudState(config, env, roots, storedAt));
     if (pathname === '/api/post-log') return sendJson(res, 200, readOutcomeLedger(config));
+    if (pathname === '/api/game/state') return sendJson(res, 200, { ...readGameState(config), heroClasses: HERO_CLASSES });
+    if (pathname === '/api/game/quests') return sendJson(res, 200, readQuestBoard(config));
+    if (pathname === '/api/game/guides') return sendJson(res, 200, { guides: listGuides(), hosts: buildHostRecipes() });
+    if (pathname === '/api/game/radar') return sendJson(res, 200, computeTopVoiceRadar(config));
   }
   if (req.method === 'POST' && (await handlePostApi(pathname, req, res, config))) return;
   res.writeHead(404).end('Not found');
