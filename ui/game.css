@@ -158,6 +158,10 @@ body {
   gap: 16px;
 }
 
+.cols-2.single-col {
+  grid-template-columns: 1fr;
+}
+
 .cols-3 {
   display: grid;
   grid-template-columns: repeat(3, 1fr);

@@ -264,12 +264,13 @@ function handleGameAct(body: Record<string, unknown>, config: Config): Record<st
     case 'profile_audit': {
       const headline = typeof body.headline === 'string' ? body.headline : undefined;
       const summary = typeof body.summary === 'string' ? body.summary : undefined;
+      const coherence = headline !== undefined || summary !== undefined
+        ? auditProfileCoherence({ headline, summary }, filesOf(config))
+        : undefined;
       const audit = recordProfileAudit(config, detail);
       return {
         ...audit,
-        ...(headline !== undefined || summary !== undefined
-          ? { coherence: auditProfileCoherence({ headline, summary }, filesOf(config)) }
-          : {}),
+        ...(coherence !== undefined ? { coherence } : {}),
       };
     }
     case 'log_outcome': {
@@ -297,8 +298,19 @@ function handleGameAct(body: Record<string, unknown>, config: Config): Record<st
   }
 }
 
-/** Handles POST HUD API requests. */
+const LOCAL_ORIGIN = /^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/i;
+
+/** Handles POST HUD API requests, enforcing loopback Origin + JSON Content-Type to prevent cross-site writes. */
 async function handlePostApi(pathname: string, req: IncomingMessage, res: ServerResponse, config: Config): Promise<boolean> {
+  if (!pathname.startsWith('/api/')) return false;
+  const origin = req.headers.origin;
+  if (origin !== undefined && !LOCAL_ORIGIN.test(origin)) {
+    throw new LinkError('Forbidden cross-origin POST request.', 403);
+  }
+  const ctype = req.headers['content-type'] ?? '';
+  if (!ctype.toLowerCase().startsWith('application/json')) {
+    throw new LinkError('Content-Type must be application/json.', 415);
+  }
   if (pathname === '/api/analyze-post') return sendJson(res, 200, handleAnalyzePost(await readJsonBody(req), filesOf(config))), true;
   if (pathname === '/api/analyze-comment') return sendJson(res, 200, handleAnalyzeComment(await readJsonBody(req), filesOf(config))), true;
   if (pathname === '/api/hookshot') return sendJson(res, 200, handleHookshot(await readJsonBody(req))), true;

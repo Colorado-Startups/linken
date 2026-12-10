@@ -21,15 +21,23 @@ test('UI HUD serves HTML without SVG, enforces asset traversal boundaries, and r
     const htmlRes = await fetch(`${srv.url}/`);
     assert.equal(htmlRes.status, 200);
     assert.equal(htmlRes.headers.get('x-content-type-options'), 'nosniff');
-    assert.match(htmlRes.headers.get('content-security-policy') ?? '', /script-src 'self'/);
+    assert.equal(htmlRes.headers.get('referrer-policy'), 'no-referrer');
+    assert.match(htmlRes.headers.get('content-security-policy') ?? '', /script-src 'self'; style-src 'self'/);
     const html = await htmlRes.text();
     assert.equal(/<svg/i.test(html), false, 'UI must contain zero <svg elements');
     assert.equal(/\.svg\b/i.test(html), false, 'UI must contain zero .svg references');
 
-    for (const staticPath of ['/game.css', '/dom.js', '/map.js', '/audio.js']) {
+    for (const [staticPath, expectType] of [
+      ['/game.css', 'text/css'],
+      ['/dom.js', 'application/javascript'],
+      ['/map.js', 'application/javascript'],
+      ['/audio.js', 'application/javascript'],
+    ]) {
       const sRes = await fetch(`${srv.url}${staticPath}`);
       assert.equal(sRes.status, 200, `${staticPath} serves 200`);
       assert.equal(sRes.headers.get('x-content-type-options'), 'nosniff');
+      assert.equal(sRes.headers.get('referrer-policy'), 'no-referrer');
+      assert.ok((sRes.headers.get('content-type') ?? '').startsWith(expectType));
     }
 
     const artRes = await fetch(`${srv.url}/assets/art/hero-linken.png`);
@@ -185,6 +193,57 @@ test('UI HUD serves HTML without SVG, enforces asset traversal boundaries, and r
     assert.equal(actClassRes.status, 200);
     assert.equal(((await actClassRes.json()) as { hero: { class: string } }).hero.class, 'diplomat');
 
+    const guideRes = await fetch(`${srv.url}/api/game/act`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'complete_guide', guideId: 'lightbringers_code' }),
+    });
+    assert.equal(guideRes.status, 200);
+    assert.equal(((await guideRes.json()) as { xpGained: number }).xpGained, 25);
+
+    const outcomeActRes = await fetch(`${srv.url}/api/game/act`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'log_outcome', title: 'Forge trial', impressions: 700, comments: 5, reactions: 20 }),
+    });
+    assert.equal(outcomeActRes.status, 200);
+    assert.equal(((await outcomeActRes.json()) as { outcome: { rareDrop: boolean } }).outcome.rareDrop, true);
+
+    const sparRes = await fetch(`${srv.url}/api/game/act`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'spar_win', detail: 'golem' }),
+    });
+    assert.equal(sparRes.status, 200);
+    const trapRes = await fetch(`${srv.url}/api/game/act`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'bait_trap', detail: 'trap' }),
+    });
+    assert.equal(trapRes.status, 200);
+    assert.equal(((await trapRes.json()) as { hearts: number }).hearts, 4);
+
+    const auditRes = await fetch(`${srv.url}/api/game/act`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'profile_audit', headline: 'Northstar ShopBot', summary: 'Open local' }),
+    });
+    assert.equal(auditRes.status, 200);
+    assert.equal(((await auditRes.json()) as { xpGained: number }).xpGained, 30);
+
+    const badActionRes = await fetch(`${srv.url}/api/game/act`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'unknown_action' }),
+    });
+    assert.equal(badActionRes.status, 400);
+
+    const csrfOriginRes = await fetch(`${srv.url}/api/game/act`, {
+      method: 'POST', headers: { 'content-type': 'application/json', origin: 'https://evil.example' },
+      body: JSON.stringify({ action: 'spar_win' }),
+    });
+    assert.equal(csrfOriginRes.status, 403);
+
+    const wrongTypeRes = await fetch(`${srv.url}/api/game/act`, {
+      method: 'POST', headers: { 'content-type': 'text/plain' },
+      body: JSON.stringify({ action: 'spar_win' }),
+    });
+    assert.equal(wrongTypeRes.status, 415);
+
     stateOf(config).sql.run("UPDATE docs SET body = '{bad json' WHERE name = 'post-log'");
     const badLog = await fetch(`${srv.url}/api/post-log`);
     assert.equal(badLog.status, 400);
@@ -211,9 +270,11 @@ test('all ui/*.{html,css,js} files enforce zero SVG, zero HTML sinks, zero em da
     }
     if (name.endsWith('.html')) {
       assert.equal(/<style\b/i.test(src), false, `${name} must avoid inline <style> tags under strict CSP`);
+      assert.equal(/<script(?![^>]*\ssrc=)/i.test(src), false, `${name} must avoid inline <script> tags under strict CSP`);
     }
   }
   const html = readFileSync(new URL('../ui/index.html', import.meta.url), 'utf8');
+  assert.equal(/<section[^>]*cols-2[^>]*data-tab-panel/i.test(html), false, 'wrapper grids must not filter children by data-tab-panel');
   const textareaMatch = html.match(/<textarea id="postText"[^>]*>([\s\S]*?)<\/textarea>/);
   assert.ok(textareaMatch && !textareaMatch[1].includes('\\n'), 'default #postText must use real newlines');
   const mapSrc = readFileSync(new URL('../ui/map.js', import.meta.url), 'utf8');

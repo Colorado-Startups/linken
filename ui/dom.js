@@ -66,6 +66,7 @@ export function renderScoreRow(label, value, tone = 'emerald') {
 export function setupViewTabs() {
   const buttons = [...document.querySelectorAll('[data-tab-target]')];
   const sections = [...document.querySelectorAll('[data-tab-panel]')];
+  const grids = [...document.querySelectorAll('section.cols-2')];
   const activate = (target) => {
     for (const btn of buttons) {
       btn.classList.toggle('active', btn.getAttribute('data-tab-target') === target);
@@ -73,6 +74,13 @@ export function setupViewTabs() {
     for (const sec of sections) {
       const match = sec.getAttribute('data-tab-panel') === target || target === 'all';
       sec.classList.toggle('hidden', !match);
+    }
+    for (const grid of grids) {
+      const panelKids = [...grid.children].filter((child) => child.hasAttribute('data-tab-panel'));
+      if (panelKids.length === 0) continue;
+      const visibleCount = panelKids.filter((child) => !child.classList.contains('hidden')).length;
+      grid.classList.toggle('hidden', visibleCount === 0);
+      grid.classList.toggle('single-col', visibleCount === 1);
     }
   };
   for (const btn of buttons) {
@@ -110,19 +118,36 @@ export function renderHeroHeader(game) {
 }
 
 export function renderHealthSummary(hudState) {
-  const cap = hudState.summary?.capacity ?? { active: 0, remaining: 30000, removeQueue: 0 };
+  const summary = hudState.summary || {};
+  const cap = summary.capacity || {};
+  const limit = Number(cap.limit ?? 30000);
+  const active = Number(cap.active ?? 0);
+  const headroom = cap.headroom ?? Math.max(0, limit - active);
+  const queue = summary.queue ?? cap.prune ?? 0;
+  const pct = Number(cap.pct ?? (limit > 0 ? (active / limit) * 100 : 0));
+
   const activeEl = byId('statActive');
-  if (activeEl) activeEl.textContent = Number(cap.active || 0).toLocaleString();
+  if (activeEl) activeEl.textContent = active.toLocaleString();
   const capBar = byId('capBar');
-  if (capBar) capBar.style.width = `${Math.min(100, ((Number(cap.active) || 0) / 30000) * 100).toFixed(1)}%`;
+  if (capBar) capBar.style.width = `${Math.min(100, Math.max(0, pct)).toFixed(1)}%`;
   const headEl = byId('statHeadroom');
-  if (headEl) headEl.textContent = Number(cap.remaining ?? 30000).toLocaleString();
+  if (headEl) headEl.textContent = Number(headroom).toLocaleString();
   const pruneEl = byId('statPrune');
-  if (pruneEl) pruneEl.textContent = `Queue: ${cap.removeQueue ?? 0}`;
+  if (pruneEl) pruneEl.textContent = `Queue: ${Number(queue).toLocaleString()}`;
   const inboxEl = byId('statInbox');
   if (inboxEl) inboxEl.textContent = String(hudState.inbox?.waiting ?? 0);
   const alliesEl = byId('statAllies');
   if (alliesEl) alliesEl.textContent = String(hudState.allies?.totalEligible ?? 0);
+  const dailyEl = byId('statDaily');
+  if (dailyEl) {
+    dailyEl.textContent = summary.today ? `Daily: ${summary.today.done} / ${summary.today.cap}` : 'Daily cap: 25';
+  }
+  const haltEl = byId('haltPill');
+  if (haltEl) {
+    const halted = Boolean(summary.halted);
+    haltEl.textContent = halted ? 'HALT FILE ACTIVE' : 'Safe Pace Active';
+    haltEl.className = halted ? 'badge danger' : 'pill';
+  }
 
   const kc = hudState.health?.keychain;
   const kcEl = byId('healthKeychain');

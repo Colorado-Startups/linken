@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Sunlit Overworld of Light Canvas Renderer with clickable regions, pointer tilt, and standalone boot fallback.
-import { byId, getJson, postJson, renderHealthSummary, renderHeroHeader, setupViewTabs } from './dom.js';
+import { badgeClass, byId, clearNode, el, getJson, postJson, renderHealthSummary, renderHeroHeader, renderScoreRow, setupViewTabs } from './dom.js';
 import { createAudioController } from './audio.js';
 
 const DEFAULT_REGIONS = [
@@ -9,7 +9,7 @@ const DEFAULT_REGIONS = [
   { id: 'bridge_of_allies', name: 'Bridge of Allies', x: 78, y: 38, light: 0, beacons: 0, tab: 'allies' },
   { id: 'trolls_ravine', name: "Troll's Ravine", x: 30, y: 62, light: 0, beacons: 0, tab: 'arena' },
   { id: 'whispering_inbox', name: 'Whispering Inbox', x: 66, y: 58, light: 0, beacons: 0, tab: 'dungeon' },
-  { id: 'guild_citadel', name: 'Guild Citadel', x: 84, y: 74, light: 0, beacons: 0, tab: 'dungeon' },
+  { id: 'guild_citadel', name: 'Guild Citadel', x: 84, y: 74, light: 0, beacons: 0, tab: 'overworld' },
   { id: 'top_voice_lighthouse', name: 'Top Voice Lighthouse', x: 44, y: 86, light: 0, beacons: 0, tab: 'codex' },
 ];
 
@@ -133,6 +133,113 @@ export function createRealmMap(canvas, onRegionSelect) {
   return { setState, draw };
 }
 
+function fillBasicTables(hud) {
+  const allyBody = byId('allyRows');
+  if (allyBody) {
+    clearNode(allyBody);
+    for (const r of hud.allies?.suggestions || []) {
+      allyBody.appendChild(el('tr', {},
+        el('td', { textContent: [r.first, r.last].filter(Boolean).join(' ') || r.name || 'Connection' }),
+        el('td', { textContent: [r.position, r.company].filter(Boolean).join(' @ ') || '-' }),
+        el('td', { className: 'mono', textContent: String(r.score ?? 0) }),
+        el('td', { textContent: (r.reasons || []).join(', ') || 'Matched' }),
+      ));
+    }
+  }
+  const inboxBody = byId('inboxRows');
+  if (inboxBody) {
+    clearNode(inboxBody);
+    for (const t of hud.inbox?.threads || []) {
+      inboxBody.appendChild(el('tr', {},
+        el('td', { textContent: (t.with || []).join(', ') || t.id }),
+        el('td', { textContent: t.triage?.summary || t.subject || 'Waiting message' }),
+        el('td', {}, el('span', { className: badgeClass(t.triage?.risk === 'high' ? 'danger' : 'ok'), textContent: t.triage?.risk || 'low' })),
+        el('td', { textContent: t.triage?.suggestedMove || 'Reply concisely' }),
+      ));
+    }
+  }
+  const compass = byId('compassList');
+  if (compass) {
+    clearNode(compass);
+    for (const p of hud.compass || []) compass.appendChild(el('span', { className: 'pill', textContent: p }));
+  }
+  const logSum = byId('postLogSummary');
+  if (logSum && hud.postLog?.summary) logSum.textContent = `${hud.postLog.summary.posts} Posts | ${hud.postLog.summary.rareDrops} Rare Drops`;
+  const logRows = byId('postLogRows');
+  if (logRows) {
+    clearNode(logRows);
+    for (const item of hud.postLog?.entries || []) {
+      logRows.appendChild(el('tr', {},
+        el('td', { className: 'mono', textContent: item.time }),
+        el('td', { textContent: item.title }),
+        el('td', { textContent: item.pillar }),
+        el('td', { className: 'mono', textContent: `${item.impressions} / ${item.comments} / ${item.reactions}` }),
+      ));
+    }
+  }
+}
+
+function wireBasicControls(audio, refresh) {
+  byId('runPostBtn')?.addEventListener('click', async () => {
+    const res = await postJson('/api/analyze-post', { text: byId('postText').value, goal: byId('postGoal').value });
+    const badge = byId('postVerdict');
+    badge.textContent = `${res.verdict} (${res.score})`;
+    badge.className = badgeClass(res.verdict === 'ready' ? 'ok' : res.verdict === 'tighten' ? 'warn' : 'danger');
+    const bars = byId('postBars');
+    clearNode(bars);
+    bars.appendChild(renderScoreRow('Human Voice', res.breakdown.humanVoice));
+    bars.appendChild(renderScoreRow('Dry Wit', res.breakdown.witAndDryness));
+    bars.appendChild(renderScoreRow('Discussion', res.breakdown.resonanceAndDiscussion));
+    if (res.breakdown.missionAlignment !== null) bars.appendChild(renderScoreRow('Mission Fit', res.breakdown.missionAlignment));
+    byId('postTips').textContent = (res.suggestions || []).join(' | ') || 'Clean voice: ready.';
+  });
+  byId('hookshotBtn')?.addEventListener('click', async () => {
+    const out = await postJson('/api/hookshot', { text: byId('postText').value });
+    byId('postText').value = out.cleanedText;
+    const pre = byId('hookshotOut');
+    pre.textContent = out.firstComment || 'No external URLs found.';
+    pre.classList.remove('hidden');
+  });
+  byId('rehearsalBtn')?.addEventListener('click', async () => {
+    const out = await postJson('/api/practice-dispatch', { action: 'post_publish', text: byId('postText').value });
+    const pre = byId('rehearsalOut');
+    pre.textContent = JSON.stringify(out, null, 2);
+    pre.classList.remove('hidden');
+  });
+  byId('runCommentBtn')?.addEventListener('click', async () => {
+    const facts = byId('knownFacts').value.split(',').map((s) => s.trim()).filter(Boolean);
+    const res = await postJson('/api/analyze-comment', { comment: byId('commentText').value, knownFacts: facts });
+    byId('trollArchetype').textContent = res.trollCombat.archetypeName;
+    byId('commentRisk').textContent = res.factCheck.assessment;
+    const box = byId('trollMoves');
+    clearNode(box);
+    for (const m of res.trollCombat.moves) {
+      box.appendChild(el('button', {
+        className: m.trap ? 'btn-danger' : 'btn-secondary',
+        type: 'button',
+        textContent: m.label,
+        onClick: () => { byId('trollReply').value = m.reply; byId('commentOut').textContent = m.note; },
+      }));
+    }
+  });
+  byId('copyReplyBtn')?.addEventListener('click', () => navigator.clipboard?.writeText(byId('trollReply').value));
+  byId('dryReplyBtn')?.addEventListener('click', async () => {
+    const out = await postJson('/api/practice-dispatch', { action: 'comment_create', text: byId('trollReply').value });
+    byId('commentOut').textContent = JSON.stringify(out);
+  });
+  byId('logSaveBtn')?.addEventListener('click', async () => {
+    await postJson('/api/post-log', {
+      title: byId('logTitle').value || 'Field Note',
+      pillar: byId('logPillar').value || 'Build Proof',
+      impressions: Number(byId('logImpr').value) || 0,
+      comments: Number(byId('logComm').value) || 0,
+      reactions: Number(byId('logReact').value) || 0,
+    });
+    audio.playChime();
+    await refresh();
+  });
+}
+
 // Standalone L6a shell bootstrap when L6b game.js is not yet attached.
 window.addEventListener('DOMContentLoaded', async () => {
   if (window.__LINKEN_GAME_READY__) return;
@@ -149,19 +256,24 @@ window.addEventListener('DOMContentLoaded', async () => {
   }
   const canvas = byId('realmMap');
   const mapCtrl = canvas ? createRealmMap(canvas, (_r, tab) => { audio.playChime(); tabs.activate(tab); }) : null;
-  try {
+  const refresh = async () => {
     const [hudState, gameState] = await Promise.all([getJson('/api/state'), getJson('/api/game/state')]);
     renderHealthSummary(hudState);
     renderHeroHeader(gameState);
+    fillBasicTables(hudState);
     if (mapCtrl) mapCtrl.setState(gameState);
-  } catch { /* offline tests or cold load */ }
+  };
+  await refresh().catch(() => { /* offline tests or cold load */ });
+  wireBasicControls(audio, refresh);
 
   const classSelect = byId('heroClassSelect');
   if (classSelect) {
     classSelect.addEventListener('change', async () => {
-      const updated = await postJson('/api/game/act', { action: 'set_class', heroClass: classSelect.value });
-      renderHeroHeader(updated);
-      audio.playChime();
+      try {
+        const updated = await postJson('/api/game/act', { action: 'set_class', heroClass: classSelect.value });
+        renderHeroHeader(updated);
+        audio.playChime();
+      } catch { /* revert silently if server offline */ }
     });
   }
 });
