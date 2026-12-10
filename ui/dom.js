@@ -233,10 +233,12 @@ export function renderInboxTable(threads, onSelect) {
 }
 
 export function parseCountInput(raw, label) {
-  const cleaned = String(raw ?? '').replace(/[\s,]+/g, '');
-  if (!cleaned) return 0;
-  if (!/^\d+$/.test(cleaned)) throw new Error(`${label} must be a whole number.`);
-  return Number(cleaned);
+  const trimmed = String(raw ?? '').trim();
+  if (!trimmed) return 0;
+  if (!/^(?:\d+|\d{1,3}(?:,\d{3})+|\d{1,3}(?:\s\d{3})+)$/.test(trimmed)) {
+    throw new Error(`${label} must be a whole number.`);
+  }
+  return Number(trimmed.replace(/[\s,]+/g, ''));
 }
 
 export function renderCommentGuidance(res) {

@@ -203,20 +203,30 @@ function wireBasicControls(audio, refresh) {
       byId('bossHpVal').textContent = String(hp);
       byId('bossHpBar').style.width = `${hp}%`;
       renderCommentGuidance(res);
+      let settled = hp <= 0;
       const box = byId('trollMoves');
       clearNode(box);
+      const setMovesDisabled = (disabled) => {
+        for (const b of box.querySelectorAll('button')) b.disabled = disabled;
+      };
       for (const m of tc.moves) {
         box.appendChild(el('button', {
           className: m.trap ? 'btn-danger' : 'btn-secondary',
           type: 'button',
+          disabled: settled,
           textContent: m.label,
           onClick: async () => {
+            if (settled) return;
             try {
               hp = Math.max(0, hp + m.hpDelta);
               byId('bossHpVal').textContent = String(hp);
               byId('bossHpBar').style.width = `${hp}%`;
               byId('trollReply').value = m.reply;
               byId('commentOut').textContent = m.note;
+              if (hp === 0) {
+                settled = true;
+                setMovesDisabled(true);
+              }
               if (m.trap || hp === 0) {
                 await postJson('/api/game/act', { action: m.trap ? 'bait_trap' : 'spar_win', detail: m.id });
                 audio.playChime(m.trap ? 'warn' : 'chime');
