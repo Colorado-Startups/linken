@@ -14,6 +14,7 @@
   "scripts": {
     "start": "node src/server.ts",
     "sample": "node tools/sample-export.mjs",
+    "bundle:plugin": "node tools/build-plugin-bundle.mjs dist",
     "test": "node --test \"tests/*.test.ts\" && node --test \"tests/solo/*.test.ts\""
   },
   "dependencies": {

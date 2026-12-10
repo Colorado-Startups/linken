@@ -1,4 +1,6 @@
 node_modules
+dist/
+*.mcpb
 # Rendered carousels and local data never belong in the repo.
 *.pdf
 .linken/

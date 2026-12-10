@@ -1,0 +1,111 @@
+// SPDX-License-Identifier: Apache-2.0
+// Validates Agent Plugins 1.0.0 manifests (plugin.json + mcp.json + .cursor-plugin), universal bundle build, and .mcpb zip.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { buildPluginBundle } from '../tools/build-plugin-bundle.mjs';
+import { readZip, unpackZip } from '../src/zip.ts';
+
+const REPO = fileURLToPath(new URL('..', import.meta.url));
+
+test('root Agent Plugins 1.0.0 and Cursor manifests declare Linken MCP server and skills cleanly (#224)', () => {
+  const pkg = JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8'));
+  const plugin = JSON.parse(readFileSync(join(REPO, 'plugin.json'), 'utf8'));
+  const mcp = JSON.parse(readFileSync(join(REPO, 'mcp.json'), 'utf8'));
+  const cursor = JSON.parse(readFileSync(join(REPO, '.cursor-plugin/plugin.json'), 'utf8'));
+
+  assert.equal(plugin.$schema, 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json');
+  assert.equal(plugin.name, 'linken');
+  assert.equal(plugin.version, pkg.version);
+  assert.equal(mcp.$schema, 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json');
+  assert.equal(mcp.mcpServers.linken.type, 'stdio');
+  assert.equal(mcp.mcpServers.linken.command, './plugin/run.sh');
+  assert.deepEqual(mcp.mcpServers.linken.args, ['${PLUGIN_ROOT}', '${PLUGIN_DATA}']);
+  assert.equal(cursor.skills, './skills/');
+  assert.deepEqual(cursor.mcpServers.linken.args, ['${CURSOR_PLUGIN_ROOT}/plugin/run.sh', '${CURSOR_PLUGIN_ROOT}']);
+  assert.doesNotMatch(JSON.stringify(mcp), /AQ[A-Za-z0-9_-]{20,}/);
+});
+
+test('buildPluginBundle produces self-contained cross-host folder and valid .mcpb zip without AGENTS.md or CLAUDE.md', () => {
+  const outDir = mkdtempSync(join(tmpdir(), 'linken-bundle-'));
+  const unpackDir = mkdtempSync(join(tmpdir(), 'linken-mcpb-'));
+  try {
+    const res = buildPluginBundle({ rootDir: REPO, outDir });
+    assert.equal(existsSync(join(res.pluginDir, 'plugin.json')), true);
+    assert.equal(existsSync(join(res.pluginDir, 'mcp.json')), true);
+    assert.equal(existsSync(join(res.pluginDir, '.claude-plugin/plugin.json')), true);
+    assert.equal(existsSync(join(res.pluginDir, '.cursor-plugin/plugin.json')), true);
+    assert.equal(existsSync(join(res.pluginDir, 'src/server.ts')), true);
+    assert.equal(existsSync(join(res.pluginDir, 'rules/rater.default.json')), true);
+    assert.equal(existsSync(join(res.pluginDir, 'NOTICE')), true);
+    assert.equal(existsSync(join(res.pluginDir, 'skills/linken-play/SKILL.md')), true);
+    assert.equal(existsSync(join(res.pluginDir, 'AGENTS.md')), false, 'contributor AGENTS.md must stay excluded');
+    assert.equal(existsSync(join(res.pluginDir, 'CLAUDE.md')), false, 'contributor CLAUDE.md must stay excluded');
+    if (process.platform !== 'win32') {
+      assert.ok((statSync(join(res.pluginDir, 'plugin/run.sh')).mode & 0o111) !== 0);
+    }
+
+    const zip = readZip(res.mcpbPath);
+    const names = new Set(zip.entries.map((e) => e.name));
+    assert.equal(names.has('manifest.json'), true);
+    assert.equal(names.has('icon.png'), true);
+    assert.equal(names.has('rules/rater.default.json'), true);
+    assert.equal(names.has('NOTICE'), true);
+    assert.equal(names.has('AGENTS.md'), false);
+    assert.equal(names.has('CLAUDE.md'), false);
+
+    unpackZip(zip, unpackDir);
+    const mcpbManifest = JSON.parse(readFileSync(join(unpackDir, 'manifest.json'), 'utf8'));
+    assert.equal(mcpbManifest.manifest_version, '0.3');
+    assert.equal(mcpbManifest.name, 'linken');
+    assert.equal(mcpbManifest.icon, 'icon.png');
+    assert.equal(mcpbManifest.skills, undefined, 'MCPB v0.3 rejects top-level skills');
+    assert.equal(mcpbManifest.server.type, 'node');
+    assert.equal(mcpbManifest.server.mcp_config.env.LINKEN_MCP_SKILLS, undefined, 'MCPB delivers skills over MCP');
+    assert.equal(existsSync(join(unpackDir, 'skills/linken-post/SKILL.md')), true);
+    assert.equal(existsSync(join(unpackDir, 'rules/rater.default.json')), true);
+    assert.equal(existsSync(join(unpackDir, 'NOTICE')), true);
+    assert.equal(existsSync(join(unpackDir, 'icon.png')), true);
+    assert.equal(existsSync(join(unpackDir, 'AGENTS.md')), false);
+
+    execFileSync(
+      process.execPath,
+      ['-e', "import('./src/rater.ts').then((m) => { if (!Object.keys(m).length) process.exit(2); });"],
+      { cwd: unpackDir, stdio: 'pipe' },
+    );
+  } finally {
+    rmSync(outDir, { recursive: true, force: true });
+    rmSync(unpackDir, { recursive: true, force: true });
+  }
+});
+
+test('plugin/run.sh falls back cleanly when hosts leave PLUGIN_ROOT or PLUGIN_DATA unexpanded', { skip: process.platform === 'win32' }, () => {
+  const fakeRoot = mkdtempSync(join(tmpdir(), 'linken-runsh-'));
+  const fakeHome = mkdtempSync(join(tmpdir(), 'linken-home-'));
+  const cacheDir = join(fakeHome, '.cache/linken-plugin');
+  try {
+    mkdirSync(join(fakeRoot, 'plugin'), { recursive: true });
+    mkdirSync(join(fakeRoot, 'src'), { recursive: true });
+    mkdirSync(join(cacheDir, 'node_modules'), { recursive: true });
+    copyFileSync(join(REPO, 'plugin/run.sh'), join(fakeRoot, 'plugin/run.sh'));
+    chmodSync(join(fakeRoot, 'plugin/run.sh'), 0o755);
+    writeFileSync(join(fakeRoot, 'package-lock.json'), '{"lock":1}\n');
+    writeFileSync(join(cacheDir, '.linken-installed-lock'), '{"lock":1}\n');
+    writeFileSync(join(fakeRoot, 'plugin/deps.mjs'), '');
+    writeFileSync(join(fakeRoot, 'src/server.ts'), 'console.log(JSON.stringify({ deps: process.env.LINKEN_DEPS ?? "", arg: process.argv[1] ?? "" }));');
+    const out = execFileSync('/bin/sh', [join(fakeRoot, 'plugin/run.sh'), '${PLUGIN_ROOT}', '${PLUGIN_DATA}'], {
+      env: { ...process.env, HOME: fakeHome, LINKEN_NODE: process.execPath },
+      encoding: 'utf8',
+    });
+    const parsed = JSON.parse(out.trim());
+    assert.equal(parsed.deps, cacheDir);
+    assert.equal(parsed.arg.startsWith(fakeRoot), true);
+  } finally {
+    rmSync(fakeRoot, { recursive: true, force: true });
+    rmSync(fakeHome, { recursive: true, force: true });
+  }
+});

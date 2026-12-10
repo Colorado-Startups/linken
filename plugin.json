@@ -1,0 +1,14 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "linken",
+  "version": "1.4.2",
+  "description": "LinkedIn MCP server, 7 workflow skills, and Lightbringer HUD behind your approval gate.",
+  "author": {
+    "name": "Colorado Startups",
+    "url": "https://github.com/Colorado-Startups"
+  },
+  "homepage": "https://github.com/Colorado-Startups/linken",
+  "repository": "https://github.com/Colorado-Startups/linken",
+  "license": "Apache-2.0",
+  "keywords": ["linkedin", "mcp", "skills", "writing", "analytics"]
+}
