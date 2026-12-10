@@ -202,12 +202,14 @@ window.addEventListener('DOMContentLoaded', async () => {
       const cli = h.stdioCli || h.remoteCli || '';
       const card = el('div', { className: 'stat' },
         el('div', { className: 'panel-head' }, el('strong', { textContent: `${h.name}${h.configPath ? ` (${h.configPath})` : ''}` }), makeCopyButton('Copy Config', cfg)),
+        el('div', { className: 'muted', textContent: h.stdioStep || 'Requires LINKEN_HELPER_CMD or Linken App LINKEN_HOST for live calls (see docs/setup-hosts.md).' }),
         el('pre', { className: 'code-box', textContent: cfg }),
       );
       if (cli) {
         card.appendChild(el('div', { className: 'panel-head' }, el('span', { className: 'muted', textContent: 'CLI Command' }), makeCopyButton('Copy CLI', cli)));
         card.appendChild(el('pre', { className: 'code-box', textContent: cli }));
       }
+      card.appendChild(el('div', { className: 'muted', textContent: 'Live LinkedIn calls require LINKEN_HELPER_CMD or Linken App LINKEN_HOST.' }));
       grid.appendChild(card);
     }
   }
