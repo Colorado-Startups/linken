@@ -2,7 +2,7 @@
 
 <p align="center"><img src="ui/assets/art/hero-linken.png" alt="Linken, a traveler in a cobalt jacket carrying a glowing lantern and field notebook" width="320"></p>
 
-Host-agnostic LinkedIn MCP server (`29` tools, `7` skills) and local sunlit game HUD (`linken --ui`) for Devin, Claude Desktop, Antigravity, Zed, OpenCode, Goose, Ollama, and M365 Copilot. Nothing publishes until you click Publish in your own approval dialog.
+Host-agnostic LinkedIn MCP server (`29` tools, `7` skills) and local sunlit game HUD (`linken ui`) for Devin, Claude Desktop, Antigravity, Zed, OpenCode, Goose, Ollama, and M365 Copilot. Nothing publishes until you click Publish in your own approval dialog.
 
 | Beacon Forge | Troll Arena | Bridge of Allies | Inbox Dungeon | Codex & Radar |
 | --- | --- | --- | --- | --- |
@@ -21,7 +21,7 @@ flowchart LR
 | Step | Command |
 | --- | --- |
 | 1 | `npm run sample` |
-| 2 | `npx linken --ui` (sunlit Lightbringer's Realm HUD) or add via [docs/setup-hosts.md](docs/setup-hosts.md) |
+| 2 | `npx linken ui` (sunlit Lightbringer's Realm HUD) or add via [docs/setup-hosts.md](docs/setup-hosts.md) |
 | 3 | Call `archive_load` on `~/.linken-sample`, then `game_state`, `game_topvoice`, and `connections_summary` |
 
 ## Install
