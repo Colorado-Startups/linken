@@ -322,7 +322,8 @@ export function recordGameEvent(config: StateConfig, input: GameEventInput, now 
  * Best-effort game telemetry helper: calls recordGameEvent and swallows errors so real LinkedIn actions never fail
  * because of game state. Skips missing or corrupt state silently.
  */
-export function safeGameEvent(config: StateConfig, input: GameEventInput, now = new Date()): void {
+export function safeGameEvent(config: StateConfig & { dryRun?: boolean }, input: GameEventInput, now = new Date()): void {
+  if (config.dryRun) return;
   try {
     recordGameEvent(config, input, now);
   } catch { /* game telemetry never blocks LinkedIn actions */ }
@@ -431,7 +432,7 @@ export interface CadenceView {
 /** The Weekly Cadence Flame: lit at 2 or more beacons in the ISO week (the healthy pace is 2 to 4), with consecutive lit weeks counted. Rest days never break it. */
 function cadenceOf(sql: Sql, now: Date): CadenceView {
   const week = isoWeek(now);
-  const weeks = new Map(sql.all<{ week: string; n: number }>('SELECT week, COUNT(*) AS n FROM game_beacons GROUP BY week').map((row) => [row.week, row.n]));
+  const weeks = new Map(sql.all<{ week: string; n: number }>("SELECT week, COUNT(*) AS n FROM game_beacons WHERE kind = 'post' GROUP BY week").map((row) => [row.week, row.n]));
   const beacons = weeks.get(week) ?? 0;
   // The week in progress is not a miss: at 2 or more beacons it counts itself, otherwise the streak counts back
   // from the last completed week, so Monday morning never wipes it. Only a completed week under 2 resets it.

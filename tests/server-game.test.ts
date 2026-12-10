@@ -139,7 +139,12 @@ test('auto-XP hooks award XP across LinkedIn tools, preserve legacy payloads, re
     'POST /v2/socialActions/': () => reply(201, { id: COMMENT_URN }, { 'x-restli-id': COMMENT_URN }),
   });
 
-  // Dry-run post_publish writes zero beacons, zero ledger lines, zero XP.
+  // Dry-run post_publish and post_analyze write zero beacons, zero ledger lines, zero XP.
+  const dryAnalyze = await call({ ...config, dryRun: true }, linkedin.transport, 'post_analyze', {
+    text: 'We shipped ShopBot to 3 small factories this week.\nTurns out open local autonomy beats slide decks.\nWhat broke first in your shop rollout?',
+    goal: 'ShopBot factory rollout',
+  }, { LINKEN_DRY_RUN: '1' });
+  assert.equal(JSON.parse(dryAnalyze.content[0].text).verdict, 'ready');
   const dryPub = await call({ ...config, dryRun: true }, linkedin.transport, 'post_publish', { text: 'Dry run check' }, { LINKEN_DRY_RUN: '1' });
   assert.notEqual(dryPub.isError, true);
   assert.equal(JSON.parse(dryPub.content[0].text).dry_run, true);
@@ -201,10 +206,17 @@ test('auto-XP hooks award XP across LinkedIn tools, preserve legacy payloads, re
   assert.equal(state.stats.renown, 100);
   assert.equal(state.hearts.current, 5);
 
+  // Logging that post's outcome must not inflate weekly publish cadence or 12-week LinkedIn shares.
+  await call(config, linkedin.transport, 'game_act', { action: 'log_outcome', title: 'Live beacon on ShopBot', impressions: 400, comments: 2, reactions: 10 });
+  const radarAfterOutcome = JSON.parse((await call(config, linkedin.transport, 'game_topvoice')).content[0].text);
+  const cadencePillar = radarAfterOutcome.radar.pillars.find((p: { id: string }) => p.id === 'sustainable_cadence');
+  assert.match(cadencePillar.evidence, /^1 shares in 12 weeks \(1 beacons\)/);
+
   // Pace warning in groups_mark and bait_trap each cost 1 heart
   await call(config, linkedin.transport, 'groups_mark', { group: 'factory-ops', mode: 'request', action: 'warning', note: 'checkpoint' });
   await call(config, linkedin.transport, 'game_act', { action: 'bait_trap', detail: 'clicked trap' });
   state = JSON.parse((await call(config, linkedin.transport, 'game_state')).content[0].text);
+  assert.equal(state.cadence.beacons, 1);
   assert.equal(state.hearts.current, 3);
   assert.equal(readDoc<{ done?: boolean }>(config, 'nonexistent', () => ({ done: false })).done, false);
 });
