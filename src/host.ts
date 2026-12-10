@@ -67,7 +67,17 @@ export function hostRequest(address: string, request: Record<string, unknown>, w
       if (end >= 0) settle(() => parse(text.slice(0, end)));
       else if (text.length > ANSWER_LIMIT) settle(() => reject(new LinkError('The Linken app sent an answer too large to read.')));
     });
-    socket.on('end', () => settle(() => (text === '' ? reject(new LinkError(HOST_LOST)) : parse(text))));
+    socket.on('end', () =>
+      settle(() => {
+        if (text === '') return reject(new LinkError(HOST_LOST));
+        try {
+          JSON.parse(text);
+          parse(text);
+        } catch {
+          reject(new LinkError(HOST_LOST));
+        }
+      }),
+    );
     socket.on('error', (error: NodeJS.ErrnoException) => {
       // Only a failure to connect proves nothing was sent; any failure after that may follow a send.
       const message = connected

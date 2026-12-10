@@ -145,13 +145,25 @@ export function readConnections(config: Config): Connection[] {
 }
 
 /**
- * The stored connections with these profile URLs, by URL; the last of a URL wins, as a re-load always kept them. A row
- * the export load reads must parse: a row of someone no longer in the export is replaced without being read.
+ * The stored connections with these profile URLs, by URL; the first row's identity wins (matching connectionAt's
+ * ORDER BY id LIMIT 1), while any duplicate row's mark, state or note is carried over so no mark is lost on reload.
  */
 export function connectionsByUrl(config: Config, urls: string[]): Map<string, Connection> {
   const wanted = JSON.stringify([...new Set(urls.filter(Boolean))]);
   const rows = sqlOf(config).all<{ url: string; data: string }>('SELECT url, data FROM connections WHERE url IN (SELECT value FROM json_each(?)) ORDER BY id', wanted);
-  return new Map(rows.map((row) => [row.url, parse(config, row.data)]));
+  const byUrl = new Map<string, Connection>();
+  for (const row of rows) {
+    const parsed = parse(config, row.data);
+    const existing = byUrl.get(row.url);
+    if (existing === undefined) {
+      byUrl.set(row.url, parsed);
+    } else {
+      if (existing.mark === undefined && parsed.mark !== undefined) existing.mark = parsed.mark;
+      if (existing.state === undefined && parsed.state !== undefined) existing.state = parsed.state;
+      if (existing.note === undefined && parsed.note !== undefined) existing.note = parsed.note;
+    }
+  }
+  return byUrl;
 }
 
 /** Replaces the stored connections. `derive` fills the level and match columns now; what it leaves out is rebuilt on its next read. */

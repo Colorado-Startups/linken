@@ -95,3 +95,19 @@ test('a file that is not a zip, or is cut short, is refused with the fix', () =>
   writeFileSync(cut, Buffer.concat([whole.subarray(0, 40), whole.subarray(whole.length - 120)]));
   assert.ok(refusal(() => unpackZip(readZip(cut), join(tempDir(), 'out'))).startsWith('Linken could not read the export zip'));
 });
+
+test('a file and a folder sharing a path is refused cleanly before writing anything (#209)', () => {
+  for (const items of [
+    [{ name: 'a', data: 'file-first' }, { name: 'a/b.csv', data: 'nested' }],
+    [{ name: 'a/b.csv', data: 'nested-first' }, { name: 'a', data: 'file-second' }],
+  ]) {
+    const dir = join(tempDir(), 'out');
+    assert.match(refusal(() => unpackZip(readZip(zipFile(items)), dir)), /share the path "a"/);
+    assert.equal(existsSync(dir), false, 'collision refuses before creating output dir');
+  }
+});
+
+test('ZIP64 central directory unpacks cleanly on its own path', () => {
+  const dir = unpacked([{ name: 'Connections.csv', data: LONG, method: 8 }], { zip64: true });
+  assert.equal(readFileSync(join(dir, 'Connections.csv'), 'utf8'), LONG);
+});
