@@ -18,6 +18,7 @@ import type { SkillCatalog } from '@modelcontextprotocol/server/ext/skills';
 import { loadSkills } from '@modelcontextprotocol/server/ext/skills/node';
 import { z } from 'zod';
 import { archiveLoad } from './archive.ts';
+import { analyticsSync, POST_METRICS } from './analytics.ts';
 import { analyzeCommentRebuttal, analyzePostDraft } from './analyze.ts';
 import { systemDesk, type Desk } from './desk.ts';
 import {
@@ -530,6 +531,29 @@ function registerGameTools(deps: Deps): void {
   });
 }
 
+/** Registers analytics_sync: LinkedIn Community Management API creator analytics sync. */
+function registerAnalyticsTool(deps: Deps): void {
+  const { config, transport } = deps;
+  const PostMetricEnum = z.enum(POST_METRICS);
+  tool(deps, 'analytics_sync', {
+    title: 'Sync LinkedIn creator analytics',
+    description: 'Reads LinkedIn Community Management API creator analytics (memberCreatorPostAnalytics, memberFollowersCount, and optional 1st-degree connections size) through the trusted helper. Updates the local Outcome Ledger and analytics snapshot when post metrics are synced. With LINKEN_DRY_RUN=1 returns planned requests only.',
+    inputSchema: () => z.strictObject({
+      post: z.string().min(1).optional().describe('Optional post URL or URN (urn:li:share:... or urn:li:ugcPost:...) to fetch single-post metrics.'),
+      metrics: z.array(PostMetricEnum).min(1).max(11).optional().describe('Post analytics metrics to fetch.'),
+      aggregation: z.enum(['TOTAL', 'DAILY']).optional().describe('Metric aggregation: TOTAL (default) or DAILY.'),
+      start: z.string().optional().describe('Optional inclusive start date (YYYY-MM-DD).'),
+      end: z.string().optional().describe('Optional exclusive end date (YYYY-MM-DD).'),
+      includeFollowers: z.boolean().optional().describe('Include memberFollowersCount (default true).'),
+      includeConnections: z.boolean().optional().describe('Include /rest/connections 1st-degree count (default true when post is omitted).'),
+      recordOutcome: z.boolean().optional().describe('Record lifetime single-post metrics (omitting start/end) into local Outcome Ledger (default true when post is set).'),
+      title: z.string().max(120).optional().describe('Optional post title saved in Outcome Ledger.'),
+      pillar: z.string().max(80).optional().describe('Optional content pillar saved in Outcome Ledger.'),
+    }),
+    annotations: writes,
+  }, (input) => analyticsSync(input, config, transport));
+}
+
 /**
  * A server with every Linken tool registered. `env` is the server's own environment, default `process.env`. `transport`
  * carries every LinkedIn request: by default the host app at `config.host` (LINKEN_HOST) when set, else the helper
@@ -543,7 +567,7 @@ export function buildServer(config: Config, options: { transport?: Transport; en
   const storedAt = options.storedAt ?? (options.transport ? undefined : config.host ? hostStoredAt(config.host) : osStoredAt(env));
   const server = new McpServer({ name: 'linken', title: 'Linken', version: VERSION }, { instructions: INSTRUCTIONS });
   const deps: Deps = { server, config, transport, env, desk, storedAt };
-  for (const register of [registerPostTools, registerCommentTool, registerArchiveTools, registerConnectionTools, registerConnectionReports, registerInboxTools, registerReplyTools, registerAnalyzeTools, registerGrowTools, registerGroupTools, registerGameTools]) register(deps);
+  for (const register of [registerPostTools, registerCommentTool, registerArchiveTools, registerConnectionTools, registerConnectionReports, registerInboxTools, registerReplyTools, registerAnalyzeTools, registerGrowTools, registerGroupTools, registerGameTools, registerAnalyticsTool]) register(deps);
   options.skills?.attach(server);
   return server;
 }

@@ -193,3 +193,25 @@ test('the Keychain date comes from the item attributes; security is never asked 
 test('off macOS no Keychain is read: the stored date is null on Windows and Linux', async () => {
   for (const platform of ['win32', 'linux']) assert.equal(await osStoredAt({ PATH: process.env.PATH }, platform)(), null);
 });
+
+test('/v2/userinfo 403 falls back to /rest/me for Community Management r_basicprofile tokens', async () => {
+  const linkedin = fakeLinkedIn({
+    'GET /v2/userinfo': () => reply(403, { message: 'Not enough permissions' }),
+    'GET /rest/me': () => reply(200, { id: 'cmMember7', localizedFirstName: 'Alex', localizedLastName: 'Rivera' }),
+  });
+  const status = await linkStatus(liveConfig(), linkedin.transport);
+  assert.equal(status.token_works, true);
+  assert.equal(status.name, 'Alex Rivera');
+  assert.equal(status.author, 'urn:li:person:cmMember7');
+  assert.deepEqual(linkedin.calls.map((c) => new URL(c.url).pathname), ['/v2/userinfo', '/rest/me']);
+
+  const noId = fakeLinkedIn({
+    'GET /v2/userinfo': () => reply(403, { message: 'Forbidden' }),
+    'GET /rest/me': () => reply(200, { localizedFirstName: 'Alex' }),
+  });
+  await assert.rejects(linkStatus(liveConfig(), noId.transport), /no member id/);
+
+  const expired = fakeLinkedIn({ 'GET /v2/userinfo': () => reply(401, { message: 'Expired' }) });
+  assert.equal((await linkStatus(liveConfig(), expired.transport)).token_works, false);
+  assert.equal(expired.calls.length, 1);
+});

@@ -104,13 +104,27 @@ export function apiHeaders(hasBody: boolean): Record<string, string> {
   };
 }
 
-/** The signed-in member, from OpenID Connect's userinfo: the name, and the person URN a post names as its author. */
+/**
+ * The signed-in member, from OpenID Connect's userinfo, falling back to /rest/me on 403 for
+ * Community Management API tokens (r_basicprofile): the name, and the person URN a post names as its author.
+ */
 export async function whoAmI(session: Session): Promise<{ name: string | null; author: string }> {
-  const { json } = await session.send({ method: 'GET', url: `${API}/v2/userinfo`, headers: apiHeaders(false) });
-  const sub = field(json, 'sub');
-  if (!sub) {
-    throw new LinkError('LinkedIn returned no member id (sub). Generate the token with the openid and profile scopes.');
+  try {
+    const { json } = await session.send({ method: 'GET', url: `${API}/v2/userinfo`, headers: apiHeaders(false) });
+    const sub = field(json, 'sub');
+    if (!sub) {
+      throw new LinkError('LinkedIn returned no member id (sub). Generate the token with the openid and profile scopes.');
+    }
+    return { name: field(json, 'name'), author: `urn:li:person:${sub}` };
+  } catch (error) {
+    if (!(error instanceof LinkError) || error.status !== 403) throw error;
   }
-  return { name: field(json, 'name'), author: `urn:li:person:${sub}` };
+  const { json } = await session.send({ method: 'GET', url: `${API}/rest/me`, headers: apiHeaders(false) });
+  const id = field(json, 'id');
+  if (!id) {
+    throw new LinkError('LinkedIn returned no member id from /v2/userinfo or /rest/me. Check openid/profile or r_basicprofile scope.');
+  }
+  const name = [field(json, 'localizedFirstName'), field(json, 'localizedLastName')].filter(Boolean).join(' ') || null;
+  return { name, author: `urn:li:person:${id}` };
 }
 
