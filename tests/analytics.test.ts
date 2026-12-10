@@ -64,7 +64,7 @@ test('analytics_sync validates inputs, handles partial 403 warnings, propagates 
   assert.equal(partial.followers.lifetime, 88);
   assert.equal(partial.warnings.length, 2);
 
-  for (const bad of [{ post: 'urn:li:activity:123' }, { start: '2026-05-01' }, { start: '2026-05-10', end: '2026-05-05' }, { start: '2026-02-30', end: '2026-03-02' }, { aggregation: 'DAILY', metrics: ['MEMBERS_REACHED'] }]) {
+  for (const bad of [{ post: 'urn:li:activity:123' }, { post: POST_URN, start: '2026-05-01', end: '2026-05-03', recordOutcome: true }, { start: '2026-05-01' }, { start: '2026-05-10', end: '2026-05-05' }, { start: '2026-02-30', end: '2026-03-02' }, { aggregation: 'DAILY', metrics: ['MEMBERS_REACHED'] }]) {
     assert.equal((await call(config, linkedin.transport, 'analytics_sync', bad)).isError, true, JSON.stringify(bad));
   }
   const dry = JSON.parse((await call({ ...config, dryRun: true }, undefined, 'analytics_sync', { post: POST_URN })).content[0].text);

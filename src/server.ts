@@ -546,7 +546,7 @@ function registerAnalyticsTool(deps: Deps): void {
       end: z.string().optional().describe('Optional exclusive end date (YYYY-MM-DD).'),
       includeFollowers: z.boolean().optional().describe('Include memberFollowersCount (default true).'),
       includeConnections: z.boolean().optional().describe('Include /rest/connections 1st-degree count (default true when post is omitted).'),
-      recordOutcome: z.boolean().optional().describe('Record single-post metrics into local Outcome Ledger (default true when post is set).'),
+      recordOutcome: z.boolean().optional().describe('Record lifetime single-post metrics (omitting start/end) into local Outcome Ledger (default true when post is set).'),
       title: z.string().max(120).optional().describe('Optional post title saved in Outcome Ledger.'),
       pillar: z.string().max(80).optional().describe('Optional content pillar saved in Outcome Ledger.'),
     }),

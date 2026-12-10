@@ -122,6 +122,9 @@ export async function analyticsSync(input: AnalyticsSyncInput, config: Config, t
   const aggregation = input.aggregation ?? 'TOTAL';
   const postTarget = input.post ? parsePostEntity(input.post) : null;
   const dateRange = buildDateRange(input.start, input.end);
+  if (postTarget && input.recordOutcome === true && dateRange) {
+    throw new LinkError('recordOutcome: true requires lifetime single-post metrics without start/end dates.');
+  }
   const metrics = [...new Set(input.metrics ?? DEFAULT_METRICS[postTarget ? 'post' : 'member'][aggregation])] as PostMetric[];
   if (aggregation === 'DAILY') {
     const bad = metrics.filter((m) => DAILY_UNSUPPORTED.has(m));
