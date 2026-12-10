@@ -14,7 +14,7 @@ window.__LINKEN_GAME_READY__ = true;
 const SPAR_DRILLS = [
   { label: 'Goblin (Spam)', portrait: 'boss-goblin.png', text: 'Guaranteed crypto signal! DM me on WhatsApp and check my profile now.' },
   { label: 'Ogre (Rage Bait)', portrait: 'boss-ogre.png', text: 'Total garbage. You clearly have zero clue how real enterprise shipping works.' },
-  { label: 'Golem (Well Actually)', portrait: 'boss-golem.png', text: 'Local workflows never work and 90% fail week one.', facts: 'Ran reliably across 3 pilot shops offline' },
+  { label: 'Golem (Well Actually)', portrait: 'boss-golem.png', text: 'I disagree. Local workflows never work and 90% fail week one.', facts: 'Ran reliably across 3 pilot shops offline' },
   { label: 'Phantom (Fake Stat)', portrait: 'boss-phantom.png', text: '100% of independent benchmarks prove manual spreadsheets always win.' },
   { label: 'Ally (Signal)', portrait: 'boss-ally.png', text: 'Curious how latency behaves offline on older macOS hardware?' },
 ];
@@ -47,32 +47,37 @@ window.addEventListener('DOMContentLoaded', async () => {
     : null;
 
   async function refreshAll() {
-    const [hud, game, quests, guidesData, radar] = await Promise.all([
+    const [hudR, gameR, questsR, guidesR, radarR] = await Promise.allSettled([
       getJson('/api/state'),
       getJson('/api/game/state'),
       getJson('/api/game/quests'),
       getJson('/api/game/guides'),
       getJson('/api/game/radar'),
     ]);
-    renderHealthSummary(hud);
-    renderHeroHeader(game);
-    if (mapCtrl) mapCtrl.setState(game);
-    const lightPill = byId('realmLightPill');
-    if (lightPill) lightPill.textContent = `Realm Light: ${game.realmLightPct ?? 0}%`;
-
-    renderAlliesTable(hud.allies?.suggestions || []);
-    currentInbox = hud.inbox?.threads || [];
-    renderInboxTable(currentInbox, (_thr, _idx) => {
-      combo = Math.min(5, combo + 1);
-      const cb = byId('comboBadge');
-      if (cb) cb.textContent = `Combo ${combo}x`;
-      audio.playChime();
-    });
-    renderCompassAndLog(hud);
-    renderQuests(quests);
-    renderRadar(radar);
-    renderGuides(guidesData.guides || [], new Set(game.guidesDone || []));
-    renderHosts(guidesData.hosts || []);
+    const hud = hudR.status === 'fulfilled' ? hudR.value : null;
+    const game = gameR.status === 'fulfilled' ? gameR.value : null;
+    if (hud) {
+      renderHealthSummary(hud);
+      renderAlliesTable(hud.allies?.suggestions || []);
+      currentInbox = hud.inbox?.threads || [];
+      renderInboxTable(currentInbox, (_thr, _idx) => {
+        combo = Math.min(5, combo + 1);
+        const cb = byId('comboBadge');
+        if (cb) cb.textContent = `Combo ${combo}x`;
+        audio.playChime();
+      });
+      renderCompassAndLog(hud);
+    }
+    if (game) {
+      renderHeroHeader(game);
+      if (mapCtrl) mapCtrl.setState(game);
+      const lightPill = byId('realmLightPill');
+      if (lightPill) lightPill.textContent = `Realm Light: ${game.realmLightPct ?? 0}%`;
+    }
+    if (questsR.status === 'fulfilled') renderQuests(questsR.value);
+    if (radarR.status === 'fulfilled') renderRadar(radarR.value);
+    if (guidesR.status === 'fulfilled') renderGuides(guidesR.value.guides || [], new Set(game?.guidesDone || []));
+    if (guidesR.status === 'fulfilled') renderHosts(guidesR.value.hosts || []);
   }
 
   function renderQuests(board) {
@@ -96,6 +101,7 @@ window.addEventListener('DOMContentLoaded', async () => {
                 refreshAll().catch(() => {});
               } catch (err) {
                 btn.disabled = false;
+                showUiError('radarTierBadge', err);
                 showUiError('healthWarning', err);
               }
             },
@@ -134,6 +140,7 @@ window.addEventListener('DOMContentLoaded', async () => {
             refreshAll().catch(() => {});
           } catch (err) {
             btn.disabled = false;
+            showUiError('radarTierBadge', err);
             showUiError('healthWarning', err);
           }
         },
@@ -150,21 +157,30 @@ window.addEventListener('DOMContentLoaded', async () => {
     if (!grid) return;
     clearNode(grid);
     for (const h of hosts) {
+      const cmd = h.stdioCli || h.remoteCli || h.stdioConfig || h.remoteConfig || h.deeplink || '';
       const copyBtn = el('button', {
         className: 'btn-secondary',
         type: 'button',
         textContent: 'Copy Recipe',
-        onClick: () => {
-          const text = h.stdioCommand || h.remoteCommand || h.configSnippet || '';
-          Promise.resolve(navigator.clipboard?.writeText(text)).then(() => {
+        onClick: async () => {
+          if (!navigator.clipboard?.writeText || !cmd) {
+            copyBtn.textContent = 'Copy Manually';
+            setTimeout(() => { copyBtn.textContent = 'Copy Recipe'; }, 1500);
+            return;
+          }
+          try {
+            await navigator.clipboard.writeText(cmd);
             copyBtn.textContent = 'Copied';
             setTimeout(() => { copyBtn.textContent = 'Copy Recipe'; }, 1500);
-          }).catch(() => {});
+          } catch {
+            copyBtn.textContent = 'Copy Failed';
+            setTimeout(() => { copyBtn.textContent = 'Copy Recipe'; }, 1500);
+          }
         },
       });
       grid.appendChild(el('div', { className: 'stat' },
-        el('div', { className: 'panel-head' }, el('strong', { textContent: h.name }), copyBtn),
-        el('pre', { className: 'code-box', textContent: h.stdioCommand || h.configSnippet || '' }),
+        el('div', { className: 'panel-head' }, el('strong', { textContent: `${h.name}${h.configPath ? ` (${h.configPath})` : ''}` }), copyBtn),
+        el('pre', { className: 'code-box', textContent: cmd }),
       ));
     }
   }
@@ -337,11 +353,14 @@ window.addEventListener('DOMContentLoaded', async () => {
   });
 
   byId('logSaveBtn')?.addEventListener('click', async () => {
+    const logBtn = byId('logSaveBtn');
+    if (logBtn) logBtn.disabled = true;
     try {
+      const fallbackPillar = byId('compassList')?.firstChild?.textContent || 'Build Proof';
       const saved = await postJson('/api/game/act', {
         action: 'log_outcome',
         title: byId('logTitle').value || 'Field Note',
-        pillar: byId('logPillar').value || 'Build Proof',
+        pillar: byId('logPillar').value || fallbackPillar,
         impressions: parseCountInput(byId('logImpr').value, 'Views'),
         comments: parseCountInput(byId('logComm').value, 'Comments'),
         reactions: parseCountInput(byId('logReact').value, 'Likes'),
@@ -353,14 +372,18 @@ window.addEventListener('DOMContentLoaded', async () => {
       refreshAll().catch(() => { getJson('/api/post-log').then((p) => renderCompassAndLog({ postLog: p })).catch(() => {}); });
     } catch (err) {
       showUiError('postLogSummary', err);
+    } finally {
+      if (logBtn) logBtn.disabled = false;
     }
   });
 
   window.addEventListener('keydown', (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
-    if (!document.querySelector('[data-tab-panel="inbox"].active')) return;
-    const tag = (e.target && e.target.tagName) || '';
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || currentInbox.length === 0) return;
+    const dungeonPanel = document.querySelector('[data-tab-panel="dungeon"]');
+    if (!dungeonPanel || dungeonPanel.classList.contains('hidden')) return;
+    const target = e.target;
+    const tag = (target && target.tagName) || '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable || currentInbox.length === 0) return;
     const key = e.key.toLowerCase();
     if (key === 'r' || key === 's' || key === 'x' || key === 'd') {
       combo = key === 's' ? 1 : Math.min(5, combo + 1);
