@@ -232,11 +232,31 @@ export function renderInboxTable(threads, onSelect) {
   });
 }
 
+export function parseCountInput(raw, label) {
+  const cleaned = String(raw ?? '').replace(/[\s,]+/g, '');
+  if (!cleaned) return 0;
+  if (!/^\d+$/.test(cleaned)) throw new Error(`${label} must be a whole number.`);
+  return Number(cleaned);
+}
+
+export function renderCommentGuidance(res) {
+  const out = byId('commentOut');
+  if (!out) return;
+  const sigs = (res.factCheck?.signals || []).join(', ') || 'none';
+  const move = res.rebuttalStrategy?.recommendedMove || 'calm_clarify';
+  const angles = (res.rebuttalStrategy?.missionAngles || []).join(' | ') || 'Stay grounded';
+  out.textContent = `Move: ${move} | Signals: ${sigs} | Angles: ${angles}`;
+}
+
 export function renderCompassAndLog(hud) {
   const compass = byId('compassList');
   if (compass) {
     clearNode(compass);
     for (const p of hud.compass || []) compass.appendChild(el('span', { className: 'pill', textContent: p }));
+  }
+  const pillarInput = byId('logPillar');
+  if (pillarInput && !pillarInput.value.trim() && hud.compass?.[0]) {
+    pillarInput.value = hud.compass[0];
   }
   const sum = byId('postLogSummary');
   if (sum && hud.postLog?.summary) sum.textContent = `${hud.postLog.summary.posts} Posts | ${hud.postLog.summary.rareDrops} Rare Drops`;

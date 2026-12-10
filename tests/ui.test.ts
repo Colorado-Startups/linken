@@ -6,6 +6,7 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { stateOf } from '../src/state.ts';
 import { startUiServer } from '../src/ui.ts';
+import { parseCountInput } from '../ui/dom.js';
 import { assertMode, liveConfig } from './fake-linkedin.ts';
 
 test('UI HUD serves HTML without SVG, enforces asset traversal boundaries, and runs post/comment analyzers', async () => {
@@ -283,6 +284,9 @@ test('all ui/*.{html,css,js} files enforce zero SVG, zero HTML sinks, zero em da
   assert.match(domSrc, /summary\.halted/);
   assert.match(domSrc, /t\.triage\?\.cat/);
   assert.match(domSrc, /t\.triage\?\.move/);
+  assert.equal(parseCountInput('1,200', 'Views'), 1200);
+  assert.equal(parseCountInput('', 'Views'), 0);
+  assert.throws(() => parseCountInput('12abc', 'Views'), /whole number/);
   assert.match(html, /id="healthKeychain"/);
   assert.match(html, /id="rehearsalBtn"/);
   assert.match(html, /id="hookshotBtn"/);

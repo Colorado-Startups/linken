@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // Sunlit Overworld of Light Canvas Renderer with clickable regions, pointer tilt, and standalone boot fallback.
 import {
-  badgeClass, byId, clearNode, el, getJson, postJson, renderAlliesTable, renderCompassAndLog,
-  renderHealthSummary, renderHeroHeader, renderInboxTable, renderScoreRow, riskBadgeLevel, setupViewTabs, showUiError,
+  badgeClass, byId, clearNode, el, getJson, parseCountInput, postJson, renderAlliesTable, renderCommentGuidance,
+  renderCompassAndLog, renderHealthSummary, renderHeroHeader, renderInboxTable, renderScoreRow, riskBadgeLevel,
+  setupViewTabs, showUiError,
 } from './dom.js';
 import { createAudioController } from './audio.js';
 
@@ -158,7 +159,7 @@ function wireBasicControls(audio, refresh) {
       byId('postTips').textContent = (res.suggestions || []).join(' | ') || 'Clean voice: ready.';
       if (res.verdict === 'ready') {
         audio.playChime();
-        await refresh();
+        refresh().catch(() => {});
       }
     } catch (err) {
       const badge = byId('postVerdict');
@@ -201,6 +202,7 @@ function wireBasicControls(audio, refresh) {
       let hp = tc.bossHp;
       byId('bossHpVal').textContent = String(hp);
       byId('bossHpBar').style.width = `${hp}%`;
+      renderCommentGuidance(res);
       const box = byId('trollMoves');
       clearNode(box);
       for (const m of tc.moves) {
@@ -208,12 +210,21 @@ function wireBasicControls(audio, refresh) {
           className: m.trap ? 'btn-danger' : 'btn-secondary',
           type: 'button',
           textContent: m.label,
-          onClick: () => {
-            hp = Math.max(0, hp + m.hpDelta);
-            byId('bossHpVal').textContent = String(hp);
-            byId('bossHpBar').style.width = `${hp}%`;
-            byId('trollReply').value = m.reply;
-            byId('commentOut').textContent = m.note;
+          onClick: async () => {
+            try {
+              hp = Math.max(0, hp + m.hpDelta);
+              byId('bossHpVal').textContent = String(hp);
+              byId('bossHpBar').style.width = `${hp}%`;
+              byId('trollReply').value = m.reply;
+              byId('commentOut').textContent = m.note;
+              if (m.trap || hp === 0) {
+                await postJson('/api/game/act', { action: m.trap ? 'bait_trap' : 'spar_win', detail: m.id });
+                audio.playChime(m.trap ? 'warn' : 'chime');
+                refresh().catch(() => {});
+              }
+            } catch (err) {
+              showUiError('commentOut', err);
+            }
           },
         }));
       }
@@ -234,16 +245,19 @@ function wireBasicControls(audio, refresh) {
   });
   byId('logSaveBtn')?.addEventListener('click', async () => {
     try {
-      await postJson('/api/game/act', {
+      const saved = await postJson('/api/game/act', {
         action: 'log_outcome',
         title: byId('logTitle').value || 'Field Note',
         pillar: byId('logPillar').value || 'Build Proof',
-        impressions: Number(byId('logImpr').value) || 0,
-        comments: Number(byId('logComm').value) || 0,
-        reactions: Number(byId('logReact').value) || 0,
+        impressions: parseCountInput(byId('logImpr').value, 'Views'),
+        comments: parseCountInput(byId('logComm').value, 'Comments'),
+        reactions: parseCountInput(byId('logReact').value, 'Likes'),
       });
+      if (saved?.summary && byId('postLogSummary')) {
+        byId('postLogSummary').textContent = `${saved.summary.posts} Posts | ${saved.summary.rareDrops} Rare Drops`;
+      }
       audio.playChime();
-      await refresh();
+      refresh().catch(() => { getJson('/api/post-log').then((p) => renderCompassAndLog({ postLog: p })).catch(() => {}); });
     } catch (err) {
       showUiError('postLogSummary', err);
     }
