@@ -57,6 +57,15 @@ test('dwellAndSaves punishes engagement bait with score loss and a tip, and rewa
   assert.ok(clean.dwellAndSaves.saveSignals.includes('discussion_question'));
   assert.equal(clean.dwellAndSaves.tips.some((tip) => /engagement bait/.test(tip)), false);
   assert.ok(clean.dwellAndSaves.score > baited.dwellAndSaves.score);
+
+  const falsePositives = analyzePostDraft({
+    text: 'We had to drop a dependency after benchmarking 4 builds.\n\nWhere do you disagree?',
+  });
+  assert.equal(falsePositives.dwellAndSaves.tips.some((tip) => /engagement bait/.test(tip)), false);
+  assert.equal(falsePositives.highlights.some((h) => h.kind === 'engagement_bait'), false);
+
+  const dropComment = analyzePostDraft({ text: 'Shipped 2 updates.\nDrop a comment if you agree?' });
+  assert.ok(dropComment.highlights.some((h) => h.kind === 'engagement_bait'));
 });
 
 test('highlights lists exact phrases for the AI-Slop Sweeper with casing preserved', () => {

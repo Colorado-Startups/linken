@@ -56,7 +56,11 @@ const AI_FILLER = [
   'moreover', 'furthermore', 'unleash', 'elevate your', 'synergy', 'paradigm shift',
 ];
 const BUZZWORDS = ['disrupt', 'thought leader', '10x', 'crushing it', 'humbled and honored', 'thrilled to announce'];
-const ENGAGEMENT_BAIT = ['comment yes', 'like if you agree', 'repost if you', 'drop a', 'tag 3', 'agree?'];
+const ENGAGEMENT_BAIT = ['comment yes', 'like if you agree', 'repost if you', 'drop a comment', 'drop an emoji', 'tag 3', 'agree?'];
+const BAIT_PATTERNS = ENGAGEMENT_BAIT.map((phrase) => ({
+  phrase,
+  pattern: new RegExp(`\\b${phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}${/[a-z0-9]$/.test(phrase) ? '\\b' : ''}`, 'i'),
+}));
 const WIT_PIVOTS = ['turns out', 'meanwhile', 'except', 'instead', 'ironically', 'oddly', 'yet', 'but'];
 const ABSOLUTIST_WORDS = ['always', 'never', '100%', 'impossible', 'guaranteed', 'everybody knows', 'proven fact', 'zero'];
 const HOSTILE_WORDS = ['scam', 'fake', 'clueless', 'zero clue', 'naive', 'nonsense', 'garbage', 'stupid'];
@@ -79,6 +83,16 @@ function splitSentences(text: string): string[] {
 /** Returns lowercased phrases from `list` found inside `lowerText`. */
 function matchingPhrases(lowerText: string, list: readonly string[]): string[] {
   return list.filter((phrase) => lowerText.includes(phrase.toLowerCase()));
+}
+
+/** Returns engagement bait matches found in `text` using word boundaries so words like "disagree?" stay clean. */
+function matchingBait(text: string): Array<{ phrase: string; match: string }> {
+  const hits: Array<{ phrase: string; match: string }> = [];
+  for (const entry of BAIT_PATTERNS) {
+    const found = entry.pattern.exec(text);
+    if (found) hits.push({ phrase: entry.phrase, match: found[0] });
+  }
+  return hits;
 }
 
 /**
@@ -227,7 +241,7 @@ function dwellBand(chars: number): 'quick_hit' | 'sweet_spot' | 'deep_essay' {
  * Scores dwell time and save-worthiness: the hook above the fold, concrete numbers, structure a reader scans, depth
  * worth saving, and a discussion invite. Engagement bait phrases cost score and earn a tip each.
  */
-function scoreDwellAndSaves(text: string, lower: string): PostAnalysis['dwellAndSaves'] {
+function scoreDwellAndSaves(text: string): PostAnalysis['dwellAndSaves'] {
   const lines = text.split('\n');
   const hook = lines.find((line) => line.trim().length > 0)?.trim() ?? '';
   const hookChars = hook.length;
@@ -240,9 +254,9 @@ function scoreDwellAndSaves(text: string, lower: string): PostAnalysis['dwellAnd
   if (hookFitsFold) saveSignals.push('clear_hook');
   if (text.length >= 800) saveSignals.push('substantive_depth');
   if (/\?/.test(text)) saveSignals.push('discussion_question');
-  const bait = matchingPhrases(lower, ENGAGEMENT_BAIT);
+  const bait = matchingBait(text);
   const tips: string[] = [];
-  for (const phrase of bait) tips.push(`Cut the engagement bait "${phrase}": LinkedIn downranks it and readers smell it.`);
+  for (const item of bait) tips.push(`Cut the engagement bait "${item.phrase}": LinkedIn downranks it and readers smell it.`);
   if (!hookFitsFold) tips.push('Fit the hook in 15 to 140 characters so it lands above the fold.');
   if (!saveSignals.includes('discussion_question')) tips.push('Close with one genuine question worth answering.');
   if (!saveSignals.includes('concrete_numbers')) tips.push('Anchor the post with one concrete number a reader can quote.');
@@ -263,7 +277,7 @@ function sweepHighlights(text: string, lower: string): PostAnalysis['highlights'
   for (const phrase of matchingPhrases(lower, BUZZWORDS)) highlights.push({ phrase: exactOccurrence(text, lower, phrase), kind: 'buzzword' });
   if (text.includes('\u2014')) highlights.push({ phrase: '\u2014', kind: 'em_dash' });
   if (/ \u2013 /.test(text)) highlights.push({ phrase: '\u2013', kind: 'em_dash' });
-  for (const phrase of matchingPhrases(lower, ENGAGEMENT_BAIT)) highlights.push({ phrase: exactOccurrence(text, lower, phrase), kind: 'engagement_bait' });
+  for (const item of matchingBait(text)) highlights.push({ phrase: item.match, kind: 'engagement_bait' });
   return highlights;
 }
 
@@ -291,7 +305,7 @@ export function analyzePostDraft(input: { text: string; goal?: string; home?: st
     matchedTerms: missionResult.matched,
     flags,
     suggestions,
-    dwellAndSaves: scoreDwellAndSaves(text, lower),
+    dwellAndSaves: scoreDwellAndSaves(text),
     highlights: sweepHighlights(text, lower),
   };
 }
