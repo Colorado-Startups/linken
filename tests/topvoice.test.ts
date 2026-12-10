@@ -66,6 +66,16 @@ test('dwellAndSaves punishes engagement bait with score loss and a tip, and rewa
 
   const dropComment = analyzePostDraft({ text: 'Shipped 2 updates.\nDrop a comment if you agree?' });
   assert.ok(dropComment.highlights.some((h) => h.kind === 'engagement_bait'));
+
+  const dropEmoji = analyzePostDraft({ text: 'Our team shipped 3 fixes.\n\nDrop a 🔥 if this helped!' });
+  assert.ok(dropEmoji.highlights.some((h) => h.kind === 'engagement_bait'));
+  assert.ok(dropEmoji.dwellAndSaves.tips.some((tip) => /engagement bait/.test(tip)));
+
+  const dropLike = analyzePostDraft({ text: 'Shipped 2 fixes today.\nDrop a like below.' });
+  assert.ok(dropLike.highlights.some((h) => h.kind === 'engagement_bait'));
+
+  const repostYour = analyzePostDraft({ text: 'Shipped 2 fixes today.\nRepost if your team agrees!' });
+  assert.ok(repostYour.highlights.some((h) => h.kind === 'engagement_bait'));
 });
 
 test('highlights lists exact phrases for the AI-Slop Sweeper with casing preserved', () => {

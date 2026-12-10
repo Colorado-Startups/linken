@@ -56,11 +56,14 @@ const AI_FILLER = [
   'moreover', 'furthermore', 'unleash', 'elevate your', 'synergy', 'paradigm shift',
 ];
 const BUZZWORDS = ['disrupt', 'thought leader', '10x', 'crushing it', 'humbled and honored', 'thrilled to announce'];
-const ENGAGEMENT_BAIT = ['comment yes', 'like if you agree', 'repost if you', 'drop a comment', 'drop an emoji', 'tag 3', 'agree?'];
-const BAIT_PATTERNS = ENGAGEMENT_BAIT.map((phrase) => ({
-  phrase,
-  pattern: new RegExp(`\\b${phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}${/[a-z0-9]$/.test(phrase) ? '\\b' : ''}`, 'i'),
-}));
+const BAIT_PATTERNS: readonly { phrase: string; pattern: RegExp }[] = [
+  { phrase: 'comment yes', pattern: /\bcomment yes\b/i },
+  { phrase: 'like if you agree', pattern: /\blike if you agree\b/i },
+  { phrase: 'repost if you', pattern: /\brepost if your?\b/i },
+  { phrase: 'drop a reaction', pattern: /\bdrop an?\s+(?:like\b|comment\b|reaction\b|emoji\b|\p{Extended_Pictographic})/iu },
+  { phrase: 'tag 3', pattern: /\btag 3\b/i },
+  { phrase: 'agree?', pattern: /\bagree\?/i },
+];
 const WIT_PIVOTS = ['turns out', 'meanwhile', 'except', 'instead', 'ironically', 'oddly', 'yet', 'but'];
 const ABSOLUTIST_WORDS = ['always', 'never', '100%', 'impossible', 'guaranteed', 'everybody knows', 'proven fact', 'zero'];
 const HOSTILE_WORDS = ['scam', 'fake', 'clueless', 'zero clue', 'naive', 'nonsense', 'garbage', 'stupid'];
