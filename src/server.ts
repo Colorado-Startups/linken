@@ -44,7 +44,7 @@ import { appendOutcomeLedger } from './ui-rpg.ts';
 
 const Tier = z.enum(['PROTECTED', 'KEEP', 'REVIEW', 'REMOVE']);
 
-const VERSION = '1.4.3';
+const VERSION = '1.4.4';
 /** The carousel template beside src/, where a clone, the plugin and a packaged install all keep it. */
 const CAROUSEL_TEMPLATE = fileURLToPath(new URL('../templates/carousel.html', import.meta.url));
 // Sent at initialize, so a client that defers tools (Claude Code tool search) knows when to load these.
@@ -539,14 +539,14 @@ function registerAnalyticsTool(deps: Deps): void {
     title: 'Sync LinkedIn creator analytics',
     description: 'Reads LinkedIn Community Management API creator analytics (memberCreatorPostAnalytics, memberFollowersCount, and optional 1st-degree connections size) through the trusted helper. Updates the local Outcome Ledger and analytics snapshot when post metrics are synced. With LINKEN_DRY_RUN=1 returns planned requests only.',
     inputSchema: () => z.strictObject({
-      post: z.string().min(1).optional().describe('Optional post URL or URN (urn:li:share:... or urn:li:ugcPost:...) to fetch single-post metrics.'),
+      post: z.string().min(1).optional().describe('Canonical urn:li:share:... or urn:li:ugcPost:... URN (or URL containing one, as returned by post_publish). Feed links with urn:li:activity: alone are not supported by memberCreatorPostAnalytics.'),
       metrics: z.array(PostMetricEnum).min(1).max(11).optional().describe('Post analytics metrics to fetch.'),
       aggregation: z.enum(['TOTAL', 'DAILY']).optional().describe('Metric aggregation: TOTAL (default) or DAILY.'),
       start: z.string().optional().describe('Optional inclusive start date (YYYY-MM-DD).'),
       end: z.string().optional().describe('Optional exclusive end date (YYYY-MM-DD).'),
       includeFollowers: z.boolean().optional().describe('Include memberFollowersCount (default true).'),
       includeConnections: z.boolean().optional().describe('Include /rest/connections 1st-degree count (default true when post is omitted).'),
-      recordOutcome: z.boolean().optional().describe('Record lifetime single-post metrics (omitting start/end) into local Outcome Ledger (default true when post is set).'),
+      recordOutcome: z.boolean().optional().describe('Record complete lifetime single-post metrics (IMPRESSION, COMMENT, REACTION without start/end) into local Outcome Ledger (default true when post is set).'),
       title: z.string().max(120).optional().describe('Optional post title saved in Outcome Ledger.'),
       pillar: z.string().max(80).optional().describe('Optional content pillar saved in Outcome Ledger.'),
     }),

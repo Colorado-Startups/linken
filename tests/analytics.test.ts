@@ -17,9 +17,15 @@ test('analytics_sync fetches post + followers once, deduplicates Outcome Ledger/
   });
   const config = liveConfig();
   await call(config, linkedin.transport, 'analytics_sync', { aggregation: 'DAILY', start: '2026-05-04', end: '2026-05-06' });
+  const partialPost = JSON.parse((await call(config, linkedin.transport, 'analytics_sync', { post: POST_URN, metrics: ['IMPRESSION'] })).content[0].text);
+  assert.equal(partialPost.outcomeRecorded, false);
+  assert.equal(readDoc<unknown[]>(config, 'post-log', () => []).length, 0);
+  assert.equal(readGameState(config).hero.xp, 0);
   const r1 = JSON.parse((await call(config, linkedin.transport, 'analytics_sync', { post: `https://www.linkedin.com/feed/update/${POST_URN}/`, title: 'Launch Metrics' })).content[0].text);
   const r2 = JSON.parse((await call(config, linkedin.transport, 'analytics_sync', { post: POST_URN })).content[0].text);
   assert.equal(r1.outcomeRecorded, true);
+  assert.equal(r1.outcome.comments, 8);
+  assert.equal(r1.outcome.reactions, 35);
   assert.equal(r1.outcome.rareDrop, true);
   assert.equal(r2.outcomeRecorded, false);
   assert.equal(readGameState(config).hero.xp, 40);
@@ -64,8 +70,18 @@ test('analytics_sync validates inputs, handles partial 403 warnings, propagates 
   assert.equal(partial.followers.lifetime, 88);
   assert.equal(partial.warnings.length, 2);
 
-  for (const bad of [{ post: 'urn:li:activity:123' }, { post: POST_URN, start: '2026-05-01', end: '2026-05-03', recordOutcome: true }, { start: '2026-05-01' }, { start: '2026-05-10', end: '2026-05-05' }, { start: '2026-02-30', end: '2026-03-02' }, { aggregation: 'DAILY', metrics: ['MEMBERS_REACHED'] }]) {
-    assert.equal((await call(config, linkedin.transport, 'analytics_sync', bad)).isError, true, JSON.stringify(bad));
+  for (const bad of [
+    { post: 'urn:li:activity:123' },
+    { post: 'https://www.linkedin.com/feed/update/urn:li:activity:123/' },
+    { post: POST_URN, start: '2026-05-01', end: '2026-05-03', recordOutcome: true },
+    { start: '2026-05-01' },
+    { start: '2026-05-10', end: '2026-05-05' },
+    { start: '2026-02-30', end: '2026-03-02' },
+    { aggregation: 'DAILY', metrics: ['MEMBERS_REACHED'] },
+  ]) {
+    const res = await call(config, linkedin.transport, 'analytics_sync', bad);
+    assert.equal(res.isError, true, JSON.stringify(bad));
+    if (String(bad.post ?? '').includes('activity:')) assert.match(res.content[0].text, /urn:li:share: or urn:li:ugcPost:/);
   }
   const dry = JSON.parse((await call({ ...config, dryRun: true }, undefined, 'analytics_sync', { post: POST_URN })).content[0].text);
   assert.equal(dry.dry_run, true);
