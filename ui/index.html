@@ -3,17 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Linken Lightbringer's Realm HUD</title>
+<title>Linken: 3D Realm HUD</title>
 <link rel="stylesheet" href="/game.css">
 </head>
 <body>
 <main class="wrap">
   <header class="banner-bar">
     <div class="hero-brand">
-      <img class="avatar-img" src="/assets/art/hero-linken.png" alt="Lightbringer Avatar">
+      <div class="hero-frame">
+        <img class="avatar-img" src="/assets/art/hero-linken.png" alt="Linken hero portrait">
+        <img class="crest-badge" src="/assets/art/lighthouse-crest.png" alt="Beacon crest">
+      </div>
       <div>
-        <h1 class="brand-title">Linken: The Lightbringer's Realm</h1>
-        <div class="muted">Playable LinkedIn Career Companion · Zero Scraping · Human Publish Gate</div>
+        <h1 class="brand-title">Linken</h1>
+        <div class="muted">3D Realm · Human Gate</div>
+        <div class="xp-meter" aria-label="XP Progress"><div class="bar-fill" id="heroXpBar"></div></div>
       </div>
     </div>
     <div class="hero-stats-strip">
@@ -21,65 +25,65 @@
       <span class="pill" id="heroXpPill">0 / 100 XP</span>
       <span class="pill" id="rpgHeartsPill">Hearts 5/5 | Flame 0/4</span>
       <span class="badge warn" id="goldenHourPill">Golden Hour idle</span>
-      <label class="muted" for="heroClassSelect">Class</label>
+      <span class="badge pop-toast hidden" id="xpToast">+XP</span>
       <select id="heroClassSelect" aria-label="Hero Class"></select>
-      <button class="btn-secondary" id="muteAudioBtn" type="button">Mute Chime</button>
+      <button class="btn-secondary" id="muteAudioBtn" type="button">SFX On</button>
     </div>
   </header>
 
   <nav class="nav-tabs" aria-label="Realm Views">
-    <button class="tab-btn active" type="button" data-tab-target="all">All Views</button>
+    <button class="tab-btn active" type="button" data-tab-target="all">All</button>
     <button class="tab-btn" type="button" data-tab-target="overworld">Overworld</button>
-    <button class="tab-btn" type="button" data-tab-target="forge">Beacon Forge</button>
-    <button class="tab-btn" type="button" data-tab-target="arena">Troll Arena</button>
-    <button class="tab-btn" type="button" data-tab-target="allies">Bridge of Allies</button>
-    <button class="tab-btn" type="button" data-tab-target="dungeon">Inbox &amp; Citadel</button>
-    <button class="tab-btn" type="button" data-tab-target="codex">Codex &amp; Radar</button>
-    <button class="tab-btn" type="button" data-tab-target="hosts">8-Host Setup</button>
+    <button class="tab-btn" type="button" data-tab-target="forge">Forge</button>
+    <button class="tab-btn" type="button" data-tab-target="arena">Arena</button>
+    <button class="tab-btn" type="button" data-tab-target="allies">Allies</button>
+    <button class="tab-btn" type="button" data-tab-target="dungeon">Dungeon</button>
+    <button class="tab-btn" type="button" data-tab-target="codex">Codex</button>
+    <button class="tab-btn" type="button" data-tab-target="hosts">8 Hosts</button>
   </nav>
 
   <section class="hero-grid" data-tab-panel="overworld">
-    <div class="panel">
+    <div class="panel diorama-panel">
       <div class="panel-head">
-        <h2 class="panel-title">Overworld of Light</h2>
-        <span class="pill" id="haltPill">Safe Pace Active</span>
+        <h2 class="panel-title">Overworld Diorama</h2>
+        <span class="pill" id="haltPill">Safe</span>
       </div>
       <div class="stage">
-        <canvas id="realmMap" width="680" height="310"></canvas>
+        <canvas id="realmMap" width="720" height="330"></canvas>
         <div class="hud-overlay">
-          <span class="pill">Click any region node to jump</span>
-          <span class="pill" id="realmLightPill">Realm Light: 0%</span>
+          <span class="pill overlay-pill">Drag to Tilt · Tap Island</span>
+          <span class="pill overlay-pill" id="realmLightPill">Light: 0%</span>
         </div>
       </div>
       <div class="gallery">
-        <div class="asset-card"><video src="/assets/video/title.mp4" autoplay muted loop playsinline></video><div class="asset-name">Sky Beacon Loop</div></div>
-        <div class="asset-card"><img src="/assets/art/realm-banner.png" alt="Lightbringer Realm Vista"><div class="asset-name">Realm Horizon</div></div>
-        <div class="asset-card"><img src="/assets/art/lighthouse-crest.png" alt="Top Voice Lighthouse Crest"><div class="asset-name">Lighthouse Crest</div></div>
-        <div class="asset-card"><img src="/assets/meshy/island.png" alt="Sunlit Sanctuary Relic"><div class="asset-name">Sanctuary Relic</div></div>
+        <div class="asset-card"><video src="/assets/video/title.mp4" autoplay muted loop playsinline></video><div class="asset-name">Beacon</div></div>
+        <div class="asset-card"><img src="/assets/art/realm-banner.png" alt="Archipelago Vista"><div class="asset-name">Archipelago</div></div>
+        <div class="asset-card"><img src="/assets/meshy/island.png" alt="Sanctuary Relic"><div class="asset-name">Sanctuary</div></div>
+        <div class="asset-card"><img src="/assets/meshy/chest.png" alt="Loot Chest"><div class="asset-name">Loot Chest</div></div>
       </div>
     </div>
 
     <div class="panel">
       <div class="panel-head">
-        <h2 class="panel-title">Citadel Capacity &amp; Companion Health</h2>
-        <img class="boss-portrait" src="/assets/art/lighthouse-crest.png" alt="Lighthouse Crest">
+        <h2 class="panel-title">Citadel Pulse</h2>
+        <img class="boss-portrait" src="/assets/art/lighthouse-crest.png" alt="Beacon Crest">
       </div>
       <div class="stats-grid">
-        <div class="stat"><div class="stat-k">Active Network / 30,000</div><div class="stat-v" id="statActive">0</div><div class="bar-wrap"><div class="bar-fill" id="capBar"></div></div></div>
-        <div class="stat"><div class="stat-k">Headroom Left</div><div class="stat-v" id="statHeadroom">30,000</div><div class="muted" id="statPrune">Queue: 0</div></div>
-        <div class="stat"><div class="stat-k">Inbox Waiting</div><div class="stat-v" id="statInbox">0</div><div class="muted">Local triage ready</div></div>
-        <div class="stat"><div class="stat-k">Export Allies Ready</div><div class="stat-v" id="statAllies">0</div><div class="muted" id="statDaily">Daily cap: 25</div></div>
+        <div class="stat"><div class="stat-k">Network / 30k</div><div class="stat-v" id="statActive">0</div><div class="bar-wrap"><div class="bar-fill" id="capBar"></div></div></div>
+        <div class="stat"><div class="stat-k">Headroom</div><div class="stat-v" id="statHeadroom">30,000</div><div class="muted" id="statPrune">Queue: 0</div></div>
+        <div class="stat"><div class="stat-k">Inbox</div><div class="stat-v" id="statInbox">0</div><div class="muted">Ready</div></div>
+        <div class="stat"><div class="stat-k">Allies</div><div class="stat-v" id="statAllies">0</div><div class="muted" id="statDaily">Cap: 25</div></div>
       </div>
       <div class="stat">
-        <div class="stat-k">Mission Profile (mission.json)</div>
-        <div class="muted" id="missionText">Loading local workspace state...</div>
+        <div class="stat-k">Mission</div>
+        <div class="muted" id="missionText">Loading...</div>
       </div>
       <div class="stat">
-        <div class="stat-k">Keychain &amp; Voice Readiness</div>
+        <div class="stat-k">Trust &amp; Keychain</div>
         <div class="btn-row">
-          <span class="badge warn" id="healthKeychain">Keychain: checking...</span>
-          <span class="badge warn" id="healthVoice">voice.md: checking...</span>
-          <span class="pill" id="healthMode">Mode: checking...</span>
+          <span class="badge warn" id="healthKeychain">Key: ...</span>
+          <span class="badge warn" id="healthVoice">Voice: ...</span>
+          <span class="pill" id="healthMode">Mode: ...</span>
         </div>
         <div class="muted" id="healthWarning"></div>
       </div>
@@ -89,17 +93,17 @@
   <section class="cols-2">
     <article class="panel" data-tab-panel="forge">
       <div class="panel-head">
-        <h2 class="panel-title">Beacon Forge: Draft &amp; AI-Slop Sweeper</h2>
+        <h2 class="panel-title">Beacon Forge</h2>
         <video class="loop-thumb" src="/assets/video/chest.mp4" autoplay muted loop playsinline></video>
       </div>
-      <input type="text" id="postGoal" placeholder="Optional mission, product, or discussion goal (e.g. ShopBot rollout)">
-      <textarea id="postText" placeholder="Draft a dry, concrete, human LinkedIn post...">We replaced 4 brittle prompts with 12 lines of TypeScript.
+      <input type="text" id="postGoal" placeholder="Goal (e.g. local-first rollout)">
+      <textarea id="postText" placeholder="Write a sharp, grounded post...">We replaced 4 brittle prompts with 12 lines of TypeScript.
 Turns out boring code ships twice as fast.
 What did you delete this week?</textarea>
       <div class="btn-row">
-        <button class="btn-primary" id="runPostBtn" type="button">Score Draft (+15 XP if ready)</button>
-        <button class="btn-secondary" id="hookshotBtn" type="button">Hookshot URLs to Comment 1</button>
-        <button class="btn-secondary" id="rehearsalBtn" type="button">Dry-Run Rehearsal</button>
+        <button class="btn-primary" id="runPostBtn" type="button">Forge (+15 XP)</button>
+        <button class="btn-secondary" id="hookshotBtn" type="button">Hookshot URL</button>
+        <button class="btn-secondary" id="rehearsalBtn" type="button">Dry-Run</button>
         <span class="badge" id="postVerdict">Ready</span>
       </div>
       <div id="postBars"></div>
@@ -111,66 +115,70 @@ What did you delete this week?</textarea>
 
     <article class="panel" data-tab-panel="arena">
       <div class="panel-head">
-        <h2 class="panel-title">Troll Slayer Arena: 5-Boss Tactics</h2>
-        <img id="bossPortraitImg" class="boss-portrait" src="/assets/art/boss-goblin.png" alt="Comment Boss Portrait">
+        <h2 class="panel-title">Troll Arena</h2>
+        <div class="btn-row">
+          <video class="loop-thumb" src="/assets/video/boss.mp4" autoplay muted loop playsinline></video>
+          <img id="bossPortraitImg" class="boss-portrait" src="/assets/art/boss-goblin.png" alt="Boss Figurine">
+        </div>
       </div>
       <div class="btn-row" id="sparEncounterBar"></div>
-      <input type="text" id="knownFacts" placeholder="Known facts comma-separated (optional, e.g. ShopBot ran 3 pilot shops offline)">
-      <textarea id="commentText" placeholder="Paste a skeptical comment or click a sparring encounter...">Local workflows never work in real teams and 90% always fail week one.</textarea>
+      <input type="text" id="knownFacts" placeholder="Facts (comma-separated)">
+      <textarea id="commentText" placeholder="Paste comment or pick a boss drill...">Local workflows never work in real teams and 90% always fail week one.</textarea>
       <div class="btn-row">
-        <button class="btn-primary" id="runCommentBtn" type="button">Analyze Boss Move</button>
+        <button class="btn-primary" id="runCommentBtn" type="button">Engage Boss</button>
         <span class="badge warn" id="trollArchetype">Boss Ready</span>
-        <span class="badge warn" id="commentRisk">Check claim</span>
+        <span class="badge warn" id="commentRisk">Check</span>
       </div>
-      <div class="score-row"><span>Boss HP</span><div class="bar-wrap"><div class="bar-fill" id="bossHpBar"></div></div><span class="mono" id="bossHpVal">100</span></div>
+      <div class="score-row"><span>Boss HP</span><div class="bar-wrap"><div class="bar-fill hp-fill" id="bossHpBar"></div></div><span class="mono" id="bossHpVal">100</span></div>
       <div id="trollMoves" class="btn-row"></div>
       <div id="commentOut" class="muted"></div>
-      <textarea id="trollReply" placeholder="Pick a non-trap combat card to load a voice-safe reply..."></textarea>
+      <textarea id="trollReply" placeholder="Select a safe combat card..."></textarea>
       <div class="btn-row">
-        <button class="btn-secondary" id="copyReplyBtn" type="button">Copy Reply</button>
-        <button class="btn-secondary" id="dryReplyBtn" type="button">Dry-Run Reply</button>
+        <button class="btn-secondary" id="copyReplyBtn" type="button">Copy</button>
+        <button class="btn-secondary" id="dryReplyBtn" type="button">Dry-Run</button>
       </div>
     </article>
   </section>
 
   <section class="cols-2">
     <article class="panel" data-tab-panel="allies">
-      <div class="panel-head"><h2 class="panel-title">Bridge of Allies (Export Only)</h2><span class="muted">Ranked strictly from local CSV</span></div>
+      <div class="panel-head"><h2 class="panel-title">Bridge of Allies</h2><span class="pill">Export CSV</span></div>
       <div id="questCardsRow" class="cols-2"></div>
-      <table><thead><tr><th>Name</th><th>Role</th><th>Score</th><th>Reason</th></tr></thead><tbody id="allyRows"></tbody></table>
+      <table><thead><tr><th>Ally</th><th>Role</th><th>Score</th><th>Hook</th></tr></thead><tbody id="allyRows"></tbody></table>
     </article>
 
     <article class="panel" data-tab-panel="dungeon">
-      <div class="panel-head"><h2 class="panel-title">Inbox Dungeon (R Reply / S Skip / X Spam / D Done)</h2><span class="badge" id="comboBadge">Combo 1x</span></div>
-      <table><thead><tr><th>From</th><th>Triage</th><th>Risk</th><th>Move</th></tr></thead><tbody id="inboxRows"></tbody></table>
+      <div class="panel-head"><h2 class="panel-title">Inbox Dungeon</h2><span class="badge" id="comboBadge">Combo 1x</span></div>
+      <div class="btn-row"><span class="pill">[R] Reply</span><span class="pill">[S] Skip</span><span class="pill">[X] Spam</span><span class="pill">[D] Done</span></div>
+      <table><thead><tr><th>From</th><th>Type</th><th>Risk</th><th>Move</th></tr></thead><tbody id="inboxRows"></tbody></table>
     </article>
   </section>
 
   <section class="cols-2">
     <article class="panel" data-tab-panel="codex">
-      <div class="panel-head"><h2 class="panel-title">Lightbringer's Codex &amp; 6-Pillar Top Voice Radar</h2><span class="badge" id="radarTierBadge">Spark</span></div>
+      <div class="panel-head"><h2 class="panel-title">Codex &amp; Radar</h2><span class="badge" id="radarTierBadge">Spark</span></div>
       <div id="dailyQuestsList"></div>
       <div id="topVoiceBars"></div>
       <div id="codexGuidesList"></div>
-      <div id="compassList"></div>
+      <div id="compassList" class="btn-row"></div>
     </article>
 
     <article class="panel" data-tab-panel="codex">
-      <div class="panel-head"><h2 class="panel-title">Local Outcome Ledger (post-log)</h2><span class="badge" id="postLogSummary">0 Posts | 0 Rare Drops</span></div>
+      <div class="panel-head"><h2 class="panel-title">Outcome Ledger</h2><span class="badge" id="postLogSummary">0 Posts | 0 Rare Drops</span></div>
       <div class="log-inputs">
-        <input type="text" id="logTitle" placeholder="Post title">
+        <input type="text" id="logTitle" placeholder="Title">
         <input type="text" id="logPillar" placeholder="Pillar">
         <input type="text" id="logImpr" value="620" placeholder="Views">
-        <input type="text" id="logComm" value="4" placeholder="Comments">
+        <input type="text" id="logComm" value="4" placeholder="Comm">
         <input type="text" id="logReact" value="18" placeholder="Likes">
       </div>
-      <button class="btn-primary" id="logSaveBtn" type="button">Log Outcome (+XP, 0600)</button>
-      <table><thead><tr><th>Date</th><th>Title</th><th>Pillar</th><th>Impr / Comm / React</th></tr></thead><tbody id="postLogRows"></tbody></table>
+      <button class="btn-primary" id="logSaveBtn" type="button">Log Outcome (+XP)</button>
+      <table><thead><tr><th>Date</th><th>Title</th><th>Pillar</th><th>Views / Comm / Likes</th></tr></thead><tbody id="postLogRows"></tbody></table>
     </article>
   </section>
 
   <section class="panel" data-tab-panel="hosts">
-    <div class="panel-head"><h2 class="panel-title">Verified 8-Host MCP Pairing Hub</h2><span class="muted">Devin · Claude · Antigravity · Zed · OpenCode · Goose · Ollama · M365 Copilot</span></div>
+    <div class="panel-head"><h2 class="panel-title">8-Host MCP Pairing</h2><span class="pill">Devin · Claude · Antigravity · Zed · OpenCode · Goose · Ollama · M365</span></div>
     <div id="hostRecipesGrid" class="cols-2"></div>
   </section>
 </main>

@@ -95,15 +95,21 @@ export function renderHeroHeader(game) {
   const golden = game.goldenHour || { active: false, minutesLeft: 0 };
   const cadence = game.cadence || { beacons: 0, targetMin: 2, targetMax: 4, weeklyStreak: 0 };
 
+  const curH = Math.max(0, Math.min(Number(hearts.max ?? 5), Number(hearts.current ?? 5)));
+  const maxH = Math.max(1, Number(hearts.max ?? 5));
+  const heartIcons = `${'\u2665'.repeat(curH)}${'\u2661'.repeat(maxH - curH)}`;
+
   const titleEl = byId('heroTitleBadge');
-  if (titleEl) titleEl.textContent = `Lv ${hero.level ?? 1} ${hero.title || 'Spark Apprentice'}`;
+  if (titleEl) titleEl.textContent = `Lv ${hero.level ?? 1} ${hero.title || 'Spark'}`;
   const xpPill = byId('heroXpPill');
   if (xpPill) xpPill.textContent = `${hero.xp ?? 0} / ${hero.nextLevelXp ?? 100} XP`;
+  const xpBar = byId('heroXpBar');
+  if (xpBar) xpBar.style.width = `${Math.max(4, Math.min(100, Number(hero.levelProgressPct ?? 0)))}%`;
   const heartsPill = byId('rpgHeartsPill');
-  if (heartsPill) heartsPill.textContent = `Hearts ${hearts.current ?? 5}/${hearts.max ?? 5} | Flame ${cadence.beacons ?? 0}/${cadence.targetMax ?? 4}`;
+  if (heartsPill) heartsPill.textContent = `${heartIcons} · Flame ${cadence.beacons ?? 0}/${cadence.targetMax ?? 4}`;
   const goldenPill = byId('goldenHourPill');
   if (goldenPill) {
-    goldenPill.textContent = golden.active ? `Golden Hour ${golden.minutesLeft}m left` : 'Golden Hour idle';
+    goldenPill.textContent = golden.active ? `Golden ${golden.minutesLeft}m` : 'Golden Idle';
     goldenPill.className = badgeClass(golden.active ? 'ok' : 'warn');
   }
   const select = byId('heroClassSelect');
@@ -145,7 +151,7 @@ export function renderHealthSummary(hudState) {
   const haltEl = byId('haltPill');
   if (haltEl) {
     const halted = Boolean(summary.halted);
-    haltEl.textContent = halted ? 'HALT FILE ACTIVE' : 'Safe Pace Active';
+    haltEl.textContent = halted ? 'HALT FILE ACTIVE' : 'Safe';
     haltEl.className = halted ? 'badge danger' : 'pill';
   }
 
@@ -165,11 +171,11 @@ export function renderHealthSummary(hudState) {
   const vEl = byId('healthVoice');
   if (vEl && v) {
     vEl.className = badgeClass(v.loaded ? 'ok' : 'warn');
-    vEl.textContent = v.loaded ? `voice.md: ${v.chars} chars` : 'voice.md: missing';
+    vEl.textContent = v.loaded ? `Voice: ${v.chars}c` : 'Voice: missing';
   }
   const mEl = byId('healthMode');
   if (mEl && hudState.health) {
-    mEl.textContent = `${hudState.health.dryRun ? 'Dry-Run' : 'Live Gate'} | API ${hudState.health.apiVersion || ''}`;
+    mEl.textContent = `${hudState.health.dryRun ? 'Dry' : 'Live'} · v${hudState.health.apiVersion || ''}`;
   }
   const wEl = byId('healthWarning');
   if (wEl) wEl.textContent = kc?.warning || '';
@@ -178,7 +184,7 @@ export function renderHealthSummary(hudState) {
   const mText = byId('missionText');
   if (mText) {
     const parts = [m.company, m.mission, ...(m.products || []), ...(m.keywords || [])].filter(Boolean);
-    mText.textContent = parts.length ? parts.join(' | ') : 'Add mission.json in LINKEN_HOME to unlock Top Voice alignment scores.';
+    mText.textContent = parts.length ? parts.join(' | ') : 'Drop mission.json in LINKEN_HOME';
   }
 }
 

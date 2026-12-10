@@ -8,27 +8,73 @@ import {
 import { createAudioController } from './audio.js';
 
 const DEFAULT_REGIONS = [
-  { id: 'founders_forge', name: "Founder's Forge", x: 18, y: 30, light: 0, beacons: 0, tab: 'forge' },
-  { id: 'public_square', name: 'Public Square', x: 50, y: 18, light: 0, beacons: 0, tab: 'forge' },
-  { id: 'bridge_of_allies', name: 'Bridge of Allies', x: 78, y: 38, light: 0, beacons: 0, tab: 'allies' },
-  { id: 'trolls_ravine', name: "Troll's Ravine", x: 30, y: 62, light: 0, beacons: 0, tab: 'arena' },
-  { id: 'whispering_inbox', name: 'Whispering Inbox', x: 66, y: 58, light: 0, beacons: 0, tab: 'dungeon' },
-  { id: 'guild_citadel', name: 'Guild Citadel', x: 84, y: 74, light: 0, beacons: 0, tab: 'overworld' },
-  { id: 'top_voice_lighthouse', name: 'Top Voice Lighthouse', x: 44, y: 86, light: 0, beacons: 0, tab: 'codex' },
+  { id: 'founders_forge', name: 'Forge', x: 16, y: 42, light: 0, beacons: 0, tab: 'forge' },
+  { id: 'public_square', name: 'Square', x: 50, y: 26, light: 0, beacons: 0, tab: 'forge' },
+  { id: 'bridge_of_allies', name: 'Allies', x: 72, y: 34, light: 0, beacons: 0, tab: 'allies' },
+  { id: 'trolls_ravine', name: 'Ravine', x: 24, y: 74, light: 0, beacons: 0, tab: 'arena' },
+  { id: 'whispering_inbox', name: 'Inbox', x: 74, y: 74, light: 0, beacons: 0, tab: 'dungeon' },
+  { id: 'guild_citadel', name: 'Citadel', x: 88, y: 54, light: 0, beacons: 0, tab: 'overworld' },
+  { id: 'top_voice_lighthouse', name: 'Beacon', x: 50, y: 78, light: 0, beacons: 0, tab: 'codex' },
 ];
 
+const SHORT_NAMES = new Map(DEFAULT_REGIONS.map((r) => [r.id, r.name]));
+const COORDS = new Map(DEFAULT_REGIONS.map((r) => [r.id, { x: r.x, y: r.y }]));
 const REGION_TABS = new Map(DEFAULT_REGIONS.map((r) => [r.id, r.tab]));
+
+function loadSprite(src) {
+  if (typeof Image === 'undefined') return null;
+  const img = new Image();
+  img.src = src;
+  return img;
+}
+
+const spriteReady = (img) => Boolean(img && img.complete && img.naturalWidth > 0);
+
+function drawPillLabel(ctx, text, x, y, lit) {
+  ctx.font = '700 11px "Inter", "Segoe UI", sans-serif';
+  const tw = ctx.measureText(text).width;
+  const pw = tw + 14;
+  const ph = 18;
+  const px = x - pw / 2;
+  const py = y;
+  ctx.save();
+  ctx.fillStyle = lit ? 'rgba(15, 122, 86, 0.92)' : 'rgba(23, 35, 48, 0.84)';
+  ctx.strokeStyle = lit ? '#fbbf24' : 'rgba(255, 253, 248, 0.45)';
+  ctx.lineWidth = 1.25;
+  ctx.beginPath();
+  ctx.roundRect(px, py, pw, ph, 9);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#fffdf8';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, x, py + ph / 2 + 0.5);
+  ctx.restore();
+  return { px, py, pw, ph };
+}
 
 export function createRealmMap(canvas, onRegionSelect) {
   const ctx = canvas.getContext('2d');
+  const sprites = {
+    banner: loadSprite('/assets/art/realm-banner.png'),
+    island: loadSprite('/assets/meshy/island.png'),
+    golem: loadSprite('/assets/meshy/golem.png'),
+    chest: loadSprite('/assets/meshy/chest.png'),
+    orb: loadSprite('/assets/meshy/orb.png'),
+    hero: loadSprite('/assets/art/hero-linken.png'),
+  };
   let regions = DEFAULT_REGIONS;
   let goldenActive = false;
-  let rotY = 0.25;
-  let rotX = 0.2;
+  let focusId = 'public_square';
+  let heroX = 50;
+  let heroY = 26;
+  let rotY = 0.2;
+  let rotX = 0.15;
   let dragging = false;
   let moved = false;
   let lastX = 0;
   let lastY = 0;
+  let hitTargets = [];
 
   canvas.addEventListener('pointerdown', (e) => {
     dragging = true;
@@ -48,23 +94,45 @@ export function createRealmMap(canvas, onRegionSelect) {
     lastY = e.clientY;
   });
 
+  const posOf = (r) => COORDS.get(r.id) || { x: r.x, y: r.y };
+
   canvas.addEventListener('click', (e) => {
     if (moved) return;
     const rect = canvas.getBoundingClientRect();
-    const px = ((e.clientX - rect.left) / rect.width) * canvas.width;
-    const py = ((e.clientY - rect.top) / rect.height) * canvas.height;
+    const clickX = ((e.clientX - rect.left) / rect.width) * canvas.width;
+    const clickY = ((e.clientY - rect.top) / rect.height) * canvas.height;
     let best = null;
-    let bestDist = 42;
-    for (const r of regions) {
-      const nx = (r.x / 100) * canvas.width;
-      const ny = (r.y / 100) * canvas.height;
-      const d = Math.hypot(px - nx, py - ny);
-      if (d < bestDist) {
-        best = r;
-        bestDist = d;
+    for (let i = hitTargets.length - 1; i >= 0; i--) {
+      const t = hitTargets[i];
+      if (t.box && clickX >= t.box.px && clickX <= t.box.px + t.box.pw && clickY >= t.box.py && clickY <= t.box.py + t.box.ph) {
+        best = t.region;
+        break;
       }
     }
-    if (best && onRegionSelect) onRegionSelect(best, REGION_TABS.get(best.id) || 'forge');
+    if (!best) {
+      let bestDist = 48;
+      for (const t of hitTargets) {
+        const d = Math.hypot(clickX - t.rx, clickY - t.ry);
+        if (d < bestDist) {
+          best = t.region;
+          bestDist = d;
+        }
+      }
+      if (!best) {
+        for (const r of regions) {
+          const c = posOf(r);
+          const d = Math.hypot(clickX - (c.x / 100) * canvas.width, clickY - (c.y / 100) * canvas.height);
+          if (d < bestDist) {
+            best = r;
+            bestDist = d;
+          }
+        }
+      }
+    }
+    if (best) {
+      focusId = best.id;
+      if (onRegionSelect) onRegionSelect(best, REGION_TABS.get(best.id) || 'forge');
+    }
   });
 
   const setState = (game) => {
@@ -72,69 +140,135 @@ export function createRealmMap(canvas, onRegionSelect) {
     goldenActive = Boolean(game?.goldenHour?.active);
   };
 
+  const setFocus = (target) => {
+    const byIdMatch = regions.find((r) => r.id === target);
+    const byTabMatch = DEFAULT_REGIONS.find((r) => r.tab === target);
+    if (byIdMatch) focusId = byIdMatch.id;
+    else if (byTabMatch) focusId = byTabMatch.id;
+  };
+
   let tick = 0;
   const draw = () => {
-    tick += 0.03;
+    tick += 0.035;
     const w = canvas.width;
     const h = canvas.height;
-    const bg = ctx.createLinearGradient(0, 0, 0, h);
-    bg.addColorStop(0, goldenActive ? '#fef3c7' : '#e6f6ef');
-    bg.addColorStop(1, '#faf7f0');
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, w, h);
+    const panX = Math.sin(rotY) * 14;
+    const panY = Math.sin(rotX) * 10;
 
-    // Warm sun & gentle tilted contour paths
-    const sunX = w * 0.44 + Math.sin(rotY) * 14;
-    const sunY = h * 0.22 + Math.sin(rotX) * 10;
-    const glow = ctx.createRadialGradient(sunX, sunY, 8, sunX, sunY, 150);
-    glow.addColorStop(0, 'rgba(245, 158, 11, 0.38)');
-    glow.addColorStop(1, 'rgba(245, 158, 11, 0)');
-    ctx.fillStyle = glow;
-    ctx.fillRect(0, 0, w, h);
+    // Tactile 3D diorama background horizon
+    if (spriteReady(sprites.banner)) {
+      ctx.save();
+      ctx.globalAlpha = 0.88;
+      ctx.drawImage(sprites.banner, panX - 18, panY - 12, w + 36, h + 24);
+      ctx.restore();
+      const tint = ctx.createLinearGradient(0, 0, 0, h);
+      tint.addColorStop(0, goldenActive ? 'rgba(254, 243, 199, 0.25)' : 'rgba(255, 253, 248, 0.16)');
+      tint.addColorStop(1, 'rgba(15, 122, 86, 0.12)');
+      ctx.fillStyle = tint;
+      ctx.fillRect(0, 0, w, h);
+    } else {
+      const bg = ctx.createLinearGradient(0, 0, 0, h);
+      bg.addColorStop(0, goldenActive ? '#fef3c7' : '#d9f2ec');
+      bg.addColorStop(1, '#faf6eb');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, w, h);
+    }
 
-    // Connect region roads
-    ctx.strokeStyle = 'rgba(15, 122, 86, 0.26)';
-    ctx.lineWidth = 2;
+    // Glowing amber adventure bridges connecting islands
+    ctx.save();
+    ctx.strokeStyle = 'rgba(251, 191, 36, 0.85)';
+    ctx.lineWidth = 3;
+    ctx.setLineDash([7, 6]);
+    ctx.lineDashOffset = -tick * 8;
     ctx.beginPath();
     regions.forEach((r, idx) => {
-      const rx = (r.x / 100) * w;
-      const ry = (r.y / 100) * h;
+      const c = posOf(r);
+      const rx = (c.x / 100) * w + panX * 0.45;
+      const ry = (c.y / 100) * h + panY * 0.45;
       if (idx === 0) ctx.moveTo(rx, ry);
       else ctx.lineTo(rx, ry);
     });
     ctx.stroke();
+    ctx.restore();
 
-    // Draw nodes
+    // Floating 3D diorama islands & beacons
+    hitTargets = [];
     for (const r of regions) {
-      const rx = (r.x / 100) * w;
-      const ry = (r.y / 100) * h;
+      const c = posOf(r);
+      const rx = (c.x / 100) * w + panX * 0.55;
+      const ry = (c.y / 100) * h + Math.sin(tick * 1.4 + c.x) * 2.5 + panY * 0.55;
       const lit = (r.light || 0) > 0;
-      const pulse = lit ? Math.sin(tick * 2 + rx) * 3 : 0;
+      const active = r.id === focusId;
 
-      ctx.beginPath();
-      ctx.arc(rx, ry, (lit ? 16 : 12) + pulse, 0, Math.PI * 2);
-      ctx.fillStyle = lit ? 'rgba(245, 158, 11, 0.22)' : 'rgba(148, 163, 184, 0.22)';
-      ctx.fill();
+      if (lit || active) {
+        const ring = ctx.createRadialGradient(rx, ry, 4, rx, ry, active ? 36 : 28);
+        ring.addColorStop(0, active ? 'rgba(245, 158, 11, 0.52)' : 'rgba(16, 185, 129, 0.42)');
+        ring.addColorStop(1, 'rgba(245, 158, 11, 0)');
+        ctx.fillStyle = ring;
+        ctx.beginPath();
+        ctx.arc(rx, ry, active ? 36 : 28, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
-      ctx.beginPath();
-      ctx.arc(rx, ry, lit ? 9 : 7, 0, Math.PI * 2);
-      ctx.fillStyle = lit ? '#0f7a56' : '#94a3b8';
-      ctx.fill();
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = '#ffffff';
-      ctx.stroke();
+      if (spriteReady(sprites.island)) {
+        const size = active ? 54 : 46;
+        ctx.drawImage(sprites.island, rx - size / 2, ry - size / 2 - 4, size, size);
+      } else {
+        ctx.beginPath();
+        ctx.arc(rx, ry, 10, 0, Math.PI * 2);
+        ctx.fillStyle = lit ? '#0f7a56' : '#64748b';
+        ctx.fill();
+      }
 
-      ctx.fillStyle = '#172330';
-      ctx.font = '600 11px "Segoe UI", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(r.name, rx, ry + 22);
+      if (r.id === 'trolls_ravine' && spriteReady(sprites.golem)) {
+        ctx.drawImage(sprites.golem, rx + 8, ry - 26, 26, 26);
+      } else if (r.id === 'top_voice_lighthouse' && spriteReady(sprites.chest)) {
+        ctx.drawImage(sprites.chest, rx + 8, ry - 24, 24, 24);
+      }
+
+      const box = drawPillLabel(ctx, SHORT_NAMES.get(r.id) || r.name, rx, ry + 18, lit || active);
+      hitTargets.push({ region: r, rx, ry, box });
     }
+
+    // Smoothly glide Linken hero medallion + orbiting fairy orb to focused island
+    const targetRegion = regions.find((r) => r.id === focusId) || regions[0];
+    const tc = posOf(targetRegion);
+    heroX += (tc.x - heroX) * 0.14;
+    heroY += (tc.y - heroY) * 0.14;
+    const hx = (heroX / 100) * w + panX * 0.55;
+    const hy = (heroY / 100) * h - 22 + Math.sin(tick * 2) * 3 + panY * 0.55;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(hx, hy, 18, 0, Math.PI * 2);
+    ctx.fillStyle = '#fef3c7';
+    ctx.fill();
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = '#b78428';
+    ctx.stroke();
+    if (spriteReady(sprites.hero)) {
+      ctx.clip();
+      ctx.drawImage(sprites.hero, hx - 17, hy - 17, 34, 34);
+    }
+    ctx.restore();
+
+    const orbX = hx + Math.cos(tick * 2.4) * 24;
+    const orbY = hy - 8 + Math.sin(tick * 3.1) * 9;
+    if (spriteReady(sprites.orb)) {
+      ctx.drawImage(sprites.orb, orbX - 11, orbY - 11, 22, 22);
+    } else {
+      ctx.beginPath();
+      ctx.arc(orbX, orbY, 4, 0, Math.PI * 2);
+      ctx.fillStyle = '#38bdf8';
+      ctx.fill();
+    }
+
     if (typeof window !== 'undefined' && !window.__LINKEN_BOOT_FULL__) {
       requestAnimationFrame(draw);
     }
   };
   requestAnimationFrame(draw);
-  return { setState, draw };
+  return { setState, setFocus, draw };
 }
 
 function fillBasicTables(hud) {

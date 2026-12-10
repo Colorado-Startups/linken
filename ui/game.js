@@ -12,19 +12,29 @@ import { createAudioController } from './audio.js';
 window.__LINKEN_GAME_READY__ = true;
 
 const SPAR_DRILLS = [
-  { label: 'Goblin (Spam)', portrait: 'boss-goblin.png', text: 'Guaranteed crypto signal! DM me on WhatsApp and check my profile now.' },
-  { label: 'Ogre (Rage Bait)', portrait: 'boss-ogre.png', text: 'Total garbage. You clearly have zero clue how real enterprise shipping works.' },
-  { label: 'Golem (Well Actually)', portrait: 'boss-golem.png', text: 'I disagree. Local workflows never work and 90% fail week one.', facts: 'Ran reliably across 3 pilot shops offline' },
-  { label: 'Phantom (Fake Stat)', portrait: 'boss-phantom.png', text: '100% of independent benchmarks prove manual spreadsheets always win.' },
-  { label: 'Ally (Signal)', portrait: 'boss-ally.png', text: 'Curious how latency behaves offline on older macOS hardware?' },
+  { label: 'Goblin', portrait: 'boss-goblin.png', text: 'Guaranteed crypto signal! DM me on WhatsApp and check my profile now.' },
+  { label: 'Ogre', portrait: 'boss-ogre.png', text: 'Total garbage. You clearly have zero clue how real enterprise shipping works.' },
+  { label: 'Golem', portrait: 'boss-golem.png', text: 'I disagree. Local workflows never work and 90% fail week one.', facts: 'Ran reliably across 3 pilot shops offline' },
+  { label: 'Phantom', portrait: 'boss-phantom.png', text: '100% of independent benchmarks prove manual spreadsheets always win.' },
+  { label: 'Ally', portrait: 'boss-ally.png', text: 'Curious how latency behaves offline on older macOS hardware?' },
 ];
 
 const ALLY_CARDS = [
-  { title: 'Share Useful Artifact', opener: 'Saw your recent note on this and saved a small benchmark that might help:' },
-  { title: 'Sharp Peer Question', opener: 'Quick craft question since you built something close to this last year:' },
-  { title: 'Celebrate Ship', opener: 'Congrats on getting that release out cleanly. What surprised you most in week one?' },
-  { title: 'Warm Intro', opener: 'Both of you work on grounded tooling for small teams; figured a crisp intro helps.' },
+  { title: 'Share Artifact', opener: 'Saved a quick local benchmark that fits what you shipped:' },
+  { title: 'Craft Question', opener: 'How did that piece behave once real users hit it?' },
+  { title: 'Celebrate Ship', opener: 'Clean launch. What surprised you most in week one?' },
+  { title: 'Warm Intro', opener: 'Both of you build small-team craft tools; worth connecting.' },
 ];
+
+let toastTimer;
+function showXpToast(label) {
+  const toast = byId('xpToast');
+  if (!toast) return;
+  clearTimeout(toastTimer);
+  toast.textContent = label;
+  toast.classList.remove('hidden');
+  toastTimer = setTimeout(() => toast.classList.add('hidden'), 2200);
+}
 
 window.addEventListener('DOMContentLoaded', async () => {
   const tabs = setupViewTabs();
@@ -34,17 +44,23 @@ window.addEventListener('DOMContentLoaded', async () => {
 
   const muteBtn = byId('muteAudioBtn');
   if (muteBtn) {
-    muteBtn.textContent = audio.isMuted() ? 'Unmute Chime' : 'Mute Chime';
+    muteBtn.textContent = audio.isMuted() ? 'SFX Off' : 'SFX On';
     muteBtn.addEventListener('click', () => {
       const m = audio.toggleMute();
-      muteBtn.textContent = m ? 'Unmute Chime' : 'Mute Chime';
-      if (!m) audio.playChime();
+      muteBtn.textContent = m ? 'SFX Off' : 'SFX On';
+      if (!m) audio.playChime('chime');
     });
   }
 
   const mapCtrl = byId('realmMap')
-    ? createRealmMap(byId('realmMap'), (_region, tab) => { audio.playChime(); tabs.activate(tab); })
+    ? createRealmMap(byId('realmMap'), (_region, tab) => { audio.playChime('chime'); tabs.activate(tab); })
     : null;
+  for (const b of document.querySelectorAll('[data-tab-target]')) {
+    b.addEventListener('click', () => {
+      const target = b.getAttribute('data-tab-target');
+      if (mapCtrl && target && target !== 'all') mapCtrl.setFocus(target);
+    });
+  }
 
   async function refreshAll() {
     const [hudR, gameR, questsR, guidesR, radarR] = await Promise.allSettled([
@@ -89,7 +105,7 @@ window.addEventListener('DOMContentLoaded', async () => {
       renderHeroHeader(game);
       if (mapCtrl) mapCtrl.setState(game);
       const lightPill = byId('realmLightPill');
-      if (lightPill) lightPill.textContent = `Realm Light: ${game.realmLightPct ?? 0}%`;
+      if (lightPill) lightPill.textContent = `Light: ${game.realmLightPct ?? 0}%`;
     }
     if (questsR.status === 'fulfilled') renderQuests(questsR.value);
     if (radarR.status === 'fulfilled') renderRadar(radarR.value);
@@ -114,7 +130,8 @@ window.addEventListener('DOMContentLoaded', async () => {
               btn.disabled = true;
               try {
                 await postJson('/api/game/act', { action: 'claim_quest', questId: q.id });
-                audio.playChime();
+                audio.playChime('chest');
+                showXpToast('+40 XP Quest!');
                 refreshAll().catch(() => {});
               } catch (err) {
                 btn.disabled = false;
@@ -153,7 +170,8 @@ window.addEventListener('DOMContentLoaded', async () => {
           btn.disabled = true;
           try {
             await postJson('/api/game/act', { action: 'complete_guide', guideId: g.id });
-            audio.playChime();
+            audio.playChime('chest');
+            showXpToast('+25 XP Codex!');
             refreshAll().catch(() => {});
           } catch (err) {
             btn.disabled = false;
@@ -253,7 +271,8 @@ window.addEventListener('DOMContentLoaded', async () => {
     try {
       const updated = await postJson('/api/game/act', { action: 'set_class', heroClass: e.target.value });
       renderHeroHeader(updated);
-      audio.playChime();
+      audio.playChime('chime');
+      showXpToast(updated?.hero?.className || 'Class Updated');
       refreshAll().catch(() => {});
     } catch (err) {
       const warn = byId('healthWarning');
@@ -279,7 +298,9 @@ window.addEventListener('DOMContentLoaded', async () => {
       for (const h of res.highlights || []) hl.appendChild(el('span', { className: 'hl-chip', textContent: `${h.kind}: ${h.phrase}` }));
       byId('postTips').textContent = (res.suggestions || []).join(' | ') || 'Clean voice: ready for the Publish Gate.';
       if (res.verdict === 'ready') {
-        audio.playChime();
+        audio.playChime('chest');
+        showXpToast('+15 XP Beacon!');
+        mapCtrl?.setFocus('forge');
         refreshAll().catch(() => {});
       }
     } catch (err) {
@@ -348,14 +369,23 @@ window.addEventListener('DOMContentLoaded', async () => {
               byId('bossHpBar').style.width = `${hp}%`;
               byId('trollReply').value = m.reply;
               byId('commentOut').textContent = m.note;
+              const portrait = byId('bossPortraitImg');
+              if (portrait && !m.trap) {
+                portrait.classList.remove('boss-hit');
+                void portrait.offsetWidth;
+                portrait.classList.add('boss-hit');
+              }
               if (!m.trap && hp === 0) {
                 settled = true;
                 setMovesDisabled(true);
               }
               if (m.trap || hp === 0) {
                 await postJson('/api/game/act', { action: m.trap ? 'bait_trap' : 'spar_win', detail: m.id });
-                audio.playChime(m.trap ? 'warn' : 'chime');
+                audio.playChime(m.trap ? 'warn' : 'chest');
+                showXpToast(m.trap ? '-1 Heart!' : '+20 XP Victory!');
                 refreshAll().catch(() => {});
+              } else {
+                audio.playChime('hit');
               }
             } catch (err) {
               showUiError('commentOut', err);
@@ -397,7 +427,9 @@ window.addEventListener('DOMContentLoaded', async () => {
       if (saved?.summary && byId('postLogSummary')) {
         byId('postLogSummary').textContent = `${saved.summary.posts} Posts | ${saved.summary.rareDrops} Rare Drops`;
       }
-      audio.playChime();
+      const rare = Boolean(saved?.outcome?.rareDrop);
+      audio.playChime(rare ? 'chest' : 'chime');
+      showXpToast(rare ? '+40 XP Rare Drop!' : '+20 XP Logged!');
       refreshAll().catch(() => {});
     } catch (err) {
       showUiError('postLogSummary', err);
