@@ -25,6 +25,16 @@ export interface PostAnalysis {
   matchedTerms: string[];
   flags: string[];
   suggestions: string[];
+  dwellAndSaves: {
+    score: number;
+    band: 'quick_hit' | 'sweet_spot' | 'deep_essay';
+    chars: number;
+    hookChars: number;
+    hookFitsFold: boolean;
+    saveSignals: string[];
+    tips: string[];
+  };
+  highlights: { phrase: string; kind: 'ai_filler' | 'buzzword' | 'em_dash' | 'engagement_bait' }[];
 }
 
 export type CommentIntentKind = 'spam' | 'troll' | 'objection' | 'claim' | 'question' | 'endorsement';
@@ -46,6 +56,14 @@ const AI_FILLER = [
   'moreover', 'furthermore', 'unleash', 'elevate your', 'synergy', 'paradigm shift',
 ];
 const BUZZWORDS = ['disrupt', 'thought leader', '10x', 'crushing it', 'humbled and honored', 'thrilled to announce'];
+const BAIT_PATTERNS: readonly { phrase: string; pattern: RegExp }[] = [
+  { phrase: 'comment yes', pattern: /\bcomment yes\b/i },
+  { phrase: 'like if you agree', pattern: /\blike if you agree\b/i },
+  { phrase: 'repost if you', pattern: /\brepost if your?\b/i },
+  { phrase: 'drop a reaction', pattern: /\bdrop an?\s+(?:like\b|comment\b|reaction\b|emoji\b|\p{Extended_Pictographic})/iu },
+  { phrase: 'tag 3', pattern: /\btag 3\b/i },
+  { phrase: 'agree?', pattern: /\bagree\?/i },
+];
 const WIT_PIVOTS = ['turns out', 'meanwhile', 'except', 'instead', 'ironically', 'oddly', 'yet', 'but'];
 const ABSOLUTIST_WORDS = ['always', 'never', '100%', 'impossible', 'guaranteed', 'everybody knows', 'proven fact', 'zero'];
 const HOSTILE_WORDS = ['scam', 'fake', 'clueless', 'zero clue', 'naive', 'nonsense', 'garbage', 'stupid'];
@@ -68,6 +86,16 @@ function splitSentences(text: string): string[] {
 /** Returns lowercased phrases from `list` found inside `lowerText`. */
 function matchingPhrases(lowerText: string, list: readonly string[]): string[] {
   return list.filter((phrase) => lowerText.includes(phrase.toLowerCase()));
+}
+
+/** Returns engagement bait matches found in `text` using word boundaries so words like "disagree?" stay clean. */
+function matchingBait(text: string): Array<{ phrase: string; match: string }> {
+  const hits: Array<{ phrase: string; match: string }> = [];
+  for (const entry of BAIT_PATTERNS) {
+    const found = entry.pattern.exec(text);
+    if (found) hits.push({ phrase: entry.phrase, match: found[0] });
+  }
+  return hits;
 }
 
 /**
@@ -205,6 +233,57 @@ function aggregatePostScore(humanVoice: number, wit: number, resonance: number, 
   return { score, verdict };
 }
 
+/** The length band a draft's character count falls in: under 800 a quick hit, 800 to 2000 the sweet spot, past that a deep essay. */
+function dwellBand(chars: number): 'quick_hit' | 'sweet_spot' | 'deep_essay' {
+  if (chars < 800) return 'quick_hit';
+  if (chars <= 2000) return 'sweet_spot';
+  return 'deep_essay';
+}
+
+/**
+ * Scores dwell time and save-worthiness: the hook above the fold, concrete numbers, structure a reader scans, depth
+ * worth saving, and a discussion invite. Engagement bait phrases cost score and earn a tip each.
+ */
+function scoreDwellAndSaves(text: string): PostAnalysis['dwellAndSaves'] {
+  const lines = text.split('\n');
+  const hook = lines.find((line) => line.trim().length > 0)?.trim() ?? '';
+  const hookChars = hook.length;
+  const hookFitsFold = hookChars >= 15 && hookChars <= 140;
+  const paragraphs = text.split(/\n\s*\n/).filter((p) => p.trim().length > 0);
+  const saveSignals: string[] = [];
+  if (/\d/.test(text)) saveSignals.push('concrete_numbers');
+  if (/^\s*(?:[-*]|\d+[.)])\s+\S/m.test(text)) saveSignals.push('structured_list');
+  if (paragraphs.length >= 2) saveSignals.push('scannable_breaks');
+  if (hookFitsFold) saveSignals.push('clear_hook');
+  if (text.length >= 800) saveSignals.push('substantive_depth');
+  if (/\?/.test(text)) saveSignals.push('discussion_question');
+  const bait = matchingBait(text);
+  const tips: string[] = [];
+  for (const item of bait) tips.push(`Cut the engagement bait "${item.phrase}": LinkedIn downranks it and readers smell it.`);
+  if (!hookFitsFold) tips.push('Fit the hook in 15 to 140 characters so it lands above the fold.');
+  if (!saveSignals.includes('discussion_question')) tips.push('Close with one genuine question worth answering.');
+  if (!saveSignals.includes('concrete_numbers')) tips.push('Anchor the post with one concrete number a reader can quote.');
+  const score = clamp(40 + saveSignals.length * 10 - bait.length * 25);
+  return { score, band: dwellBand(text.length), chars: text.length, hookChars, hookFitsFold, saveSignals, tips };
+}
+
+/** The phrase as it appears in the draft, with its original casing. */
+function exactOccurrence(text: string, lower: string, phrase: string): string {
+  const at = lower.indexOf(phrase.toLowerCase());
+  return at < 0 ? phrase : text.slice(at, at + phrase.length);
+}
+
+/** The exact phrases the Beacon Forge AI-Slop Sweeper paints: AI filler, buzzwords, typographic dashes, engagement bait. */
+function sweepHighlights(text: string, lower: string): PostAnalysis['highlights'] {
+  const highlights: PostAnalysis['highlights'] = [];
+  for (const phrase of matchingPhrases(lower, AI_FILLER)) highlights.push({ phrase: exactOccurrence(text, lower, phrase), kind: 'ai_filler' });
+  for (const phrase of matchingPhrases(lower, BUZZWORDS)) highlights.push({ phrase: exactOccurrence(text, lower, phrase), kind: 'buzzword' });
+  if (text.includes('\u2014')) highlights.push({ phrase: '\u2014', kind: 'em_dash' });
+  if (/ \u2013 /.test(text)) highlights.push({ phrase: '\u2013', kind: 'em_dash' });
+  for (const item of matchingBait(text)) highlights.push({ phrase: item.match, kind: 'engagement_bait' });
+  return highlights;
+}
+
 /** Evaluates a LinkedIn post draft for human tone, dry wit, discussion resonance, and mission alignment. */
 export function analyzePostDraft(input: { text: string; goal?: string; home?: string | Files; profile?: MissionProfile }): PostAnalysis {
   const text = input.text.trim();
@@ -229,6 +308,8 @@ export function analyzePostDraft(input: { text: string; goal?: string; home?: st
     matchedTerms: missionResult.matched,
     flags,
     suggestions,
+    dwellAndSaves: scoreDwellAndSaves(text),
+    highlights: sweepHighlights(text, lower),
   };
 }
 

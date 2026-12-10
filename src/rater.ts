@@ -117,9 +117,18 @@ function addKeepRows(keep: Keep, text: string): void {
 }
 
 /** The keep lists: urls, emails and "first last" names from every file in `keep_files`. */
-export function loadKeep(rules: Rules): Keep {
+export function loadKeep(rules: Rules, given?: Files): Keep {
   const keep: Keep = { urls: new Set(), emails: new Set(), names: new Set() };
-  for (const file of rules.keep_files) addKeepRows(keep, readFileSync(file, 'utf8'));
+  for (const file of rules.keep_files) {
+    if (given) {
+      const name = given.named(file);
+      const text = given.read(name);
+      if (text === null) throw new LinkError(`Keep file ${given.where(name)} does not exist.`);
+      addKeepRows(keep, text);
+    } else {
+      addKeepRows(keep, readFileSync(file, 'utf8'));
+    }
+  }
   return keep;
 }
 
