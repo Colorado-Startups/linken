@@ -32,6 +32,7 @@ test('UI HUD serves HTML without SVG, enforces asset traversal boundaries, and r
       ['/game.css', 'text/css'],
       ['/dom.js', 'application/javascript'],
       ['/map.js', 'application/javascript'],
+      ['/game.js', 'application/javascript'],
       ['/audio.js', 'application/javascript'],
     ]) {
       const sRes = await fetch(`${srv.url}${staticPath}`);
@@ -260,6 +261,7 @@ test('all ui/*.{html,css,js} files enforce zero SVG, zero HTML sinks, zero em da
   assert.ok(files.includes('game.css'));
   assert.ok(files.includes('dom.js'));
   assert.ok(files.includes('map.js'));
+  assert.ok(files.includes('game.js'));
   assert.ok(files.includes('audio.js'));
   for (const name of files) {
     const src = readFileSync(new URL(name, uiDir), 'utf8');
