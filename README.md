@@ -1,6 +1,6 @@
 # Linken `v1.4.0`: The Lightbringer's Realm
 
-<p align="center"><img src="ui/assets/art/hero-linken.png" alt="Linken, a traveler in a cobalt jacket carrying a glowing lantern and field notebook" width="320"></p>
+<p align="center"><img src="ui/assets/art/hero-linken.png" alt="Linken hero character in stitched cobalt tunic, cap, and leather gauntlets" width="320"></p>
 
 Host-agnostic LinkedIn MCP server (`29` tools, `7` skills) and local sunlit game HUD (`linken ui`) for Devin, Claude Desktop, Antigravity, Zed, OpenCode, Goose, Ollama, and M365 Copilot. Nothing publishes until you click Publish in your own approval dialog.
 
