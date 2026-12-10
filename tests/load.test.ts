@@ -327,7 +327,7 @@ test('loadKeep reads keep_files through sqlFiles inside durableSql and rates loa
   assert.equal(byUrl.get('https://www.linkedin.com/in/example-kept')?.reason, 'keeplist');
   assert.equal(byUrl.get('https://www.linkedin.com/in/example-other')?.tier, 'REMOVE');
 
-  const nodeConfig = liveConfig(tempDir());
+  const nodeConfig = liveConfig();
   const nodeFiles = filesOf(nodeConfig);
   assert.throws(
     () => loadKeep({ ...rules, keep_files: ['missing-relative-keep.csv'] }, nodeFiles),
