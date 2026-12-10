@@ -1,6 +1,6 @@
 # Linken
 
-<p align="center"><img src="docs/linken.jpg" alt="Linken, an elf hero in a LinkedIn-blue tunic" width="320"></p>
+<p align="center"><img src="ui/assets/art/hero-linken.png" alt="Linken, a traveler in a cobalt jacket carrying a glowing lantern and field notebook" width="320"></p>
 
 Host-agnostic LinkedIn MCP server and local workspace tools for Antigravity, OpenCode, Zed, Goose, Ollama/MCP clients, and Claude. Nothing publishes until you click Publish in your own approval dialog.
 
