@@ -2,10 +2,11 @@
 // Linken 3D Studio HUD HTTP server tests: loopback binding, zero SVG rule, asset path safety, and live/dry API endpoints.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { stateOf } from '../src/state.ts';
 import { startUiServer } from '../src/ui.ts';
+import { parseCountInput } from '../ui/dom.js';
 import { assertMode, liveConfig } from './fake-linkedin.ts';
 
 test('UI HUD serves HTML without SVG, enforces asset traversal boundaries, and runs post/comment analyzers', async () => {
@@ -20,9 +21,29 @@ test('UI HUD serves HTML without SVG, enforces asset traversal boundaries, and r
 
     const htmlRes = await fetch(`${srv.url}/`);
     assert.equal(htmlRes.status, 200);
+    assert.equal(htmlRes.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(htmlRes.headers.get('referrer-policy'), 'no-referrer');
+    assert.match(htmlRes.headers.get('content-security-policy') ?? '', /script-src 'self'; style-src 'self'/);
     const html = await htmlRes.text();
     assert.equal(/<svg/i.test(html), false, 'UI must contain zero <svg elements');
     assert.equal(/\.svg\b/i.test(html), false, 'UI must contain zero .svg references');
+
+    for (const [staticPath, expectType] of [
+      ['/game.css', 'text/css'],
+      ['/dom.js', 'application/javascript'],
+      ['/map.js', 'application/javascript'],
+      ['/audio.js', 'application/javascript'],
+    ]) {
+      const sRes = await fetch(`${srv.url}${staticPath}`);
+      assert.equal(sRes.status, 200, `${staticPath} serves 200`);
+      assert.equal(sRes.headers.get('x-content-type-options'), 'nosniff');
+      assert.equal(sRes.headers.get('referrer-policy'), 'no-referrer');
+      assert.ok((sRes.headers.get('content-type') ?? '').startsWith(expectType));
+    }
+
+    const artRes = await fetch(`${srv.url}/assets/art/hero-linken.png`);
+    assert.equal(artRes.status, 200);
+    assert.equal(artRes.headers.get('content-type'), 'image/png');
 
     const imgRes = await fetch(`${srv.url}/assets/meshy/island.png`);
     assert.equal(imgRes.status, 200);
@@ -146,6 +167,84 @@ test('UI HUD serves HTML without SVG, enforces asset traversal boundaries, and r
       assert.equal(tcRes.trollCombat.archetypeId, expectId);
     }
 
+    const gStateRes = await fetch(`${srv.url}/api/game/state`);
+    assert.equal(gStateRes.status, 200);
+    const gState = (await gStateRes.json()) as { hero: { xp: number }; heroClasses: unknown[]; regions: unknown[] };
+    assert.equal(gState.heroClasses.length, 5);
+    assert.equal(gState.regions.length, 7);
+
+    const gQuestsRes = await fetch(`${srv.url}/api/game/quests`);
+    assert.equal(gQuestsRes.status, 200);
+    assert.equal(((await gQuestsRes.json()) as { quests: unknown[] }).quests.length, 3);
+
+    const gGuidesRes = await fetch(`${srv.url}/api/game/guides`);
+    assert.equal(gGuidesRes.status, 200);
+    const gGuides = (await gGuidesRes.json()) as { guides: unknown[]; hosts: unknown[] };
+    assert.equal(gGuides.guides.length, 6);
+    assert.equal(gGuides.hosts.length, 8);
+
+    const gRadarRes = await fetch(`${srv.url}/api/game/radar`);
+    assert.equal(gRadarRes.status, 200);
+    assert.equal(((await gRadarRes.json()) as { pillars: unknown[] }).pillars.length, 6);
+
+    const actClassRes = await fetch(`${srv.url}/api/game/act`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'set_class', heroClass: 'diplomat' }),
+    });
+    assert.equal(actClassRes.status, 200);
+    assert.equal(((await actClassRes.json()) as { hero: { class: string } }).hero.class, 'diplomat');
+
+    const guideRes = await fetch(`${srv.url}/api/game/act`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'complete_guide', guideId: 'lightbringers_code' }),
+    });
+    assert.equal(guideRes.status, 200);
+    assert.equal(((await guideRes.json()) as { xpGained: number }).xpGained, 25);
+
+    const outcomeActRes = await fetch(`${srv.url}/api/game/act`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'log_outcome', title: 'Forge trial', impressions: 700, comments: 5, reactions: 20 }),
+    });
+    assert.equal(outcomeActRes.status, 200);
+    assert.equal(((await outcomeActRes.json()) as { outcome: { rareDrop: boolean } }).outcome.rareDrop, true);
+
+    const sparRes = await fetch(`${srv.url}/api/game/act`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'spar_win', detail: 'golem' }),
+    });
+    assert.equal(sparRes.status, 200);
+    const trapRes = await fetch(`${srv.url}/api/game/act`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'bait_trap', detail: 'trap' }),
+    });
+    assert.equal(trapRes.status, 200);
+    assert.equal(((await trapRes.json()) as { hearts: number }).hearts, 4);
+
+    const auditRes = await fetch(`${srv.url}/api/game/act`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'profile_audit', headline: 'Northstar ShopBot', summary: 'Open local' }),
+    });
+    assert.equal(auditRes.status, 200);
+    assert.equal(((await auditRes.json()) as { xpGained: number }).xpGained, 30);
+
+    const badActionRes = await fetch(`${srv.url}/api/game/act`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'unknown_action' }),
+    });
+    assert.equal(badActionRes.status, 400);
+
+    const csrfOriginRes = await fetch(`${srv.url}/api/game/act`, {
+      method: 'POST', headers: { 'content-type': 'application/json', origin: 'https://evil.example' },
+      body: JSON.stringify({ action: 'spar_win' }),
+    });
+    assert.equal(csrfOriginRes.status, 403);
+
+    const wrongTypeRes = await fetch(`${srv.url}/api/game/act`, {
+      method: 'POST', headers: { 'content-type': 'text/plain' },
+      body: JSON.stringify({ action: 'spar_win' }),
+    });
+    assert.equal(wrongTypeRes.status, 415);
+
     stateOf(config).sql.run("UPDATE docs SET body = '{bad json' WHERE name = 'post-log'");
     const badLog = await fetch(`${srv.url}/api/post-log`);
     assert.equal(badLog.status, 400);
@@ -154,15 +253,48 @@ test('UI HUD serves HTML without SVG, enforces asset traversal boundaries, and r
   }
 });
 
-test('bundled ui/index.html contains zero em dashes, zero SVG tags, real textarea newlines, vertical drag, and dynamic risk styling', () => {
+test('all ui/*.{html,css,js} files enforce zero SVG, zero HTML sinks, zero em dashes, and zero Nintendo marks', () => {
+  const uiDir = new URL('../ui/', import.meta.url);
+  const files = readdirSync(uiDir).filter((f) => /\.(html|css|js)$/.test(f));
+  assert.ok(files.includes('index.html'));
+  assert.ok(files.includes('game.css'));
+  assert.ok(files.includes('dom.js'));
+  assert.ok(files.includes('map.js'));
+  assert.ok(files.includes('audio.js'));
+  for (const name of files) {
+    const src = readFileSync(new URL(name, uiDir), 'utf8');
+    assert.equal(/\u2014| \u2013 /.test(src), false, `${name} must avoid em dashes`);
+    assert.equal(/<svg|\.svg\b/i.test(src), false, `${name} must have zero <svg or .svg`);
+    assert.equal(/\bzelda\b|ocarina of time|\bhyrule\b/i.test(src), false, `${name} must avoid Nintendo marks`);
+    if (name.endsWith('.html') || name.endsWith('.js')) {
+      assert.equal(/innerHTML|outerHTML|insertAdjacentHTML|document\.write|DOMParser/i.test(src), false, `${name} must use zero HTML sinks`);
+    }
+    if (name.endsWith('.html')) {
+      assert.equal(/<style\b/i.test(src), false, `${name} must avoid inline <style> tags under strict CSP`);
+      assert.equal(/<script(?![^>]*\ssrc=)/i.test(src), false, `${name} must avoid inline <script> tags under strict CSP`);
+    }
+  }
   const html = readFileSync(new URL('../ui/index.html', import.meta.url), 'utf8');
-  assert.equal(/\u2014| \u2013 /.test(html), false);
-  assert.equal(/<svg/i.test(html), false);
-  assert.equal(/\bzelda\b|ocarina of time|\bhyrule\b/i.test(html), false);
+  assert.equal(/<section[^>]*cols-2[^>]*data-tab-panel/i.test(html), false, 'wrapper grids must not filter children by data-tab-panel');
   const textareaMatch = html.match(/<textarea id="postText"[^>]*>([\s\S]*?)<\/textarea>/);
   assert.ok(textareaMatch && !textareaMatch[1].includes('\\n'), 'default #postText must use real newlines');
-  assert.match(html, /rotX\s*=\s*Math\.max/);
-  assert.match(html, /badge danger/);
+  const mapSrc = readFileSync(new URL('../ui/map.js', import.meta.url), 'utf8');
+  assert.match(mapSrc, /rotX\s*=\s*Math\.max/);
+  const domSrc = readFileSync(new URL('../ui/dom.js', import.meta.url), 'utf8');
+  assert.match(domSrc, /summary\.halted/);
+  assert.match(domSrc, /t\.triage\?\.cat/);
+  assert.match(domSrc, /t\.triage\?\.move/);
+  assert.equal(parseCountInput('1,200', 'Views'), 1200);
+  assert.equal(parseCountInput('1,00,000', 'Views'), 100000);
+  assert.equal(parseCountInput('12 000', 'Views'), 12000);
+  assert.equal(parseCountInput('', 'Views'), 0);
+  assert.equal(parseCountInput('   ', 'Views'), 0);
+  assert.throws(() => parseCountInput('1,5', 'Likes'), /whole number/);
+  assert.throws(() => parseCountInput(',', 'Likes'), /whole number/);
+  assert.throws(() => parseCountInput('12abc', 'Views'), /whole number/);
+  assert.match(mapSrc, /if \(settled\) return/);
+  assert.match(mapSrc, /m\.trap \? 1 : 0/);
+  assert.match(mapSrc, /disabled = disabled/);
   assert.match(html, /id="healthKeychain"/);
   assert.match(html, /id="rehearsalBtn"/);
   assert.match(html, /id="hookshotBtn"/);

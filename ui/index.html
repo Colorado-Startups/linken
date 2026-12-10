@@ -3,116 +3,80 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Linken 3D Studio HUD</title>
-<style>
-  :root {
-    --bg: #08121a;
-    --panel: rgba(12, 27, 39, 0.88);
-    --border: rgba(212, 175, 55, 0.34);
-    --gold: #f5c94c;
-    --emerald: #38d399;
-    --sky: #38bdf8;
-    --rose: #fb7185;
-    --ink: #ecf4fb;
-    --muted: #93afc4;
-    --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
-    --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0;
-    font-family: var(--sans);
-    color: var(--ink);
-    background:
-      radial-gradient(circle at 18% 12%, rgba(56, 211, 153, 0.14), transparent 38%),
-      radial-gradient(circle at 82% 8%, rgba(56, 189, 248, 0.16), transparent 42%),
-      linear-gradient(180deg, #061018 0%, #0b1926 100%);
-    min-height: 100vh;
-  }
-  .wrap { max-width: 1280px; margin: 0 auto; padding: 20px; display: grid; gap: 18px; }
-  .hero {
-    display: grid; grid-template-columns: 1.25fr 1fr; gap: 18px;
-    background: var(--panel); border: 1px solid var(--border); border-radius: 18px; padding: 18px;
-    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
-  }
-  .stage { position: relative; border-radius: 14px; overflow: hidden; border: 1px solid rgba(255,255,255,0.12); background: #040b11; min-height: 290px; }
-  #sky3d { width: 100%; height: 290px; display: block; cursor: grab; }
-  .hud-overlay { position: absolute; inset: 12px; pointer-events: none; display: flex; justify-content: space-between; align-items: flex-start; }
-  .pill { background: rgba(7, 17, 26, 0.8); border: 1px solid var(--border); padding: 6px 11px; border-radius: 999px; font-size: 12px; color: var(--gold); letter-spacing: 0.04em; text-transform: uppercase; }
-  .stats-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
-  .stat { background: rgba(6, 15, 24, 0.72); border: 1px solid rgba(147,175,196,0.2); border-radius: 12px; padding: 12px; }
-  .stat-k { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
-  .stat-v { font-size: 24px; font-weight: 700; margin-top: 4px; color: var(--gold); }
-  .bar-wrap { margin-top: 8px; height: 8px; background: rgba(255,255,255,0.08); border-radius: 99px; overflow: hidden; }
-  .bar-fill { height: 100%; background: linear-gradient(90deg, var(--emerald), var(--sky), var(--gold)); transition: width 0.35s ease; }
-  .gallery { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 10px; }
-  .asset-card { background: rgba(6, 15, 24, 0.78); border: 1px solid rgba(255,255,255,0.1); border-radius: 12px; padding: 8px; text-align: center; }
-  .asset-card img, .asset-card video { width: 100%; height: 92px; object-fit: cover; border-radius: 8px; display: block; }
-  .asset-name { font-size: 11px; color: var(--muted); margin-top: 6px; }
-  .cols-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
-  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 16px; display: grid; gap: 12px; }
-  .panel-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
-  .panel-title { font-size: 16px; font-weight: 700; color: var(--gold); margin: 0; }
-  .loop-thumb { width: 96px; height: 56px; object-fit: cover; border-radius: 8px; border: 1px solid rgba(255,255,255,0.18); }
-  textarea, input[type="text"] {
-    width: 100%; background: #061019; color: var(--ink); border: 1px solid rgba(147,175,196,0.28);
-    border-radius: 10px; padding: 10px 12px; font-family: var(--sans); font-size: 13px;
-  }
-  textarea { min-height: 96px; resize: vertical; }
-  button {
-    background: linear-gradient(135deg, #259672, #0f766e); color: #fff; border: 1px solid rgba(56,211,153,0.45);
-    border-radius: 10px; padding: 9px 14px; font-weight: 600; cursor: pointer; font-size: 13px;
-  }
-  button:hover { filter: brightness(1.1); }
-  .score-row { display: grid; grid-template-columns: 120px 1fr 42px; align-items: center; gap: 8px; font-size: 12px; }
-  .badge { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; text-transform: uppercase; background: rgba(56,211,153,0.16); color: var(--emerald); border: 1px solid rgba(56,211,153,0.4); }
-  .badge.warn { background: rgba(245,201,76,0.16); color: var(--gold); border-color: rgba(245,201,76,0.4); }
-  .badge.danger { background: rgba(251,113,133,0.16); color: var(--rose); border-color: rgba(251,113,133,0.4); }
-  table { width: 100%; border-collapse: collapse; font-size: 12px; }
-  th, td { text-align: left; padding: 7px 6px; border-bottom: 1px solid rgba(147,175,196,0.14); vertical-align: top; }
-  th { color: var(--muted); font-weight: 600; text-transform: uppercase; font-size: 10px; letter-spacing: 0.05em; }
-  .muted { color: var(--muted); font-size: 12px; }
-  .mono { font-family: var(--mono); }
-  @media (max-width: 920px) { .hero, .cols-2 { grid-template-columns: 1fr; } .gallery { grid-template-columns: repeat(2, 1fr); } }
-</style>
+<title>Linken Lightbringer's Realm HUD</title>
+<link rel="stylesheet" href="/game.css">
 </head>
 <body>
 <main class="wrap">
-  <section class="hero">
-    <div>
+  <header class="banner-bar">
+    <div class="hero-brand">
+      <img class="avatar-img" src="/assets/art/hero-linken.png" alt="Lightbringer Avatar">
+      <div>
+        <h1 class="brand-title">Linken: The Lightbringer's Realm</h1>
+        <div class="muted">Playable LinkedIn Career Companion · Zero Scraping · Human Publish Gate</div>
+      </div>
+    </div>
+    <div class="hero-stats-strip">
+      <span class="badge" id="heroTitleBadge">Lv 1 Spark Apprentice</span>
+      <span class="pill" id="heroXpPill">0 / 100 XP</span>
+      <span class="pill" id="rpgHeartsPill">Hearts 5/5 | Flame 0/4</span>
+      <span class="badge warn" id="goldenHourPill">Golden Hour idle</span>
+      <label class="muted" for="heroClassSelect">Class</label>
+      <select id="heroClassSelect" aria-label="Hero Class"></select>
+      <button class="btn-secondary" id="muteAudioBtn" type="button">Mute Chime</button>
+    </div>
+  </header>
+
+  <nav class="nav-tabs" aria-label="Realm Views">
+    <button class="tab-btn active" type="button" data-tab-target="all">All Views</button>
+    <button class="tab-btn" type="button" data-tab-target="overworld">Overworld</button>
+    <button class="tab-btn" type="button" data-tab-target="forge">Beacon Forge</button>
+    <button class="tab-btn" type="button" data-tab-target="arena">Troll Arena</button>
+    <button class="tab-btn" type="button" data-tab-target="allies">Bridge of Allies</button>
+    <button class="tab-btn" type="button" data-tab-target="dungeon">Inbox &amp; Citadel</button>
+    <button class="tab-btn" type="button" data-tab-target="codex">Codex &amp; Radar</button>
+    <button class="tab-btn" type="button" data-tab-target="hosts">8-Host Setup</button>
+  </nav>
+
+  <section class="hero-grid" data-tab-panel="overworld">
+    <div class="panel">
+      <div class="panel-head">
+        <h2 class="panel-title">Overworld of Light</h2>
+        <span class="pill" id="haltPill">Safe Pace Active</span>
+      </div>
       <div class="stage">
-        <canvas id="sky3d" width="640" height="290"></canvas>
+        <canvas id="realmMap" width="680" height="310"></canvas>
         <div class="hud-overlay">
-          <span class="pill">Linken 3D HUD · Local Sanctuary</span>
-          <span class="pill" id="rpgHeartsPill">Hearts 5/5 | Elixir 2h | 0 XP</span>
-          <span class="pill" id="haltPill">Safe Pace Active</span>
+          <span class="pill">Click any region node to jump</span>
+          <span class="pill" id="realmLightPill">Realm Light: 0%</span>
         </div>
       </div>
       <div class="gallery">
-        <div class="asset-card"><video src="/assets/video/title.mp4" autoplay muted loop playsinline></video><div class="asset-name">Sky Title Loop</div></div>
-        <div class="asset-card"><img src="/assets/meshy/island.png" alt="Meshy 3D Floating Island"><div class="asset-name">Meshy Sanctuary</div></div>
-        <div class="asset-card"><img src="/assets/meshy/chest.png" alt="Meshy 3D Treasure Chest"><div class="asset-name">Meshy Treasure Chest</div></div>
-        <div class="asset-card"><img src="/assets/meshy/golem.png" alt="Meshy 3D Golem"><div class="asset-name">Meshy Golem Guardian</div></div>
+        <div class="asset-card"><video src="/assets/video/title.mp4" autoplay muted loop playsinline></video><div class="asset-name">Sky Beacon Loop</div></div>
+        <div class="asset-card"><img src="/assets/art/realm-banner.png" alt="Lightbringer Realm Vista"><div class="asset-name">Realm Horizon</div></div>
+        <div class="asset-card"><img src="/assets/art/lighthouse-crest.png" alt="Top Voice Lighthouse Crest"><div class="asset-name">Lighthouse Crest</div></div>
+        <div class="asset-card"><img src="/assets/meshy/island.png" alt="Sunlit Sanctuary Relic"><div class="asset-name">Sanctuary Relic</div></div>
       </div>
     </div>
-    <div style="display:grid; gap:12px; align-content:start;">
+
+    <div class="panel">
       <div class="panel-head">
-        <h1 class="panel-title" style="font-size:21px;">30,000 Connection Capacity & Daily Hearts</h1>
-        <img src="/assets/meshy/orb.png" alt="Meshy Relic Orb" style="width:44px;height:44px;border-radius:10px;">
+        <h2 class="panel-title">Citadel Capacity &amp; Companion Health</h2>
+        <img class="boss-portrait" src="/assets/art/lighthouse-crest.png" alt="Lighthouse Crest">
       </div>
       <div class="stats-grid">
-        <div class="stat"><div class="stat-k">Active Network / 30,000</div><div class="stat-v" id="statActive">0</div><div class="bar-wrap"><div class="bar-fill" id="capBar" style="width:0%"></div></div></div>
+        <div class="stat"><div class="stat-k">Active Network / 30,000</div><div class="stat-v" id="statActive">0</div><div class="bar-wrap"><div class="bar-fill" id="capBar"></div></div></div>
         <div class="stat"><div class="stat-k">Headroom Left</div><div class="stat-v" id="statHeadroom">30,000</div><div class="muted" id="statPrune">Queue: 0</div></div>
-        <div class="stat"><div class="stat-k">Inbox Waiting</div><div class="stat-v" id="statInbox">0</div><div class="muted">Export triage ready</div></div>
-        <div class="stat"><div class="stat-k">Export Allies Ready</div><div class="stat-v" id="statAllies">0</div><div class="muted" id="statDaily">Daily: 0 / 25</div></div>
+        <div class="stat"><div class="stat-k">Inbox Waiting</div><div class="stat-v" id="statInbox">0</div><div class="muted">Local triage ready</div></div>
+        <div class="stat"><div class="stat-k">Export Allies Ready</div><div class="stat-v" id="statAllies">0</div><div class="muted" id="statDaily">Daily cap: 25</div></div>
       </div>
-      <div class="stat" style="font-size:12px;">
-        <div class="stat-k">Mission Profile (`mission.json`)</div>
-        <div id="missionText" style="margin-top:6px;">Loading local workspace state...</div>
+      <div class="stat">
+        <div class="stat-k">Mission Profile (mission.json)</div>
+        <div class="muted" id="missionText">Loading local workspace state...</div>
       </div>
-      <div class="stat" style="font-size:12px; display:grid; gap:6px;">
-        <div class="stat-k">Live Connection &amp; Voice Health</div>
-        <div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center;">
+      <div class="stat">
+        <div class="stat-k">Keychain &amp; Voice Readiness</div>
+        <div class="btn-row">
           <span class="badge warn" id="healthKeychain">Keychain: checking...</span>
           <span class="badge warn" id="healthVoice">voice.md: checking...</span>
           <span class="pill" id="healthMode">Mode: checking...</span>
@@ -123,354 +87,93 @@
   </section>
 
   <section class="cols-2">
-    <article class="panel">
+    <article class="panel" data-tab-panel="forge">
       <div class="panel-head">
-        <h2 class="panel-title">Treasure Quest: Post Wit & Resonance Lab</h2>
+        <h2 class="panel-title">Beacon Forge: Draft &amp; AI-Slop Sweeper</h2>
         <video class="loop-thumb" src="/assets/video/chest.mp4" autoplay muted loop playsinline></video>
       </div>
-      <input type="text" id="postGoal" placeholder="Optional mission / product goal (e.g. ShopBot local rollout)">
-      <textarea id="postText" placeholder="Draft a dry, witty, human LinkedIn post...">We replaced 4 brittle prompts with 12 lines of TypeScript.
+      <input type="text" id="postGoal" placeholder="Optional mission, product, or discussion goal (e.g. ShopBot rollout)">
+      <textarea id="postText" placeholder="Draft a dry, concrete, human LinkedIn post...">We replaced 4 brittle prompts with 12 lines of TypeScript.
 Turns out boring code ships twice as fast.
 What did you delete this week?</textarea>
-      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-        <div style="display:flex; gap:8px; flex-wrap:wrap;">
-          <button id="runPostBtn" type="button">Open Chest Score</button>
-          <button id="hookshotBtn" type="button">Hookshot URLs</button>
-          <button id="rehearsalBtn" type="button">Dry-Run Rehearsal</button>
-        </div>
+      <div class="btn-row">
+        <button class="btn-primary" id="runPostBtn" type="button">Score Draft (+15 XP if ready)</button>
+        <button class="btn-secondary" id="hookshotBtn" type="button">Hookshot URLs to Comment 1</button>
+        <button class="btn-secondary" id="rehearsalBtn" type="button">Dry-Run Rehearsal</button>
         <span class="badge" id="postVerdict">Ready</span>
       </div>
-      <div id="postBars" style="display:grid; gap:7px;"></div>
+      <div id="postBars"></div>
+      <div id="postHighlights" class="hl-strip"></div>
       <div class="muted" id="postTips"></div>
-      <pre id="hookshotOut" class="mono muted" style="margin:0; padding:8px; background:#061019; border-radius:8px; border:1px solid rgba(56,189,248,0.28); overflow:auto; max-height:110px; display:none;"></pre>
-      <pre id="rehearsalOut" class="mono muted" style="margin:0; padding:8px; background:#061019; border-radius:8px; border:1px solid rgba(147,175,196,0.2); overflow:auto; max-height:140px; display:none;"></pre>
+      <pre id="hookshotOut" class="code-box hidden"></pre>
+      <pre id="rehearsalOut" class="code-box hidden"></pre>
     </article>
 
-    <article class="panel">
+    <article class="panel" data-tab-panel="arena">
       <div class="panel-head">
-        <h2 class="panel-title">Boss Battle: 3-Step Comment Rebuttal</h2>
-        <video class="loop-thumb" src="/assets/video/boss.mp4" autoplay muted loop playsinline></video>
+        <h2 class="panel-title">Troll Slayer Arena: 5-Boss Tactics</h2>
+        <img id="bossPortraitImg" class="boss-portrait" src="/assets/art/boss-goblin.png" alt="Comment Boss Portrait">
       </div>
+      <div class="btn-row" id="sparEncounterBar"></div>
       <input type="text" id="knownFacts" placeholder="Known facts comma-separated (optional, e.g. ShopBot ran 3 pilot shops offline)">
-      <textarea id="commentText" placeholder="Paste the comment or DM to dissect...">Local workflows never work in real teams and 90% always fail week one.</textarea>
-      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-        <button id="runCommentBtn" type="button">Analyze Boss Move</button>
+      <textarea id="commentText" placeholder="Paste a skeptical comment or click a sparring encounter...">Local workflows never work in real teams and 90% always fail week one.</textarea>
+      <div class="btn-row">
+        <button class="btn-primary" id="runCommentBtn" type="button">Analyze Boss Move</button>
         <span class="badge warn" id="trollArchetype">Boss Ready</span>
         <span class="badge warn" id="commentRisk">Check claim</span>
       </div>
-      <div class="score-row"><span>Boss HP</span><div class="bar-wrap" style="margin:0"><div class="bar-fill" id="bossHpBar" style="width:100%"></div></div><span class="mono" id="bossHpVal">100</span></div>
-      <div id="trollMoves" style="display:flex; gap:6px; flex-wrap:wrap;"></div>
+      <div class="score-row"><span>Boss HP</span><div class="bar-wrap"><div class="bar-fill" id="bossHpBar"></div></div><span class="mono" id="bossHpVal">100</span></div>
+      <div id="trollMoves" class="btn-row"></div>
       <div id="commentOut" class="muted"></div>
-      <textarea id="trollReply" style="min-height:60px;" placeholder="Select a combat move to load a voice-safe reply..."></textarea>
-      <div style="display:flex; gap:8px; flex-wrap:wrap;">
-        <button id="copyReplyBtn" type="button">Copy Reply</button>
-        <button id="dryReplyBtn" type="button">Dry-Run Reply</button>
+      <textarea id="trollReply" placeholder="Pick a non-trap combat card to load a voice-safe reply..."></textarea>
+      <div class="btn-row">
+        <button class="btn-secondary" id="copyReplyBtn" type="button">Copy Reply</button>
+        <button class="btn-secondary" id="dryReplyBtn" type="button">Dry-Run Reply</button>
       </div>
     </article>
   </section>
 
   <section class="cols-2">
-    <article class="panel">
-      <div class="panel-head"><h2 class="panel-title">Dungeon Inbox Triage</h2><span class="muted">Quoted untrusted messages</span></div>
-      <table><thead><tr><th>From</th><th>Triage</th><th>Risk</th><th>Move</th></tr></thead><tbody id="inboxRows"></tbody></table>
-    </article>
-    <article class="panel">
-      <div class="panel-head"><h2 class="panel-title">Export Allies Board</h2><span class="muted">Ranked strictly from local CSV</span></div>
+    <article class="panel" data-tab-panel="allies">
+      <div class="panel-head"><h2 class="panel-title">Bridge of Allies (Export Only)</h2><span class="muted">Ranked strictly from local CSV</span></div>
+      <div id="questCardsRow" class="cols-2"></div>
       <table><thead><tr><th>Name</th><th>Role</th><th>Score</th><th>Reason</th></tr></thead><tbody id="allyRows"></tbody></table>
+    </article>
+
+    <article class="panel" data-tab-panel="dungeon">
+      <div class="panel-head"><h2 class="panel-title">Inbox Dungeon (R Reply / S Skip / X Spam / D Done)</h2><span class="badge" id="comboBadge">Combo 1x</span></div>
+      <table><thead><tr><th>From</th><th>Triage</th><th>Risk</th><th>Move</th></tr></thead><tbody id="inboxRows"></tbody></table>
     </article>
   </section>
 
   <section class="cols-2">
-    <article class="panel">
-      <div class="panel-head"><h2 class="panel-title">Overworld 5-Pillar Compass &amp; Elixir</h2><span class="badge">Reply &lt; 2h = +20 XP</span></div>
-      <div id="compassList" style="display:grid; gap:6px; font-size:13px;"></div>
+    <article class="panel" data-tab-panel="codex">
+      <div class="panel-head"><h2 class="panel-title">Lightbringer's Codex &amp; 6-Pillar Top Voice Radar</h2><span class="badge" id="radarTierBadge">Spark</span></div>
+      <div id="dailyQuestsList"></div>
+      <div id="topVoiceBars"></div>
+      <div id="codexGuidesList"></div>
+      <div id="compassList"></div>
     </article>
-    <article class="panel">
-      <div class="panel-head"><h2 class="panel-title">Local Outcome Ledger (`post-log.json`)</h2><span class="badge" id="postLogSummary">0 Posts | 0 Rare Drops</span></div>
-      <div style="display:grid; grid-template-columns:2fr 1.2fr 1fr 1fr 1fr; gap:6px;">
+
+    <article class="panel" data-tab-panel="codex">
+      <div class="panel-head"><h2 class="panel-title">Local Outcome Ledger (post-log)</h2><span class="badge" id="postLogSummary">0 Posts | 0 Rare Drops</span></div>
+      <div class="log-inputs">
         <input type="text" id="logTitle" placeholder="Post title">
         <input type="text" id="logPillar" placeholder="Pillar">
         <input type="text" id="logImpr" value="620" placeholder="Views">
         <input type="text" id="logComm" value="4" placeholder="Comments">
         <input type="text" id="logReact" value="18" placeholder="Likes">
       </div>
-      <button id="logSaveBtn" type="button">Save Local Outcome (0600)</button>
+      <button class="btn-primary" id="logSaveBtn" type="button">Log Outcome (+XP, 0600)</button>
       <table><thead><tr><th>Date</th><th>Title</th><th>Pillar</th><th>Impr / Comm / React</th></tr></thead><tbody id="postLogRows"></tbody></table>
     </article>
   </section>
+
+  <section class="panel" data-tab-panel="hosts">
+    <div class="panel-head"><h2 class="panel-title">Verified 8-Host MCP Pairing Hub</h2><span class="muted">Devin · Claude · Antigravity · Zed · OpenCode · Goose · Ollama · M365 Copilot</span></div>
+    <div id="hostRecipesGrid" class="cols-2"></div>
+  </section>
 </main>
-<script>
-const $ = (id) => document.getElementById(id);
-const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-
-function initScene3d() {
-  const canvas = $('sky3d');
-  const ctx = canvas.getContext('2d');
-  let rotY = 0.4, rotX = 0.35, dragging = false, lastX = 0, lastY = 0, pulse = 0;
-  canvas.addEventListener('pointerdown', (e) => { dragging = true; lastX = e.clientX; lastY = e.clientY; pulse = 1; });
-  window.addEventListener('pointerup', () => { dragging = false; });
-  window.addEventListener('pointermove', (e) => {
-    if (!dragging) return;
-    rotY += (e.clientX - lastX) * 0.012;
-    rotX = Math.max(-1.1, Math.min(1.1, rotX + (e.clientY - lastY) * 0.01));
-    lastX = e.clientX;
-    lastY = e.clientY;
-  });
-
-  const verts = [[0,-1.25,0],[1,0,0],[0,0,1],[-1,0,0],[0,0,-1],[0,1.25,0]];
-  const faces = [[0,1,2],[0,2,3],[0,3,4],[0,4,1],[5,2,1],[5,3,2],[5,4,3],[5,1,4]];
-  const project = ([x, y, z]) => {
-    const cy = Math.cos(rotY), sy = Math.sin(rotY), cx = Math.cos(rotX), sx = Math.sin(rotX);
-    const x1 = x * cy - z * sy, z1 = x * sy + z * cy;
-    const y2 = y * cx - z1 * sx, z2 = y * sx + z1 * cx + 4.4;
-    const scale = 175 / z2;
-    return [canvas.width / 2 + x1 * scale, canvas.height / 2 + y2 * scale, z2, x1, y2];
-  };
-  function frame(ts) {
-    if (!dragging) rotY += 0.011;
-    pulse *= 0.94;
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    const grad = ctx.createRadialGradient(canvas.width/2, canvas.height/2, 12, canvas.width/2, canvas.height/2, 260);
-    grad.addColorStop(0, `rgba(56,211,153,${0.25 + pulse * 0.25})`);
-    grad.addColorStop(0.55, 'rgba(56,189,248,0.08)');
-    grad.addColorStop(1, 'rgba(4,11,17,0)');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    for (let i = 0; i < 18; i++) {
-      const a = ts * 0.001 + i * 0.35;
-      const mx = canvas.width/2 + Math.cos(a) * (120 + (i % 3) * 28);
-      const my = canvas.height/2 + Math.sin(a * 1.4) * (46 + (i % 4) * 14);
-      ctx.fillStyle = i % 2 ? 'rgba(245,201,76,0.55)' : 'rgba(56,211,153,0.55)';
-      ctx.fillRect(mx, my, 2.5, 2.5);
-    }
-    const p = verts.map(project);
-    faces.map((f, idx) => ({ f, z: (p[f[0]][2] + p[f[1]][2] + p[f[2]][2]) / 3, idx }))
-      .sort((a, b) => b.z - a.z)
-      .forEach(({ f, idx }) => {
-        const [a, b, c] = [p[f[0]], p[f[1]], p[f[2]]];
-        const light = 0.45 + 0.55 * Math.abs(Math.sin(rotY + idx * 0.7));
-        ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.lineTo(c[0], c[1]); ctx.closePath();
-        ctx.fillStyle = idx < 4 ? `rgba(56,${Math.round(160*light+50)},153,0.88)` : `rgba(${Math.round(200*light+45)},185,68,0.88)`;
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(255,255,255,0.35)';
-        ctx.lineWidth = 1;
-        ctx.stroke();
-      });
-    requestAnimationFrame(frame);
-  }
-  requestAnimationFrame(frame);
-}
-
-function renderScoreBars(data) {
-  const entries = [
-    ['Human Voice', data.breakdown.humanVoice],
-    ['Dry Wit', data.breakdown.witAndDryness],
-    ['Resonance', data.breakdown.resonanceAndDiscussion],
-    ['Mission Fit', data.breakdown.missionAlignment ?? 0],
-  ];
-  $('postBars').innerHTML = entries.map(([label, val]) =>
-    `<div class="score-row"><span>${esc(label)}</span><div class="bar-wrap" style="margin:0"><div class="bar-fill" style="width:${Number(val) || 0}%"></div></div><span class="mono">${Number(val) || 0}</span></div>`
-  ).join('');
-  const badge = $('postVerdict');
-  badge.textContent = `${data.verdict.toUpperCase()} (${data.score}/100)`;
-  badge.className = data.verdict === 'ready' ? 'badge' : data.verdict === 'tighten' ? 'badge warn' : 'badge danger';
-  $('postTips').textContent = (data.suggestions || []).join(' ') || 'Looks human, crisp, and mission-aligned.';
-}
-
-async function apiJson(url, payload) {
-  const opts = payload === undefined ? undefined : {
-    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload),
-  };
-  const res = await fetch(url, opts);
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
-  return data;
-}
-
-async function runPost() {
-  try {
-    renderScoreBars(await apiJson('/api/analyze-post', { text: $('postText').value, goal: $('postGoal').value }));
-  } catch (err) {
-    $('postTips').textContent = err instanceof Error ? err.message : 'Unable to analyze post.';
-  }
-}
-
-let rpgState = { hearts: 5, xp: 0, bossHp: 100 };
-
-function updateHeroRpg(xpDelta, heartDelta) {
-  rpgState.xp = Math.max(0, rpgState.xp + xpDelta);
-  rpgState.hearts = Math.max(0, Math.min(5, rpgState.hearts + heartDelta));
-  $('rpgHeartsPill').textContent = `Hearts ${rpgState.hearts}/5 | Elixir 2h | ${rpgState.xp} XP`;
-}
-
-async function runRehearsal(action = 'post_publish', text = $('postText').value) {
-  const out = $('rehearsalOut');
-  out.style.display = 'block';
-  try {
-    out.textContent = JSON.stringify(await apiJson('/api/practice-dispatch', { action, text }), null, 2);
-  } catch (err) {
-    out.textContent = err instanceof Error ? err.message : 'Unable to run dry-run rehearsal.';
-  }
-}
-
-async function runHookshot() {
-  const out = $('hookshotOut');
-  out.style.display = 'block';
-  try {
-    const data = await apiJson('/api/hookshot', { text: $('postText').value });
-    if (data.urls?.length) $('postText').value = data.cleanedText;
-    out.textContent = data.urls?.length ? `Moved ${data.urls.length} URL(s) to First Comment:\n${data.firstComment}` : 'No external URLs detected in draft.';
-  } catch (err) {
-    out.textContent = err instanceof Error ? err.message : 'Unable to run Hookshot.';
-  }
-}
-
-function renderHealth(health) {
-  if (!health) return;
-  const kc = health.keychain || {};
-  const kcEl = $('healthKeychain');
-  const configured = kc.status === 'configured';
-  const days = kc.token_days_left;
-  kcEl.textContent = configured ? `Keychain: configured (${days ?? '?'}d left)` : 'Keychain: missing (run linken-token)';
-  kcEl.className = configured ? (days !== null && days <= 7 ? 'badge warn' : 'badge') : 'badge danger';
-  const v = health.voice || {};
-  const vEl = $('healthVoice');
-  vEl.textContent = v.loaded ? `voice.md: loaded (${v.chars} chars)` : 'voice.md: missing (optional)';
-  vEl.className = v.loaded ? 'badge' : 'badge warn';
-  $('healthMode').textContent = `${health.dryRun ? 'Practice DRY_RUN' : 'Live Approval Dialog'} | API ${health.apiVersion || ''}`;
-  $('healthWarning').textContent = kc.warning || '';
-}
-
-function renderTrollCombat(tc) {
-  if (!tc) return;
-  rpgState.bossHp = Number(tc.bossHp) || 100;
-  $('trollArchetype').textContent = tc.archetypeName || 'Troll';
-  $('bossHpBar').style.width = `${rpgState.bossHp}%`;
-  $('bossHpVal').textContent = String(rpgState.bossHp);
-  const host = $('trollMoves');
-  host.innerHTML = '';
-  (tc.moves || []).forEach((m) => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.textContent = m.label;
-    if (m.trap) btn.style.background = 'linear-gradient(135deg, #be123c, #881337)';
-    btn.addEventListener('click', () => {
-      rpgState.bossHp = Math.max(0, rpgState.bossHp + (Number(m.hpDelta) || 0));
-      $('bossHpBar').style.width = `${rpgState.bossHp}%`;
-      $('bossHpVal').textContent = String(rpgState.bossHp);
-      $('trollReply').value = m.reply || m.note || '';
-      updateHeroRpg(m.trap ? 0 : 15, Number(m.heartDelta) || 0);
-    });
-    host.appendChild(btn);
-  });
-}
-
-function renderPostLog(pl) {
-  const sum = pl?.summary || { posts: 0, rareDrops: 0 };
-  $('postLogSummary').textContent = `${sum.posts} Posts | ${sum.rareDrops} Rare Drops`;
-  $('postLogRows').innerHTML = (pl?.entries || []).slice(0, 6).map((e) =>
-    `<tr><td class="mono">${esc(e.time)}</td><td>${esc(e.title)}${e.rareDrop ? ' *' : ''}</td><td>${esc(e.pillar)}</td><td class="mono">${Number(e.impressions)} / ${Number(e.comments)} / ${Number(e.reactions)}</td></tr>`
-  ).join('') || '<tr><td colspan="4" class="muted">No post outcomes logged in ~/.linken/post-log.json yet.</td></tr>';
-}
-
-async function savePostLog() {
-  try {
-    const data = await apiJson('/api/post-log', {
-      title: $('logTitle').value || 'Weekly Dispatch',
-      pillar: $('logPillar').value || 'Build Proof',
-      impressions: Number($('logImpr').value) || 0,
-      comments: Number($('logComm').value) || 0,
-      reactions: Number($('logReact').value) || 0,
-    });
-    renderPostLog(data);
-    updateHeroRpg(20, 0);
-  } catch (err) {
-    $('postLogSummary').textContent = err instanceof Error ? err.message : 'Save error';
-  }
-}
-
-function renderCommentResult(data) {
-  const riskBadge = $('commentRisk');
-  riskBadge.textContent = `${data.intent.kind} | ${data.factCheck.assessment}`;
-  const danger = ['troll', 'spam'].includes(data.intent.kind) || ['misinformation', 'misleading'].includes(data.factCheck.assessment);
-  const warn = data.intent.kind === 'objection' || data.factCheck.assessment === 'unverified_claim';
-  riskBadge.className = danger ? 'badge danger' : warn ? 'badge warn' : 'badge';
-  $('commentOut').innerHTML =
-    `<div><strong>1. Move:</strong> ${esc(data.rebuttalStrategy.recommendedMove)}</div>` +
-    `<div><strong>2. Signals:</strong> ${esc((data.factCheck.signals || []).join(', ') || 'none')}</div>` +
-    `<div><strong>3. Mission Angle:</strong> ${esc((data.rebuttalStrategy.missionAngles || []).join(' · '))}</div>`;
-  renderTrollCombat(data.trollCombat);
-}
-
-async function runComment() {
-  try {
-    const knownFacts = $('knownFacts').value.split(',').map((s) => s.trim()).filter(Boolean);
-    renderCommentResult(await apiJson('/api/analyze-comment', { comment: $('commentText').value, knownFacts }));
-  } catch (err) {
-    $('commentOut').textContent = err instanceof Error ? err.message : 'Unable to analyze comment.';
-  }
-}
-
-function renderSummary(s) {
-  if (s.summary?.loaded && s.summary.capacity) {
-    $('statActive').textContent = String(s.summary.capacity.active);
-    $('statHeadroom').textContent = String(s.summary.capacity.headroom);
-    $('capBar').style.width = `${Math.min(100, s.summary.capacity.pct)}%`;
-    $('statPrune').textContent = `Queue: ${s.summary.queue} · Suggested prune: ${s.summary.capacity.prune}`;
-    $('statDaily').textContent = `Daily: ${s.summary.today.done} / ${s.summary.today.cap}`;
-    $('haltPill').textContent = s.summary.halted ? 'HALT FILE ACTIVE' : 'Safe Pace Active';
-  }
-  $('statInbox').textContent = String(s.inbox?.waiting ?? 0);
-  $('statAllies').textContent = String(s.allies?.totalEligible ?? 0);
-}
-
-function renderInbox(inbox) {
-  $('inboxRows').innerHTML = (inbox?.threads || []).slice(0, 6).map((t) =>
-    `<tr><td>${esc((t.with || []).join(', '))}</td><td class="mono">${esc(t.triage?.cat || 'network')}</td><td>${esc(t.triage?.risk || 'opinion')}</td><td class="mono">${esc(t.triage?.move || 'reply')}</td></tr>`
-  ).join('') || '<tr><td colspan="4" class="muted">No waiting inbox threads loaded.</td></tr>';
-}
-
-function renderAllies(allies) {
-  $('allyRows').innerHTML = (allies?.suggestions || []).slice(0, 6).map((a) =>
-    `<tr><td>${esc(a.name)}</td><td>${esc(a.position || a.company || '')}</td><td class="mono">${Number(a.score) || 0}</td><td>${esc((a.reasons || []).slice(0, 2).join(', '))}</td></tr>`
-  ).join('') || '<tr><td colspan="4" class="muted">Run archive_load to rank allies from your export.</td></tr>';
-}
-
-function renderMissionAndCompass(s) {
-  const m = s.mission || {};
-  const parts = [m.company, m.mission, ...(Array.isArray(m.products) ? m.products : [])].filter(Boolean);
-  $('missionText').textContent = parts.length ? parts.join(' · ') : 'No mission.json found yet in ~/.linken (optional).';
-  renderHealth(s.health);
-  $('compassList').innerHTML = (s.compass || []).map((p, i) =>
-    `<label style="display:flex; gap:8px; align-items:center;"><input type="checkbox"> <span>Pillar ${i + 1}: ${esc(p)}</span></label>`
-  ).join('');
-  if (!$('logPillar').value && s.compass?.length) $('logPillar').value = s.compass[0];
-  renderPostLog(s.postLog);
-}
-
-async function loadState() {
-  try {
-    const s = await apiJson('/api/state');
-    renderSummary(s);
-    renderMissionAndCompass(s);
-    renderInbox(s.inbox);
-    renderAllies(s.allies);
-  } catch (err) {
-    $('missionText').textContent = err instanceof Error ? err.message : 'Unable to load workspace state.';
-  }
-}
-
-initScene3d();
-$('runPostBtn').addEventListener('click', runPost);
-$('hookshotBtn').addEventListener('click', runHookshot);
-$('rehearsalBtn').addEventListener('click', () => runRehearsal('post_publish', $('postText').value));
-$('runCommentBtn').addEventListener('click', runComment);
-$('copyReplyBtn').addEventListener('click', () => void navigator.clipboard?.writeText($('trollReply').value));
-$('dryReplyBtn').addEventListener('click', () => runRehearsal('comment_create', $('trollReply').value));
-$('logSaveBtn').addEventListener('click', savePostLog);
-void loadState();
-void runPost();
-void runComment();
-</script>
+<script type="module" src="/map.js"></script>
 </body>
 </html>
