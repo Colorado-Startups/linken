@@ -33,6 +33,8 @@ export interface Config {
    * call that reaches it says how far it got, and the next call goes on. Unset under Node: no limit.
    */
   rowsPerCall?: number;
+  /** Optional stat seam for media files before upload. A Worker sets it to read Durable Object SQLite; Node defaults to fs stat. */
+  mediaStat?: (path: string) => Promise<{ size: number } | null>;
 }
 
 /** The Config an environment describes: each LINK_ variable, with the defaults for the ones that are unset. */
