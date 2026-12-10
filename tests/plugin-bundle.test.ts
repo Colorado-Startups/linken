@@ -26,6 +26,7 @@ test('root Agent Plugins 1.0.0 and Cursor manifests declare Linken MCP server an
   assert.equal(mcp.mcpServers.linken.command, './plugin/run.sh');
   assert.deepEqual(mcp.mcpServers.linken.args, ['${PLUGIN_ROOT}', '${PLUGIN_DATA}']);
   assert.equal(cursor.skills, './skills/');
+  assert.deepEqual(cursor.mcpServers.linken.args, ['${CURSOR_PLUGIN_ROOT}/plugin/run.sh', '${CURSOR_PLUGIN_ROOT}']);
   assert.doesNotMatch(JSON.stringify(mcp), /AQ[A-Za-z0-9_-]{20,}/);
 });
 
