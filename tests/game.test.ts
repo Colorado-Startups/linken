@@ -137,6 +137,29 @@ for (const [store, make] of STORES) {
     assert.equal(readGameState(config, now).hero.level, 2);
   });
 
+  test(`${store}: recordGameEvent refuses the reward-only kinds, whose flows carry their own guards`, () => {
+    const config = make();
+    const now = at('2026-03-09T14:00:00Z');
+    for (const kind of ['quest_claimed', 'guide_completed', 'profile_audit'] as const) {
+      assert.throws(() => recordGameEvent(config, { kind }, now), LinkError);
+      assert.throws(() => recordGameEvent(config, { kind }, now), /not recorded directly/);
+    }
+    assert.equal(readGameState(config, now).hero.xp, 0);
+  });
+
+  test(`${store}: at exactly 90 minutes the Golden Hour is over for the clock and the bonus alike`, () => {
+    const config = make();
+    const now = at('2026-03-09T14:00:00Z');
+    recordGameEvent(config, { kind: 'post_publish', title: 'Fictional post' }, now);
+    const boundary = new Date(now.getTime() + 90 * 60_000);
+    assert.equal(readGameState(config, boundary).goldenHour.active, false);
+    const reply = recordGameEvent(config, { kind: 'reply_done' }, boundary);
+    assert.equal(reply.goldenHourBonus, false);
+    assert.equal(reply.bonusXp, 0);
+    const justInside = recordGameEvent(config, { kind: 'reply_done' }, new Date(boundary.getTime() - 1000));
+    assert.equal(justInside.goldenHourBonus, true);
+  });
+
   test(`${store}: completeGuide is idempotent per guide`, () => {
     const config = make();
     const now = at('2026-03-09T14:00:00Z');

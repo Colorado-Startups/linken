@@ -225,7 +225,7 @@ function applyGameEvent(sql: Sql, input: GameEventInput, now: Date): GameEventRe
     let goldenHourUntil = before.golden_hour_until;
     if (input.kind === 'post_publish') {
       goldenHourUntil = new Date(now.getTime() + GOLDEN_HOUR_MS).toISOString();
-    } else if (GOLDEN_BONUS[input.kind] && goldenHourUntil !== null && now.getTime() <= new Date(goldenHourUntil).getTime()) {
+    } else if (GOLDEN_BONUS[input.kind] && goldenHourUntil !== null && now.getTime() < new Date(goldenHourUntil).getTime()) {
       goldenHourBonus = true;
       bonusXp = GOLDEN_BONUS[input.kind].xp;
       heartsDelta += 1;
@@ -289,7 +289,16 @@ function applyGameEvent(sql: Sql, input: GameEventInput, now: Date): GameEventRe
  * Records one game event atomically: XP and stat gain, heart change clamped to 0..5, the Golden Hour a publish
  * opens, the beacon a publish or a logged outcome lights, the event row, and the daily quest step it counts for.
  */
+/** Kinds only their own flow may award: quest claims, guide completions, and profile audits carry guards of their own. */
+const REWARD_ONLY: Record<string, string> = {
+  quest_claimed: 'claimDailyQuest',
+  guide_completed: 'completeGuide',
+  profile_audit: 'recordProfileAudit',
+};
+
 export function recordGameEvent(config: StateConfig, input: GameEventInput, now = new Date()): GameEventResult {
+  const owner = REWARD_ONLY[input.kind];
+  if (owner !== undefined) throw new LinkError(`The "${input.kind}" reward is not recorded directly. Use ${owner} instead, so its guard runs.`);
   const { sql } = stateOf(config);
   return sql.transaction(() => applyGameEvent(sql, input, now));
 }
