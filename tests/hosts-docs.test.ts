@@ -1,23 +1,52 @@
 // SPDX-License-Identifier: Apache-2.0
-// Validates docs/setup-hosts.md JSON recipes, supported desktop/open-weight hosts, and zero Nintendo brand names.
+// Validates docs/setup-hosts.md JSON/YAML recipes, all 8 supported hosts, and zero Nintendo brand names or tokens.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const HOSTS_DOC = new URL('../docs/setup-hosts.md', import.meta.url);
 
-test('docs/setup-hosts.md covers Antigravity, Claude, OpenCode, Zed, Ollama, Goose, Copilot with valid JSON', () => {
+test('docs/setup-hosts.md covers all 8 verified hosts with valid JSON and YAML blocks', () => {
   const md = readFileSync(HOSTS_DOC, 'utf8');
   assert.equal(/\bzelda\b|ocarina of time|\bhyrule\b/i.test(md), false, 'public host docs must avoid Nintendo trademarks');
   assert.equal(/\bharvey\b/i.test(md), false, 'Linken host docs exclude legal-only Harvey');
-  for (const host of ['Antigravity', 'Claude Desktop', 'OpenCode', 'Zed', 'Ollama Desktop', 'Goose', 'Microsoft Copilot']) {
+  assert.equal(md.includes('\u2014'), false, 'docs/setup-hosts.md must avoid em dashes');
+  for (const host of [
+    'Devin',
+    'Claude Desktop',
+    'Antigravity',
+    'Zed',
+    'OpenCode',
+    'Goose',
+    'Ollama Desktop',
+    'Ollama',
+    'Microsoft 365 Copilot',
+    'Microsoft Copilot',
+  ]) {
     assert.ok(md.includes(host), `missing supported host: ${host}`);
   }
   const blocks = [...md.matchAll(/```json\n([\s\S]*?)```/g)];
-  assert.ok(blocks.length >= 3, 'expected at least 3 JSON config blocks');
+  assert.ok(blocks.length >= 4, 'expected at least 4 JSON config blocks');
   for (const [, raw] of blocks) {
-    const parsed = JSON.parse(raw) as { mcpServers?: { linken?: { command?: string } } };
-    assert.ok(parsed.mcpServers?.linken?.command, 'every JSON example must configure mcpServers.linken');
+    const parsed = JSON.parse(raw) as {
+      mcpServers?: { linken?: { command?: string; url?: string } };
+      context_servers?: { linken?: { command?: string; url?: string; headers?: unknown } };
+      mcp?: { linken?: { command?: string | string[]; url?: string; environment?: unknown; env?: unknown } };
+    };
+    const standard = parsed.mcpServers?.linken;
+    const zed = parsed.context_servers?.linken;
+    const opencode = parsed.mcp?.linken;
+    assert.ok(
+      Boolean(standard?.command || standard?.url || zed?.command || zed?.url || opencode?.command || opencode?.url),
+      'every JSON example must configure mcpServers.linken, context_servers.linken, or mcp.linken',
+    );
+    if (zed?.url) {
+      assert.equal(zed.headers, undefined, 'Zed remote OAuth example must omit headers');
+    }
+    if (opencode) {
+      assert.equal(opencode.env, undefined, 'OpenCode config must use environment, not env');
+    }
     assert.doesNotMatch(raw, /AQ[A-Za-z0-9_-]{20,}/, 'docs must never embed tokens');
   }
+  assert.match(md, /```yaml[\s\S]*?uri:\s+https:\/\//, 'Goose YAML recipe must use uri:');
 });

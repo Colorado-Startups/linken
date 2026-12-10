@@ -35,7 +35,7 @@ test('CLI supports --version and --help and rejects unknown subcommands', async 
 
 test('.agents/skills/ stays in byte-for-byte parity with skills/', () => {
   const skillDirs = readdirSync(join(ROOT, 'skills')).filter((n) => n.startsWith('linken-')).sort();
-  assert.deepEqual(skillDirs, ['linken-cleanup', 'linken-groups', 'linken-grow', 'linken-inbox', 'linken-post', 'linken-replies']);
+  assert.deepEqual(skillDirs, ['linken-cleanup', 'linken-groups', 'linken-grow', 'linken-inbox', 'linken-play', 'linken-post', 'linken-replies']);
   for (const name of skillDirs) {
     const srcSkill = readFileSync(join(ROOT, 'skills', name, 'SKILL.md'), 'utf8');
     const agentPath = join(ROOT, '.agents/skills', name, 'SKILL.md');

@@ -8,7 +8,7 @@ import { createMcpHandler } from '@modelcontextprotocol/server';
 import { fakeLinkedIn, liveConfig } from './fake-linkedin.ts';
 import { buildServer, serverSkills, SKILLS_DIR } from '../src/server.ts';
 
-const NAMES = ['linken-cleanup', 'linken-groups', 'linken-grow', 'linken-inbox', 'linken-post', 'linken-replies'];
+const NAMES = ['linken-cleanup', 'linken-groups', 'linken-grow', 'linken-inbox', 'linken-play', 'linken-post', 'linken-replies'];
 
 async function rpc(env: Record<string, string | undefined>, method: string, params: Record<string, unknown> = {}) {
   const skills = await serverSkills(env);
