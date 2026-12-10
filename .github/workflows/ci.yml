@@ -21,5 +21,12 @@ jobs:
     uses: SoulCraft-Org/bastion/.github/workflows/ci-standard.yml@feedd40e028a73d4eca485d455bdd20b8fa21a5a # v7.2.0 plus 45 commits to Bastion #726 (untagged)
     with:
       node-version: "26"
-      # The whole suite: Node's own test runner against a fake LinkedIn, seconds of work, no network.
-      short: npm test
+      # Fast unit tests run on ubuntu-slim; strict 5 ms CPU budget runs on standard ubuntu-latest (#227).
+      short: node --test "tests/*.test.ts"
+      standard-paths: |
+        src/**
+        tests/**
+        rules/**
+        package.json
+        package-lock.json
+      standard: node --test "tests/solo/*.test.ts"
