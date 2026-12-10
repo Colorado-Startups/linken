@@ -11,7 +11,8 @@ import { archiveLoad } from '../src/archive.ts';
 import type { Config } from '../src/core.ts';
 import { parseExport, readsFile, type Parsed, type Thread } from '../src/export.ts';
 import { loadBegin, loadFinish, loadParsed, loadRows, loadStatus, type Finished, type Saved } from '../src/load.ts';
-import { durableSql, metaOf, setMeta, sqlFiles, stateOf, StateCorruptError } from '../src/state.ts';
+import { loadKeep, loadRules } from '../src/rater.ts';
+import { durableSql, metaOf, readDoc, setMeta, sqlFiles, stateOf, StateCorruptError, writeDoc } from '../src/state.ts';
 import { readConnections, removalEvents } from '../src/store.ts';
 import { writeBigExport } from './big-export.ts';
 import { fakeDurableStorage } from './fake-durable.ts';
@@ -239,4 +240,90 @@ test('the parser imports nothing that ties it to Node, so the Linken app can run
   assert.deepEqual(importsOf('export.ts'), ['./csv.ts', './errors.ts']);
   assert.deepEqual(importsOf('csv.ts'), []);
   assert.deepEqual(importsOf('errors.ts'), []);
+});
+
+test('chunked load and loadParsed commit export-profile and export-baseline on completion only', () => {
+  const config = workerConfig(1);
+  const priorProfile = { headline: 'Prior headline' };
+  const priorBaseline = { shareDates: ['2026-01-01'] };
+  writeDoc(config, 'export-profile', priorProfile);
+  writeDoc(config, 'export-baseline', priorBaseline);
+
+  assert.throws(() => loadBegin(config, ENV, { people: 0, threads: 0, has: { company: true, position: true }, ownerProfile: { headline: 123 as never } }), /ownerProfile\.headline/);
+  assert.throws(() => loadBegin(config, ENV, { people: 0, threads: 0, has: { company: true, position: true }, shareDates: ['2026-02-30'] }), /YYYY-MM-DD/);
+
+  const connections = 'First Name,Last Name,URL,Email Address,Company,Position,Connected On\nAnn,Example,https://www.linkedin.com/in/example-ann,,Acme,Founder,1 Jan 2020\nBen,Example,https://www.linkedin.com/in/example-ben,,Acme,Engineer,2 Jan 2020\n';
+  const profile = 'First Name,Last Name,Headline,Summary,Industry\nPaul,Example,Founder building open local autonomy,Small factory robots,Robotics\n';
+  const shares = 'Date,ShareLink,ShareCommentary\n2026-02-10 09:00:00 UTC,https://example.com/1,note\n2026-02-15 09:00:00 UTC,https://example.com/2,note\n';
+  const parsed = parseExport(new Map([['connections.csv', connections], ['profile.csv', profile], ['shares.csv', shares]]));
+
+  // An aborted load never touches prior docs.
+  const aborted = loadBegin(config, ENV, {
+    people: parsed.people.length,
+    threads: parsed.threads.length,
+    has: parsed.has,
+    ownerProfile: parsed.ownerProfile,
+    shareDates: parsed.shareDates,
+  }).load;
+  loadRows(config, { load: aborted, kind: 'people', at: 0, rows: parsed.people.slice(0, 1) });
+  assert.throws(() => loadFinish(config, { load: aborted }), /Nothing changed/);
+  assert.deepEqual(readDoc(config, 'export-profile', () => ({})), priorProfile);
+  assert.deepEqual(readDoc(config, 'export-baseline', () => ({})), priorBaseline);
+
+  // Replacing with a real chunked load still keeps prior docs intact until the final phase finishes.
+  const load = loadBegin(config, ENV, {
+    people: parsed.people.length,
+    threads: parsed.threads.length,
+    has: parsed.has,
+    ownerProfile: parsed.ownerProfile,
+    shareDates: parsed.shareDates,
+  }).load;
+  assert.deepEqual(readDoc(config, 'export-profile', () => ({})), priorProfile);
+  assert.deepEqual(readDoc(config, 'export-baseline', () => ({})), priorBaseline);
+
+  loadRows(config, { load, kind: 'people', at: 0, rows: parsed.people.slice(0, 1) });
+  loadRows(config, { load, kind: 'people', at: 1, rows: parsed.people.slice(1, 2) });
+  const firstStep = loadFinish(config, { load });
+  assert.equal(firstStep.done, false);
+  assert.deepEqual(readDoc(config, 'export-profile', () => ({})), priorProfile);
+  assert.deepEqual(readDoc(config, 'export-baseline', () => ({})), priorBaseline);
+
+  assert.equal(finishAll(config, load).at(-1)!.done, true);
+  assert.deepEqual(readDoc(config, 'export-profile', () => ({})), parsed.ownerProfile);
+  assert.deepEqual(readDoc(config, 'export-baseline', () => ({})), { shareDates: parsed.shareDates });
+
+  // loadParsed commits the latest export-profile and export-baseline as well.
+  const updated = parseExport(new Map([
+    ['connections.csv', connections],
+    ['profile.csv', 'First Name,Last Name,Headline,Summary,Industry\nPaul,Example,Updated headline,Updated summary,Automation\n'],
+    ['shares.csv', 'Date,ShareLink\n2026-03-01 09:00:00 UTC,https://example.com/3\n'],
+  ]));
+  assert.equal(loadParsed(config, ENV, updated).done, true);
+  assert.deepEqual(readDoc(config, 'export-profile', () => ({})), updated.ownerProfile);
+  assert.deepEqual(readDoc(config, 'export-baseline', () => ({})), { shareDates: ['2026-03-01'] });
+});
+
+test('loadKeep reads keep_files through sqlFiles inside durableSql and rates loaded connections as keeplist (#223)', () => {
+  const config = workerConfig();
+  const files = config.state!.files;
+  files.write('rater.json', JSON.stringify({ keep_files: ['keep.csv'] }));
+  const rules = loadRules(ENV, files);
+  assert.throws(() => loadKeep(rules, files), { message: 'Keep file keep.csv in the Linken app does not exist.' });
+
+  files.write('keep.csv', 'URL,Email,First Name,Last Name\nhttps://www.linkedin.com/in/example-kept,,Kay,Keep\n');
+  const keep = loadKeep(rules, files);
+  assert.equal(keep.urls.has('https://www.linkedin.com/in/example-kept'), true);
+  assert.equal(keep.names.has('kay keep'), true);
+
+  const parsed = parseExport(new Map([[
+    'connections.csv',
+    'First Name,Last Name,URL,Email Address,Company,Position,Connected On\n' +
+    'Kay,Keep,https://www.linkedin.com/in/example-kept,,Other Co,Analyst,1 Jan 2020\n' +
+    'Dan,Other,https://www.linkedin.com/in/example-other,,Other Co,Analyst,1 Jan 2020\n',
+  ]]));
+  loadParsed(config, ENV, parsed);
+  const byUrl = new Map(readConnections(config).map((c) => [c.url, c]));
+  assert.equal(byUrl.get('https://www.linkedin.com/in/example-kept')?.tier, 'PROTECTED');
+  assert.equal(byUrl.get('https://www.linkedin.com/in/example-kept')?.reason, 'keeplist');
+  assert.equal(byUrl.get('https://www.linkedin.com/in/example-other')?.tier, 'REMOVE');
 });

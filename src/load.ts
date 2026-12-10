@@ -20,6 +20,7 @@ import { BATCH, filesOf, metaOf, SAVING, setMeta, StateCorruptError, storeWhere,
 
 type Env = Record<string, string | undefined>;
 type Has = { company: boolean; position: boolean };
+type OwnerProfile = { headline?: string; summary?: string; industry?: string };
 
 /** An open load, as the meta key OPEN keeps it: what it expects and what it rates with. */
 interface Open {
@@ -34,6 +35,8 @@ interface Open {
   terms: string[];
   /** The newest event when the load opened: a mark after it changed a row the load already rated. */
   events: number;
+  ownerProfile?: OwnerProfile;
+  shareDates?: string[];
 }
 
 /**
@@ -93,6 +96,35 @@ const isCount = (v: unknown): v is number => Number.isSafeInteger(v) && (v as nu
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const short = (text: unknown) => String(text).slice(0, 80);
 const count = (sql: Sql, query: string, ...params: number[]) => sql.all<{ n: number }>(query, ...params)[0].n;
+
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+function isIsoDay(v: unknown): v is string {
+  if (!isText(v) || !ISO_DAY.test(v)) return false;
+  const ms = Date.parse(`${v}T00:00:00Z`);
+  return !Number.isNaN(ms) && new Date(ms).toISOString().slice(0, 10) === v;
+}
+
+function ownerProfileOf(v: unknown): OwnerProfile | undefined {
+  if (v === undefined) return undefined;
+  if (!isObject(v)) throw new LinkError('ownerProfile must be an object with string headline, summary or industry fields.');
+  const out: OwnerProfile = {};
+  for (const key of ['headline', 'summary', 'industry'] as const) {
+    const value = v[key];
+    if (value === undefined) continue;
+    if (!isText(value)) throw new LinkError(`ownerProfile.${key} must be a string.`);
+    out[key] = value;
+  }
+  return out;
+}
+
+function shareDatesOf(v: unknown): string[] | undefined {
+  if (v === undefined) return undefined;
+  if (!Array.isArray(v) || !v.every(isIsoDay)) {
+    throw new LinkError('shareDates must be an array of YYYY-MM-DD strings.');
+  }
+  return [...v];
+}
 
 /** A person as parseExport writes one, with only its own fields; undefined when it is not one. */
 function personOf(v: unknown): Person | undefined {
@@ -165,7 +197,7 @@ interface Context {
 }
 
 const contextOf = (config: Config, open: Open, urls: string[]): Context => ({
-  rules: open.rules, keep: loadKeep(open.rules), prior: connectionsByUrl(config, urls), now: new Date(open.now), has: open.has, priorHasJobs: open.priorHasJobs,
+  rules: open.rules, keep: loadKeep(open.rules, filesOf(config)), prior: connectionsByUrl(config, urls), now: new Date(open.now), has: open.has, priorHasJobs: open.priorHasJobs,
 });
 
 const deriveOf = (open: Open): Derive => ({ rules: open.rules, terms: open.terms });
@@ -224,11 +256,17 @@ function stageConnections(sql: Sql, ids: number[], rows: Connection[], derive: D
  * carries (parseExport gives all three). An open load that is not saving yet is dropped. Returns the load's id and
  * the most rows one chunk takes, or null for no limit.
  */
-export function loadBegin(config: Config, env: Env, input: { people: number; threads: number; has: Has }): { load: string; rows_per_call: number | null } {
+export function loadBegin(
+  config: Config,
+  env: Env,
+  input: { people: number; threads: number; has: Has; ownerProfile?: OwnerProfile; shareDates?: string[] },
+): { load: string; rows_per_call: number | null } {
   const { people, threads, has } = input ?? {};
   if (!isCount(people) || !isCount(threads) || !isObject(has) || typeof has.company !== 'boolean' || typeof has.position !== 'boolean') {
     throw new LinkError('A load starts with how many people and threads the export holds, and which job fields it carries.');
   }
+  const ownerProfile = ownerProfileOf(input.ownerProfile);
+  const shareDates = shareDatesOf(input.shareDates);
   const sql = connectionsSql(config);
   inboxSql(config);
   const saving = savingOf(config, sql);
@@ -239,6 +277,8 @@ export function loadBegin(config: Config, env: Env, input: { people: number; thr
     priorHasJobs: sql.all("SELECT 1 FROM connections WHERE url != '' AND trim(company || position, ?) != '' LIMIT 1", WHITESPACE).length > 0,
     now: new Date().toISOString(), rules, terms: [...missionTerms(filesOf(config), rules)],
     events: count(sql, 'SELECT COALESCE(MAX(seq), 0) AS n FROM events'),
+    ...(ownerProfile !== undefined ? { ownerProfile } : {}),
+    ...(shareDates !== undefined ? { shareDates } : {}),
   };
   sql.transaction(() => {
     for (const statement of ['DROP TABLE IF EXISTS load_connections', 'DROP TABLE IF EXISTS load_inbox', STAGE_PEOPLE, STAGE_THREADS]) sql.run(statement);
@@ -348,6 +388,12 @@ export function loadFinish(config: Config, input: { load: string }): Saved | Fin
   sql.transaction(() => {
     markConnectionsLoaded(sql, deriveOf(open));
     markInboxLoaded(sql);
+    if (open.ownerProfile !== undefined) {
+      sql.run('INSERT INTO docs (name, body) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET body = excluded.body', 'export-profile', JSON.stringify(open.ownerProfile));
+    }
+    if (open.shareDates !== undefined) {
+      sql.run('INSERT INTO docs (name, body) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET body = excluded.body', 'export-baseline', JSON.stringify({ shareDates: open.shareDates }));
+    }
     sql.run('DROP TABLE load_connections');
     sql.run('DROP TABLE load_inbox');
     setMeta(sql, OPEN, undefined);
@@ -380,7 +426,13 @@ export function loadParsed(config: Config, env: Env, parsed: Parsed): Finished {
   const sql = connectionsSql(config);
   const left = savingOf(config, sql) && openOf(config, sql);
   if (left) while (!loadFinish(config, { load: left.load }).done);
-  const { load } = loadBegin(config, env, { people: parsed.people.length, threads: parsed.threads.length, has: parsed.has });
+  const { load } = loadBegin(config, env, {
+    people: parsed.people.length,
+    threads: parsed.threads.length,
+    has: parsed.has,
+    ownerProfile: parsed.ownerProfile,
+    shareDates: parsed.shareDates,
+  });
   const size = chunkRows(config) ?? BATCH;
   for (let at = 0; at < parsed.people.length; at += size) loadRows(config, { load, kind: 'people', at, rows: parsed.people.slice(at, at + size) });
   for (let at = 0; at < parsed.threads.length; at += size) loadRows(config, { load, kind: 'threads', at, rows: parsed.threads.slice(at, at + size) });

@@ -22,6 +22,9 @@ export interface TrollEncounter {
   archetypeName: string;
   bossHp: number;
   moves: TrollMove[];
+  bossPortrait?: string;
+  bossTitle?: string;
+  weakPointHint?: string;
 }
 
 export interface PostLogEntry {
@@ -40,11 +43,19 @@ export interface PostLogState {
 }
 
 const DEFAULT_PILLARS = ['Build Proof', 'Customer Wins', 'Triage Field Notes', 'Craft & Benchmarks', 'Open Questions'];
-const ARCHETYPES: Record<string, { id: TrollArchetypeId; name: string }> = {
-  spam: { id: 'spam_bot', name: 'Drive-By Spammer' },
-  troll: { id: 'bad_faith_bait', name: 'Bad-Faith Baiter' },
-  objection: { id: 'skeptic_claim', name: 'Absolutist Skeptic' },
-  claim: { id: 'drive_by_cynic', name: 'Unverified Challenger' },
+const BOSSES: Record<TrollArchetypeId, { name: string; portrait: string; title: string; hint: string }> = {
+  spam_bot: { name: 'Link-Drop Goblin', portrait: 'boss-goblin.png', title: 'Hoarder of the Link Pile', hint: 'Mute and archive: never feed it a public reply.' },
+  bad_faith_bait: { name: 'Rage-Bait Ogre', portrait: 'boss-ogre.png', title: 'Brute of the Bad-Faith Swamp', hint: 'It starves on calm. One dry sentence, no handles.' },
+  skeptic_claim: { name: 'Well-Actually Golem', portrait: 'boss-golem.png', title: 'Keeper of Footnotes', hint: 'Crack it with one primary source and a genuine question.' },
+  drive_by_cynic: { name: 'Fake-Stat Phantom', portrait: 'boss-phantom.png', title: 'Weaver of Unsourced Numbers', hint: 'Ask for the source. Phantoms vanish when named.' },
+  allied_signal: { name: 'Rogue Ally Scout', portrait: 'boss-ally.png', title: 'Friend in Deep Cover', hint: 'Amplify fast: reward genuine signal inside the Golden Hour.' },
+};
+
+const ARCHETYPES: Record<string, { id: TrollArchetypeId }> = {
+  spam: { id: 'spam_bot' },
+  troll: { id: 'bad_faith_bait' },
+  objection: { id: 'skeptic_claim' },
+  claim: { id: 'drive_by_cynic' },
 };
 
 const mkMove = (id: string, label: string, hpDelta: number, heartDelta: number, trap: boolean, reply: string, note: string): TrollMove =>
@@ -52,11 +63,12 @@ const mkMove = (id: string, label: string, hpDelta: number, heartDelta: number, 
 
 /** Generates turn-based Troll Combat moves with Heart bait guards and copyable voice-safe replies. */
 export function buildTrollEncounter(analysis: CommentAnalysis, knownFacts: string[] = []): TrollEncounter {
-  const { id, name } = ARCHETYPES[analysis.intent.kind] ?? { id: 'allied_signal' as const, name: 'Allied Signal' };
+  const { id } = ARCHETYPES[analysis.intent.kind] ?? { id: 'allied_signal' as const };
+  const boss = BOSSES[id];
   const fact = knownFacts[0] || analysis.rebuttalStrategy.missionAngles[0] || 'our local test run metrics';
   if (id === 'allied_signal') {
     return {
-      archetypeId: id, archetypeName: name, bossHp: 60,
+      archetypeId: id, archetypeName: boss.name, bossHp: 60, bossPortrait: boss.portrait, bossTitle: boss.title, weakPointHint: boss.hint,
       moves: [
         mkMove('amplify', 'Amplify Ally (-60 HP, +1 Heart)', -60, 1, false,
           `Appreciate you adding that nuance. The detail around ${fact} matches what we saw too.`,
@@ -69,7 +81,7 @@ export function buildTrollEncounter(analysis: CommentAnalysis, knownFacts: strin
   }
   const weakReply = id === 'spam_bot' ? '' : `Fair pushback. In our check, ${fact} showed the constraint is smaller than it looks. What threshold convinced your team?`;
   return {
-    archetypeId: id, archetypeName: name, bossHp: 100,
+    archetypeId: id, archetypeName: boss.name, bossHp: 100, bossPortrait: boss.portrait, bossTitle: boss.title, weakPointHint: boss.hint,
     moves: [
       mkMove('weak_point', id === 'spam_bot' ? 'Mute & Archive (-100 HP)' : 'Data Pivot (-65 HP Weak Point)', id === 'spam_bot' ? -100 : -65, 0, false,
         weakReply, id === 'spam_bot' ? 'Never reply publicly to promo spam.' : 'Calm fact + genuine question disarms trolls publicly.'),
@@ -140,4 +152,91 @@ export function appendOutcomeLedger(
   const next = [entry, ...readOutcomeLedger(config).entries].slice(0, 50);
   writeDoc(config, 'post-log', next);
   return { entries: next, summary: summarizeEntries(next) };
+}
+
+/** One fictional practice comment per boss archetype, for Troll Arena sparring. Every author is fictional. */
+export const SPARRING_ENCOUNTERS: readonly {
+  id: string;
+  archetypeId: TrollArchetypeId;
+  author: string;
+  role: string;
+  comment: string;
+  postContext: string;
+  knownFacts: string[];
+}[] = [
+  {
+    id: 'spar_goblin',
+    archetypeId: 'spam_bot',
+    author: 'Riko Vane',
+    role: 'Growth Hacker at BuzzFunnel',
+    comment: 'Great post! DM me on whatsapp for guaranteed returns, crypto signal inside.',
+    postContext: 'A founder field note about shipping a small robotics pilot.',
+    knownFacts: ['The pilot shipped to 3 small factories in Q4.'],
+  },
+  {
+    id: 'spar_ogre',
+    archetypeId: 'bad_faith_bait',
+    author: 'Marta Krill',
+    role: 'Self-described realist',
+    comment: 'This is total garbage. You have zero clue how real factories work, and your toy robots are a scam.',
+    postContext: 'A founder field note about shipping a small robotics pilot.',
+    knownFacts: ['The pilot shipped to 3 small factories in Q4.', 'Every pilot line still runs today.'],
+  },
+  {
+    id: 'spar_golem',
+    archetypeId: 'skeptic_claim',
+    author: 'Devon Aldous',
+    role: 'Principal Engineer at HexaWorks',
+    comment: 'I disagree. Local-first control is wrong for anything past a hobby line, full stop.',
+    postContext: 'A founder field note about shipping a small robotics pilot.',
+    knownFacts: ['Local control held 99.9% uptime across the 3 pilot factories.'],
+  },
+  {
+    id: 'spar_phantom',
+    archetypeId: 'drive_by_cynic',
+    author: 'Petra Lonnic',
+    role: 'Industry watcher',
+    comment: 'Studies show 85% of local automation beats nothing and causes more downtime than it saves.',
+    postContext: 'A founder field note about shipping a small robotics pilot.',
+    knownFacts: ['Downtime fell 30% in the pilot quarter, measured on the line.'],
+  },
+  {
+    id: 'spar_ally',
+    archetypeId: 'allied_signal',
+    author: 'Sena Okafor',
+    role: 'Founder at Littlebeam Fabrication',
+    comment: 'Strong field notes. We ran the same pilot on our line and the results line up, downtime included.',
+    postContext: 'A founder field note about shipping a small robotics pilot.',
+    knownFacts: ['Downtime fell 30% in the pilot quarter, measured on the line.'],
+  },
+];
+
+/** The 4 genuine outreach cards of the Bridge of Allies: real conversation starters, zero pitch-slapping. */
+export const CONVERSATION_QUEST_CARDS: readonly { id: string; title: string; description: string }[] = [
+  { id: 'share_artifact', title: 'Share an Artifact', description: 'Send something you built or measured that is useful to their work, no ask attached.' },
+  { id: 'peer_question', title: 'Ask a Peer Question', description: 'Ask one specific question only they can answer, because you actually read their work.' },
+  { id: 'celebrate_ship', title: 'Celebrate a Ship', description: 'Congratulate a real launch with one concrete detail you noticed, not a generic well done.' },
+  { id: 'warm_intro', title: 'Offer a Warm Intro', description: 'Connect them to someone in your fellowship who genuinely helps their current push.' },
+];
+
+/** Drafts the opening line of a genuine outreach card for one ally. Unknown cards are a LinkError. */
+export function buildAllyStarter(cardId: string, ally: { name: string; company?: string; position?: string; topic?: string }): string {
+  if (!CONVERSATION_QUEST_CARDS.some((c) => c.id === cardId)) {
+    throw new LinkError(`Unknown conversation quest card "${cardId}". Pick one of: ${CONVERSATION_QUEST_CARDS.map((c) => c.id).join(', ')}.`);
+  }
+  const first = ally.name.trim().split(/\s+/)[0] || 'there';
+  const where = ally.company ? ` at ${ally.company}` : '';
+  const topic = ally.topic ?? 'your current project';
+  switch (cardId) {
+    case 'share_artifact':
+      return `${first}, your work${where} on ${topic} made me finish something I had sitting in drafts: I wrote up exactly what we measured, with the numbers. No ask, just figured it saves you the same week it cost us. Want the file?`;
+    case 'peer_question':
+      return `${first}, you are one of the few people who has actually run ${topic} in production${where}. What broke first, and what would you check earlier next time?`;
+    case 'celebrate_ship':
+      return `${first}, saw the launch${where}. The part that impressed me most was how small the surface area stayed. Congratulations, that kind of restraint is rare.`;
+    case 'warm_intro':
+      return `${first}, a friend of mine works on exactly the ${topic} problem you described${where}. They are good people and sharp. Want me to intro you both?`;
+    default:
+      return '';
+  }
 }

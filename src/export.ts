@@ -85,13 +85,17 @@ export interface Parsed {
   to: string | null;
   owner_found: boolean;
   note?: string;
+  /** The member's own headline, About summary and industry, when Profile.csv carries them. */
+  ownerProfile?: { headline?: string; summary?: string; industry?: string };
+  /** Every share date in Shares.csv, ISO YYYY-MM-DD, sorted ascending, duplicates removed. */
+  shareDates?: string[];
 }
 
 /** What archive_load says when the export carries no company or no position for anyone. */
 export const NO_JOB_DATA =
   'This export carries no company or no position for anyone. Linken kept what an earlier load saved, and rates nobody empty for data the export does not carry. The live profile page decides.';
 
-const PLAIN = ['connections.csv', 'profile.csv', 'messages.csv', 'invitations.csv'];
+const PLAIN = ['connections.csv', 'profile.csv', 'messages.csv', 'invitations.csv', 'shares.csv'];
 
 /** Whether the parse reads the file with this lower-cased base name: the rest of the export can stay unread. */
 export const readsFile = (name: string): boolean => PLAIN.includes(name) || (/endorsement|recommendation/.test(name) && name.endsWith('.csv'));
@@ -209,7 +213,8 @@ export function parseExport(files: ReadonlyMap<string, string>, ownerUrl?: strin
   const has = { company: carries('company'), position: carries('position') };
 
   const messages = table('messages.csv', 'conversation id');
-  const owner = ownerOf(messages, ownerUrl, table('profile.csv', 'first name'));
+  const profileRows = table('profile.csv', 'first name');
+  const owner = ownerOf(messages, ownerUrl, profileRows);
   const grouped = groupThreads(messages);
   const { signals, dates } = messageSignals(grouped, owner);
   const invited = new Set(
@@ -231,8 +236,14 @@ export function parseExport(files: ReadonlyMap<string, string>, ownerUrl?: strin
     };
   });
   const seen = [...dates, ...people.map((p) => p.connected)].filter(Boolean).sort();
+  const profile = profileRows[0] ?? {};
+  const ownerProfile: { headline?: string; summary?: string; industry?: string } = {};
+  for (const key of ['headline', 'summary', 'industry'] as const) if ((profile[key] ?? '') !== '') ownerProfile[key] = profile[key];
+  const shareDates = [...new Set(table('shares.csv', 'date').map((r) => isoDate(r.date ?? '')).filter((d) => d !== ''))].sort();
   return {
     people, threads: waitingThreads(grouped, (m) => keyOf(m) === owner), has, from: seen[0] ?? null, to: seen.at(-1) ?? null, owner_found: owner !== '',
     ...(people.length === 0 || (has.company && has.position) ? {} : { note: NO_JOB_DATA }),
+    ...(Object.keys(ownerProfile).length > 0 ? { ownerProfile } : {}),
+    ...(shareDates.length > 0 ? { shareDates } : {}),
   };
 }
