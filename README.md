@@ -1,19 +1,19 @@
-# Linken
+# Linken `v1.4.0`: The Lightbringer's Realm
 
 <p align="center"><img src="ui/assets/art/hero-linken.png" alt="Linken, a traveler in a cobalt jacket carrying a glowing lantern and field notebook" width="320"></p>
 
-Host-agnostic LinkedIn MCP server and local workspace tools for Antigravity, OpenCode, Zed, Goose, Ollama/MCP clients, and Claude. Nothing publishes until you click Publish in your own approval dialog.
+Host-agnostic LinkedIn MCP server (`29` tools, `7` skills) and local sunlit game HUD (`linken ui`) for Devin, Claude Desktop, Antigravity, Zed, OpenCode, Goose, Ollama, and M365 Copilot. Nothing publishes until you click Publish in your own approval dialog.
 
-| Post | Replies | Inbox | Clean up | Grow |
+| Beacon Forge | Troll Arena | Bridge of Allies | Inbox Dungeon | Codex & Radar |
 | --- | --- | --- | --- | --- |
-| Score human wit, dryness, and mission fit before your click | 3-step Boss Battle rebuttal check (intent, fact risk, witty move) | Triage threads by mission value vs spam from your export | Keep allies, check live profiles, track 30k capacity headroom | Rank dormant export allies and follow-ups with zero scraping |
+| Score human wit, dryness, and mission fit before your click | 5-boss sparring arena with trap detection and witty replies | Rank dormant export allies with zero scraping | Triage threads (`R/S/X/D`) with spam traps and combo XP | 6 Top Voice pillars, 6 guides, daily quests, and 8-host setup |
 
 ```mermaid
 flowchart LR
-  H[AI host: Antigravity / OpenCode / Zed / Goose / Ollama / Claude] -->|stdio MCP| S[Linken CLI & server]
-  S -->|LINKEN_GATES| G[Host-neutral gates]
-  G -->|LINKEN_HELPER_CMD| K[Trusted helper + Keychain token]
-  K -->|Publish dialog = yes| L[LinkedIn API]
+  H["8 AI Hosts (Devin, Claude, Antigravity, Zed, OpenCode, Goose, Ollama, M365 Copilot)"] -->|stdio or /mcp OAuth| S["Linken v1.4.0 (29 MCP tools + Canvas Game HUD)"]
+  S -->|LINKEN_GATES + auto-XP| G["Gates + Lightbringer's Realm Engine"]
+  G -->|LINKEN_HELPER_CMD| K["Trusted Helper + Keychain Token"]
+  K -->|Publish dialog = yes| L["LinkedIn REST API"]
 ```
 
 ## Try it in 2 minutes
@@ -21,8 +21,8 @@ flowchart LR
 | Step | Command |
 | --- | --- |
 | 1 | `npm run sample` |
-| 2 | Start via `npx linken` or add to your MCP host ([setup-hosts.md](docs/setup-hosts.md)) |
-| 3 | Call `archive_load` on `~/.linken-sample`, then `connections_summary` and `people_suggest` |
+| 2 | `npx linken ui` (sunlit Lightbringer's Realm HUD) or add via [docs/setup-hosts.md](docs/setup-hosts.md) |
+| 3 | Call `archive_load` on `~/.linken-sample`, then `game_state`, `game_topvoice`, and `connections_summary` |
 
 ## Install
 
