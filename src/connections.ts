@@ -5,6 +5,7 @@
 // cap, a random gap since the last removal or skip, and a stop while the halt file exists. Each tool reads only the rows
 // it needs (src/store.ts), so its cost stays flat as the export grows.
 import { LinkError, type Config } from './core.ts';
+import { safeGameEvent } from './game.ts';
 import {
   appendEvent, connectionAt, connectionGroups, countAtLevels, firstAtLevel, IDLE_MS, lastEventTime, listConnections, localDay, paceEvents,
   requireConnections, saveConnection, type Connection, type Event,
@@ -84,6 +85,11 @@ export function connectionsMark(input: { url: string; action: string; note?: str
     if (input.action === 'warning') writeHalt(time, input.note, config, env);
     else markRow(input, url, config, env);
   });
+  if (input.action === 'warning') {
+    safeGameEvent(config, { kind: 'pace_warning', detail: input.note });
+  } else if (input.action === 'removed' || input.action === 'keep') {
+    safeGameEvent(config, { kind: 'connection_steward', detail: url });
+  }
   return { marked: input.action, url, halted: input.action === 'warning' };
 }
 

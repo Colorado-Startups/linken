@@ -20,11 +20,17 @@ import { z } from 'zod';
 import { archiveLoad } from './archive.ts';
 import { analyzeCommentRebuttal, analyzePostDraft } from './analyze.ts';
 import { systemDesk, type Desk } from './desk.ts';
+import {
+  claimDailyQuest, completeGuide, HERO_CLASSES, readGameState, readQuestBoard, recordGameEvent,
+  recordProfileAudit, safeGameEvent, setHeroClass, type HeroClassId,
+} from './game.ts';
+import { getGuide, listGuides } from './guides.ts';
 import { peopleMark, peopleSuggest } from './grow.ts';
 import { inboxMark, inboxNext, replyOpen } from './inbox.ts';
 import { connectionsCheck, connectionsCheckList, connectionsList, connectionsMark, connectionsNext, connectionsSummary, refuseWhileHalted } from './connections.ts';
 import { groupsCheck, groupsList, groupsMark } from './groups.ts';
 import { runGates } from './gates.ts';
+import { buildHostRecipes } from './hosts.ts';
 import { configFrom, LinkError, type Config, type Transport } from './core.ts';
 import { commentCreate } from './comments.ts';
 import { hostStoredAt, hostTransport } from './host.ts';
@@ -32,6 +38,8 @@ import { helperTransport, linkStatus, osStoredAt, refuseToken, type StoredAt } f
 import { publishPost } from './publish.ts';
 import { repliesAdd, repliesMark, repliesNext, repliesSync } from './replies.ts';
 import { filesOf } from './state.ts';
+import { auditProfileCoherence, computeTopVoiceRadar } from './topvoice.ts';
+import { appendOutcomeLedger } from './ui-rpg.ts';
 
 const Tier = z.enum(['PROTECTED', 'KEEP', 'REVIEW', 'REMOVE']);
 
@@ -306,8 +314,14 @@ function registerAnalyzeTools(deps: Deps): void {
       text: z.string().min(1).describe('The draft post text to evaluate.'),
       goal: z.string().max(400).optional().describe('Optional mission, product, or discussion objective for this post.'),
     }),
-    annotations: { readOnlyHint: true, ...local },
-  }, (input) => ({ ...analyzePostDraft({ text: input.text, goal: input.goal, home: filesOf(config) }) }));
+    annotations: { readOnlyHint: false, ...local },
+  }, (input) => {
+    const result = analyzePostDraft({ text: input.text, goal: input.goal, home: filesOf(config) });
+    if (result.verdict === 'ready') {
+      safeGameEvent(config, { kind: 'post_analyze_ready', score: result.score });
+    }
+    return { ...result };
+  });
 
   tool(deps, 'comment_analyze', {
     title: 'Analyze a comment for rebuttal',
@@ -388,6 +402,134 @@ function registerGroupTools(deps: Deps): void {
   }, (input) => groupsMark(input, config, env));
 }
 
+const GuideId = z.enum(['lightbringers_code', 'hooks_and_saves', 'slaying_trolls', 'warm_allies', 'safe_pace_terms', 'pairing_ai_companion']);
+const HeroClass = z.enum(['beacon_builder', 'town_crier', 'diplomat', 'troll_slayer', 'guild_warden']);
+
+/** Registers the five Lightbringer's Realm game tools (read-only state/quests/radar/guides + local game_act). */
+function registerGameTools(deps: Deps): void {
+  const { config } = deps;
+  tool(deps, 'game_state', {
+    title: 'Read Lightbringer realm state',
+    description: 'Returns your current Lightbringer hero level, XP, stats, composure hearts, 90-minute Golden Hour timer, Weekly Cadence Flame, seven region light scores, recent beacons, and hero classes from local state without touching LinkedIn.',
+    inputSchema: () => z.strictObject({}),
+    annotations: { readOnlyHint: true, ...local },
+  }, () => ({ ...readGameState(config), heroClasses: HERO_CLASSES }));
+
+  tool(deps, 'game_quests', {
+    title: 'Read daily quests and next move',
+    description: 'Returns today\'s three daily quests, Golden Hour bonus status, Weekly Cadence Flame progress, and one recommended next move from local state without touching LinkedIn.',
+    inputSchema: () => z.strictObject({}),
+    annotations: { readOnlyHint: true, ...local },
+  }, () => ({ ...readQuestBoard(config) }));
+
+  tool(deps, 'game_topvoice', {
+    title: 'Score 6-pillar Top Voice radar',
+    description: 'Computes the six-pillar Top Voice readiness radar from local beacons, voice.md, mission.json, export baselines, and optional profile headline/summary coherence audit without touching LinkedIn.',
+    inputSchema: () => z.strictObject({
+      headline: z.string().max(400).optional().describe('Optional LinkedIn headline to audit against mission.json.'),
+      summary: z.string().max(4000).optional().describe('Optional LinkedIn About summary to audit against mission.json.'),
+    }),
+    annotations: { readOnlyHint: true, ...local },
+  }, (input) => ({
+    radar: computeTopVoiceRadar(config),
+    ...(input.headline !== undefined || input.summary !== undefined
+      ? { profileAudit: auditProfileCoherence({ headline: input.headline, summary: input.summary }, filesOf(config)) }
+      : {}),
+  }));
+
+  tool(deps, 'game_guide', {
+    title: 'Read Codex guides and host recipes',
+    description: 'Lists all six 60-second Lightbringer\'s Codex playbooks plus verified 8-host MCP pairing recipes, or returns the full steps and checklist for one guide id without touching LinkedIn.',
+    inputSchema: () => z.strictObject({
+      id: GuideId.optional().describe('Optional Codex guide id to expand in full.'),
+      mcpUrl: z.string().max(400).optional().describe('Optional Linken Pro /mcp URL used when formatting host connector recipes.'),
+    }),
+    annotations: { readOnlyHint: true, ...local },
+  }, (input) => {
+    if (!input.id) return { guides: listGuides(), hosts: buildHostRecipes(input.mcpUrl) };
+    const guide = getGuide(input.id);
+    return {
+      guide,
+      ...(input.id === 'pairing_ai_companion' ? { hosts: buildHostRecipes(input.mcpUrl) } : {}),
+    };
+  });
+
+  tool(deps, 'game_act', {
+    title: 'Record a Lightbringer game action',
+    description: 'Applies one local Lightbringer RPG action: set hero class, complete a Codex guide, claim a finished daily quest, record a profile coherence audit, log a post outcome, or record Troll Arena spar_win or bait_trap. Touches local state only.',
+    inputSchema: () => z.strictObject({
+      action: z.enum(['set_class', 'complete_guide', 'claim_quest', 'profile_audit', 'log_outcome', 'spar_win', 'bait_trap']).describe('Game action to apply locally.'),
+      heroClass: HeroClass.optional().describe('Hero class id when action is set_class.'),
+      guideId: GuideId.optional().describe('Codex guide id when action is complete_guide.'),
+      questId: z.string().min(1).optional().describe('Daily quest id when action is claim_quest.'),
+      headline: z.string().max(400).optional().describe('Optional headline checked during profile_audit.'),
+      summary: z.string().max(4000).optional().describe('Optional summary checked during profile_audit.'),
+      title: z.string().max(120).optional().describe('Post outcome title when action is log_outcome.'),
+      pillar: z.string().max(80).optional().describe('Content pillar name when action is log_outcome.'),
+      impressions: z.number().int().min(0).optional().describe('Observed impressions for log_outcome.'),
+      comments: z.number().int().min(0).optional().describe('Observed comments for log_outcome.'),
+      reactions: z.number().int().min(0).optional().describe('Observed reactions for log_outcome.'),
+      detail: z.string().max(400).optional().describe('Optional note or sparring encounter detail.'),
+      urn: z.string().max(200).optional().describe('Optional post URN associated with an outcome.'),
+      score: z.number().int().min(0).max(100).optional().describe('Optional post draft score.'),
+    }),
+    annotations: { readOnlyHint: false, ...local },
+  }, (input) => {
+    switch (input.action) {
+      case 'set_class': {
+        if (!input.heroClass) throw new LinkError('heroClass is required for action "set_class".');
+        return { ...setHeroClass(config, input.heroClass as HeroClassId) };
+      }
+      case 'complete_guide': {
+        if (!input.guideId) throw new LinkError('guideId is required for action "complete_guide".');
+        const guide = getGuide(input.guideId);
+        return { ...completeGuide(config, input.guideId), guide };
+      }
+      case 'claim_quest': {
+        if (!input.questId) throw new LinkError('questId is required for action "claim_quest".');
+        return { ...claimDailyQuest(config, input.questId) };
+      }
+      case 'profile_audit': {
+        const audit = recordProfileAudit(config, input.detail);
+        return {
+          ...audit,
+          ...(input.headline !== undefined || input.summary !== undefined
+            ? { coherence: auditProfileCoherence({ headline: input.headline, summary: input.summary }, filesOf(config)) }
+            : {}),
+        };
+      }
+      case 'log_outcome': {
+        const ledger = appendOutcomeLedger(config, {
+          title: input.title,
+          pillar: input.pillar,
+          impressions: input.impressions,
+          comments: input.comments,
+          reactions: input.reactions,
+        });
+        const outcome = ledger.entries[0];
+        const event = recordGameEvent(config, {
+          kind: 'outcome_logged',
+          title: outcome.title,
+          rareDrop: outcome.rareDrop,
+          detail: input.detail,
+          urn: input.urn,
+          score: input.score,
+        });
+        return { event, outcome, summary: ledger.summary };
+      }
+      case 'spar_win':
+      case 'bait_trap': {
+        return {
+          ...recordGameEvent(config, {
+            kind: input.action === 'spar_win' ? 'troll_spar_win' : 'troll_bait_trap',
+            detail: input.detail,
+          }),
+        };
+      }
+    }
+  });
+}
+
 /**
  * A server with every Linken tool registered. `env` is the server's own environment, default `process.env`. `transport`
  * carries every LinkedIn request: by default the host app at `config.host` (LINKEN_HOST) when set, else the helper
@@ -401,7 +543,7 @@ export function buildServer(config: Config, options: { transport?: Transport; en
   const storedAt = options.storedAt ?? (options.transport ? undefined : config.host ? hostStoredAt(config.host) : osStoredAt(env));
   const server = new McpServer({ name: 'linken', title: 'Linken', version: VERSION }, { instructions: INSTRUCTIONS });
   const deps: Deps = { server, config, transport, env, desk, storedAt };
-  for (const register of [registerPostTools, registerCommentTool, registerArchiveTools, registerConnectionTools, registerConnectionReports, registerInboxTools, registerReplyTools, registerAnalyzeTools, registerGrowTools, registerGroupTools]) register(deps);
+  for (const register of [registerPostTools, registerCommentTool, registerArchiveTools, registerConnectionTools, registerConnectionReports, registerInboxTools, registerReplyTools, registerAnalyzeTools, registerGrowTools, registerGroupTools, registerGameTools]) register(deps);
   options.skills?.attach(server);
   return server;
 }

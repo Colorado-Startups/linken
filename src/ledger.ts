@@ -28,6 +28,14 @@ export interface LedgerEntry {
 export function recordLedger(config: StateConfig, entry: Omit<LedgerEntry, 'chars' | 'sha256'>, text: string): string {
   try {
     const { time, kind, urn, url, media } = entry;
+    if (urn) {
+      for (const existing of ledgerLines(config, 50)) {
+        try {
+          const parsed = JSON.parse(existing) as { kind?: string; urn?: string };
+          if (parsed.kind === kind && parsed.urn === urn) return 'written';
+        } catch { /* ignore unparseable historical lines */ }
+      }
+    }
     const line: LedgerEntry = { time, kind, urn, url, chars: text.length, sha256: createHash('sha256').update(text).digest('hex'), media };
     appendLedgerLine(config, JSON.stringify(line));
     return 'written';

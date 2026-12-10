@@ -4,6 +4,7 @@
 import { stat } from 'node:fs/promises';
 import { basename, extname, isAbsolute } from 'node:path';
 import { LinkError, type Config, type Transport } from './core.ts';
+import { safeGameEvent } from './game.ts';
 import { recordLedger } from './ledger.ts';
 import { API, apiHeaders, field, openSession, whoAmI, type Session } from './session.ts';
 
@@ -126,5 +127,7 @@ export async function publishPost(
   const url = `https://www.linkedin.com/feed/update/${post.id}/`;
   const entry = { time: now.toISOString(), kind, urn: post.id, url, media: media?.name ?? null };
   const ledger = recordLedger(config, entry, input.text);
+  const title = input.text.split('\n')[0]?.trim().slice(0, 80) || 'Published post';
+  safeGameEvent(config, { kind: 'post_publish', urn: post.id, title }, now);
   return { urn: post.id, url, kind, chars: input.text.length, ledger };
 }

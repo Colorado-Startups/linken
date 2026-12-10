@@ -3,6 +3,7 @@
 // None of these talk to LinkedIn: the member or visible browser approves, declines, or removes one card at a time.
 import { LinkError, type Config } from './core.ts';
 import { gapRange, isHalted, pace, refuseWhileHalted, writeHalt, type Event } from './connections.ts';
+import { safeGameEvent } from './game.ts';
 import { hasWord, loadRules, normUrl, type Rules } from './rater.ts';
 import { filesOf, readDoc, StateCorruptError, writeDoc } from './state.ts';
 
@@ -146,5 +147,10 @@ export function groupsMark(input: { group: string; mode: GroupMode; url?: string
   events.push({ time, url, action: input.action, note: `${input.group}:${input.mode}${input.note ? ` ${input.note}` : ''}` });
   if (input.action === 'warning') writeHalt(time, input.note, config, env);
   writeDoc(config, 'group-events', events);
+  if (input.action === 'warning') {
+    safeGameEvent(config, { kind: 'pace_warning', detail: input.note });
+  } else if (input.action !== 'skipped') {
+    safeGameEvent(config, { kind: 'group_steward', detail: input.group });
+  }
   return { marked: input.action, group: input.group, mode: input.mode, url, halted: input.action === 'warning' };
 }

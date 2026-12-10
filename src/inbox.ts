@@ -6,6 +6,7 @@
 import { analyzeCommentRebuttal, extractMissionTerms, loadMissionProfile, type FactAssessment, type MissionProfile } from './analyze.ts';
 import { refuseWhileHalted } from './connections.ts';
 import type { Desk } from './desk.ts';
+import { safeGameEvent } from './game.ts';
 import { LinkError, type Config } from './core.ts';
 import type { Thread } from './export.ts';
 import { filesOf, insertBatches, metaOf, moveDocs, RECORD_FIX, refuseWhileSaving, setMeta, StateCorruptError, storeWhere, type Sql } from './state.ts';
@@ -138,6 +139,9 @@ export function inboxMark(input: { thread: string; action: string }, config: Con
   const thread = find(config, input.thread);
   const sql = sqlOf(config);
   putMark(sql, thread.id, { action: input.action, last: thread.last, time: new Date().toISOString() });
+  if (input.action === 'done' || input.action === 'spam') {
+    safeGameEvent(config, { kind: 'inbox_cleared', detail: thread.id });
+  }
   return { marked: input.action, thread: thread.id, waiting: waitingCount(sql) };
 }
 

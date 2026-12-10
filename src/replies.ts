@@ -3,6 +3,7 @@
 // comment links the member pastes or reads from one opened page (primary path while r_member_social is closed);
 // replies_sync optionally reads through LinkedIn's comments endpoint. Everything lives in the replies record of LINKEN_HOME/linken.db (600).
 import { LinkError, type Config, type Transport } from './core.ts';
+import { safeGameEvent } from './game.ts';
 import { API, apiHeaders, openSession, whoAmI, type Session } from './session.ts';
 import { filesOf, ledgerLines, readDoc, writeDoc } from './state.ts';
 
@@ -130,6 +131,7 @@ export function repliesMark(input: { id: string; action: Mark['action'] }, confi
   if (!all.items[input.id]) throw new LinkError(`${input.id.slice(0, 120)} is not on the replies board.`);
   all.marks[input.id] = { action: input.action, time: now.toISOString() };
   writeDoc(config, 'replies', all);
+  if (input.action === 'done') safeGameEvent(config, { kind: 'reply_done', detail: input.id }, now);
   return { marked: input.action, id: input.id, waiting: open(all).length };
 }
 

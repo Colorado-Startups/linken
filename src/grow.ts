@@ -3,6 +3,7 @@
 // high-value mission/vision/product allies to reconnect with and persists marks in the grow-state record of linken.db.
 import { extractMissionTerms, loadMissionProfile } from './analyze.ts';
 import { LinkError, type Config } from './core.ts';
+import { safeGameEvent } from './game.ts';
 import { loadRules, normUrl, scoreMissionValue, utcDaysBetween, type Rules } from './rater.ts';
 import { allyCandidates, connectionAt, requireConnections, type Connection } from './store.ts';
 import { filesOf, readDoc, writeDoc, type Files } from './state.ts';
@@ -106,5 +107,8 @@ export function peopleMark(input: { url: string; action: GrowMark; note?: string
   const state = readDoc<GrowState>(config, 'grow-state', () => ({}));
   state[url] = { action: input.action, ...(input.note ? { note: input.note } : {}), time: new Date().toISOString() };
   writeDoc(config, 'grow-state', state);
+  if (input.action === 'ally' || input.action === 'contacted') {
+    safeGameEvent(config, { kind: 'ally_marked', detail: url });
+  }
   return { marked: input.action, url, counts: markCounts(state) };
 }
