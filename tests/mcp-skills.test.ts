@@ -53,7 +53,7 @@ test('resources/read returns a SKILL.md exactly as it is in the repo', async () 
 
 test('an unknown skill is invalid params, and the tools are still there', async () => {
   assert.equal((await rpc({}, 'skills/get', { uri: 'skill://nope/SKILL.md' })).error.code, -32602);
-  assert.equal((await rpc({}, 'tools/list')).result.tools.length, 29);
+  assert.equal((await rpc({}, 'tools/list')).result.tools.length, 30);
 });
 
 test('LINKEN_MCP_SKILLS=0 serves no skills, and a missing or unreadable folder serves none', async () => {
