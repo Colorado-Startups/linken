@@ -57,9 +57,9 @@ export class StateCorruptError extends LinkError {
   }
 }
 
-// Schema version 2. Each statement runs on its own: a Durable Object's exec takes one at a time. Version 2 adds the
-// connections and events tables (src/store.ts) and the inbox tables (src/inbox.ts). Each owner moves a version 1
-// database's documents into its tables on first use (moveDocs).
+// Schema version 3. Each statement runs on its own: a Durable Object's exec takes one at a time. Version 2 adds the
+// connections and events tables (src/store.ts) and the inbox tables (src/inbox.ts). Version 3 adds the game tables
+// (src/game.ts). Each owner moves a version 1 database's documents into its tables on first use (moveDocs).
 const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)',
   'CREATE TABLE IF NOT EXISTS docs (name TEXT PRIMARY KEY, body TEXT NOT NULL)',
@@ -81,13 +81,31 @@ const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS inbox (seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, last TEXT NOT NULL, data TEXT NOT NULL)',
   'CREATE INDEX IF NOT EXISTS inbox_order ON inbox (last DESC, seq, id)',
   'CREATE TABLE IF NOT EXISTS inbox_marks (id TEXT PRIMARY KEY, action TEXT NOT NULL, last TEXT NOT NULL, time TEXT NOT NULL)',
+  `CREATE TABLE IF NOT EXISTS game_profile (
+    id INTEGER PRIMARY KEY CHECK (id = 1), hero_class TEXT NOT NULL DEFAULT 'beacon_builder',
+    xp INTEGER NOT NULL DEFAULT 0, influence INTEGER NOT NULL DEFAULT 0, renown INTEGER NOT NULL DEFAULT 0,
+    fellowship INTEGER NOT NULL DEFAULT 0, wit INTEGER NOT NULL DEFAULT 0, hearts INTEGER NOT NULL DEFAULT 5,
+    golden_hour_until TEXT, guides_done TEXT NOT NULL DEFAULT '[]', profile_audited_at TEXT, updated_at TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS game_beacons (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT, time TEXT NOT NULL, day TEXT NOT NULL, week TEXT NOT NULL,
+    region TEXT NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, score INTEGER NOT NULL DEFAULT 0, urn TEXT)`,
+  'CREATE INDEX IF NOT EXISTS game_beacons_week ON game_beacons (week, seq)',
+  'CREATE INDEX IF NOT EXISTS game_beacons_region ON game_beacons (region, seq)',
+  `CREATE TABLE IF NOT EXISTS game_quests (
+    day TEXT NOT NULL, quest_id TEXT NOT NULL, progress INTEGER NOT NULL DEFAULT 0, target INTEGER NOT NULL,
+    claimed INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL, PRIMARY KEY (day, quest_id))`,
+  `CREATE TABLE IF NOT EXISTS game_events (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT, time TEXT NOT NULL, day TEXT NOT NULL, kind TEXT NOT NULL,
+    region TEXT NOT NULL, xp INTEGER NOT NULL, stat TEXT NOT NULL, hearts_delta INTEGER NOT NULL DEFAULT 0, detail TEXT)`,
+  'CREATE INDEX IF NOT EXISTS game_events_day ON game_events (day, kind, seq)',
+  'CREATE INDEX IF NOT EXISTS game_events_region ON game_events (region, seq)',
 ];
 
 /** Creates the tables when they are missing. Safe to run on every open. */
 export function migrate(sql: Sql): void {
   sql.transaction(() => {
     for (const statement of SCHEMA) sql.run(statement);
-    sql.run("INSERT INTO meta (key, value) VALUES ('schema', '2') ON CONFLICT (key) DO UPDATE SET value = excluded.value");
+    sql.run("INSERT INTO meta (key, value) VALUES ('schema', '3') ON CONFLICT (key) DO UPDATE SET value = excluded.value");
   });
 }
 

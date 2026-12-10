@@ -85,9 +85,9 @@ for (const [store, make] of STORES) {
     migrate(sql);
     migrate(sql);
     assert.equal(readDoc(config, 'kept', () => null), 'yes');
-    assert.deepEqual(sql.all("SELECT key, value FROM meta WHERE key = 'schema'").map((row) => ({ ...row })), [{ key: 'schema', value: '2' }]);
+    assert.deepEqual(sql.all("SELECT key, value FROM meta WHERE key = 'schema'").map((row) => ({ ...row })), [{ key: 'schema', value: '3' }]);
     const tables = sql.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name");
-    assert.deepEqual(tables.map((t) => t.name), ['connections', 'docs', 'events', 'files', 'inbox', 'inbox_marks', 'ledger', 'meta']);
+    assert.deepEqual(tables.map((t) => t.name), ['connections', 'docs', 'events', 'files', 'game_beacons', 'game_events', 'game_profile', 'game_quests', 'inbox', 'inbox_marks', 'ledger', 'meta']);
   });
 
   test(`${store}: a record that is not JSON throws StateCorruptError naming it, and is left as it was`, () => {
