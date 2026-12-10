@@ -181,3 +181,76 @@ export function renderHealthSummary(hudState) {
     mText.textContent = parts.length ? parts.join(' | ') : 'Add mission.json in LINKEN_HOME to unlock Top Voice alignment scores.';
   }
 }
+
+export const riskBadgeLevel = (risk) => (
+  ['misinformation', 'misleading', 'high'].includes(risk) ? 'danger' : risk === 'unverified_claim' ? 'warn' : 'ok'
+);
+
+export function showUiError(targetId, err) {
+  const box = byId(targetId);
+  if (!box) return;
+  box.textContent = err instanceof Error ? err.message : 'Request failed.';
+  box.classList.remove('hidden');
+}
+
+export function renderAlliesTable(rows) {
+  const body = byId('allyRows');
+  if (!body) return;
+  clearNode(body);
+  if (!rows || rows.length === 0) {
+    body.appendChild(el('tr', {}, el('td', { colSpan: 4, className: 'muted', textContent: 'Load Connections.csv via archive_load to unlock warm allies.' })));
+    return;
+  }
+  for (const r of rows) {
+    body.appendChild(el('tr', {},
+      el('td', { textContent: r.name || 'Connection' }),
+      el('td', { textContent: [r.position, r.company].filter(Boolean).join(' @ ') || '-' }),
+      el('td', { className: 'mono', textContent: String(r.score ?? 0) }),
+      el('td', { textContent: (r.reasons || []).join(', ') || r.valueTier || 'Matched' }),
+    ));
+  }
+}
+
+export function renderInboxTable(threads, onSelect) {
+  const body = byId('inboxRows');
+  if (!body) return;
+  clearNode(body);
+  if (!threads || threads.length === 0) {
+    body.appendChild(el('tr', {}, el('td', { colSpan: 4, className: 'muted', textContent: 'Inbox zero! Load messages.csv to triage leads.' })));
+    return;
+  }
+  threads.forEach((t, idx) => {
+    const risk = t.triage?.risk || 'opinion';
+    const tr = el('tr', {},
+      el('td', { textContent: (t.with || []).join(', ') || t.id }),
+      el('td', { textContent: t.triage?.cat || t.title || 'network' }),
+      el('td', {}, el('span', { className: badgeClass(riskBadgeLevel(risk)), textContent: risk })),
+      el('td', { textContent: t.triage?.move || 'reply' }),
+    );
+    if (onSelect) tr.addEventListener('click', () => onSelect(t, idx));
+    body.appendChild(tr);
+  });
+}
+
+export function renderCompassAndLog(hud) {
+  const compass = byId('compassList');
+  if (compass) {
+    clearNode(compass);
+    for (const p of hud.compass || []) compass.appendChild(el('span', { className: 'pill', textContent: p }));
+  }
+  const sum = byId('postLogSummary');
+  if (sum && hud.postLog?.summary) sum.textContent = `${hud.postLog.summary.posts} Posts | ${hud.postLog.summary.rareDrops} Rare Drops`;
+  const rows = byId('postLogRows');
+  if (rows) {
+    clearNode(rows);
+    for (const item of hud.postLog?.entries || []) {
+      rows.appendChild(el('tr', {},
+        el('td', { className: 'mono', textContent: item.time }),
+        el('td', { textContent: item.title }),
+        el('td', { textContent: item.pillar }),
+        el('td', { className: 'mono', textContent: `${item.impressions} / ${item.comments} / ${item.reactions}` }),
+      ));
+    }
+  }
+}
+

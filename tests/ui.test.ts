@@ -279,6 +279,10 @@ test('all ui/*.{html,css,js} files enforce zero SVG, zero HTML sinks, zero em da
   assert.ok(textareaMatch && !textareaMatch[1].includes('\\n'), 'default #postText must use real newlines');
   const mapSrc = readFileSync(new URL('../ui/map.js', import.meta.url), 'utf8');
   assert.match(mapSrc, /rotX\s*=\s*Math\.max/);
+  const domSrc = readFileSync(new URL('../ui/dom.js', import.meta.url), 'utf8');
+  assert.match(domSrc, /summary\.halted/);
+  assert.match(domSrc, /t\.triage\?\.cat/);
+  assert.match(domSrc, /t\.triage\?\.move/);
   assert.match(html, /id="healthKeychain"/);
   assert.match(html, /id="rehearsalBtn"/);
   assert.match(html, /id="hookshotBtn"/);
