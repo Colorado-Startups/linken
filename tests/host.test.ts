@@ -193,6 +193,27 @@ test('LINKEN_HOST: linken_status goes through the host and dates the token from 
   }
 });
 
+test('an empty EOF or partial answer line after connect warns to check the profile; before-connect error says nothing was sent (#211)', async () => {
+  for (const chunk of ['', '{"exit":0']) {
+    const path = address();
+    const server = createServer((socket) => socket.once('data', () => socket.end(chunk)));
+    await new Promise<void>((done) => server.listen(path, done));
+    try {
+      const msg = await failure(hostTransport(path, {})(SPEC));
+      assert.match(msg, /closed before it answered/);
+      assert.match(msg, /check the profile before trying again/);
+    } finally {
+      await new Promise<void>((done) => server.close(() => done()));
+    }
+  }
+  if (process.platform !== 'win32') {
+    const blocker = join(tempDir(), 'not-a-dir');
+    const { writeFileSync } = await import('node:fs');
+    writeFileSync(blocker, 'x');
+    assert.match(await failure(hostTransport(join(blocker, 'host.sock'), {})(SPEC)), /so nothing was sent/);
+  }
+});
+
 test('the stored date is null when the host is closed or says nothing usable', async () => {
   assert.equal(await hostStoredAt(address())(), null);
   const host = await fakeHost(() => ({ stored_at: 'not a date' }));

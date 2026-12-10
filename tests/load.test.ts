@@ -334,3 +334,37 @@ test('loadKeep reads keep_files through sqlFiles inside durableSql and rates loa
     (err: unknown) => err instanceof Error && err.message.includes(join(process.cwd(), 'missing-relative-keep.csv')) && !err.message.includes(nodeConfig.home),
   );
 });
+
+test('a mark on a duplicated profile URL survives export reload (#220)', async () => {
+  const config = workerConfig();
+  const csv =
+    'First Name,Last Name,URL,Email Address,Company,Position,Connected On\n' +
+    'Ada,One,https://www.linkedin.com/in/example-ada,,Alpha,Engineer,1 Jan 2022\n' +
+    'Ada,Two,https://www.linkedin.com/in/example-ada,,Beta,Advisor,2 Jan 2023\n';
+  const parsed = parseExport(new Map([['connections.csv', csv]]));
+  loadParsed(config, ENV, parsed);
+  assert.notEqual((await tool(config, 'connections_mark', { url: 'https://www.linkedin.com/in/example-ada', action: 'keep' })).isError, true);
+  loadParsed(config, ENV, parsed);
+  const reloaded = readConnections(config);
+  assert.equal(reloaded[0]?.mark, 'keep');
+  assert.equal(reloaded[1]?.mark, 'keep');
+});
+
+test('skip then reload then remove on a duplicated profile URL clears skip across reloads (#220)', async () => {
+  const config = workerConfig();
+  const csv =
+    'First Name,Last Name,URL,Email Address,Company,Position,Connected On\n' +
+    'Grace,One,https://www.linkedin.com/in/example-grace,,Alpha,Engineer,1 Jan 2022\n' +
+    'Grace,Two,https://www.linkedin.com/in/example-grace,,Beta,Advisor,2 Jan 2023\n';
+  const parsed = parseExport(new Map([['connections.csv', csv]]));
+  loadParsed(config, ENV, parsed);
+  assert.notEqual((await tool(config, 'connections_mark', { url: 'https://www.linkedin.com/in/example-grace', action: 'skipped' })).isError, true);
+  loadParsed(config, ENV, parsed);
+  assert.notEqual((await tool(config, 'connections_mark', { url: 'https://www.linkedin.com/in/example-grace', action: 'remove' })).isError, true);
+  loadParsed(config, ENV, parsed);
+  const reloaded = readConnections(config);
+  assert.equal(reloaded[0]?.mark, 'remove');
+  assert.equal(reloaded[0]?.state, undefined);
+  assert.equal(reloaded[1]?.mark, 'remove');
+  assert.equal(reloaded[1]?.state, undefined);
+});

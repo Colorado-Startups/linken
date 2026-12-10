@@ -198,15 +198,29 @@ function contents(zip: Zip, entry: ZipEntry): Buffer {
 export function unpackZip(zip: Zip, dir: string): void {
   const root = resolve(dir);
   let total = 0;
+  const files = new Set<string>();
+  const dirs = new Set<string>();
   const plan = zip.entries.map((entry) => {
     if (entry.link) throw bad('it holds a symbolic link');
     const parts = safeParts(entry.name);
     const target = resolve(root, ...parts);
     if (target !== root && !target.startsWith(root + sep)) throw bad(`an entry has an unsafe path (${entry.name.slice(0, 80)})`);
+    if (parts.length > 0) (entry.directory ? dirs : files).add(parts.join('/'));
     total += entry.size;
     if (total > MAX_TOTAL) throw bad('it unpacks to over 4 GB');
     return { entry, parts, target };
   });
+  for (const file of files) {
+    if (dirs.has(file)) throw bad(`a file and a folder share the path "${file}"`);
+  }
+  for (const { parts } of plan) {
+    if (parts.length < 2) continue;
+    let prefix = parts[0]!;
+    for (let i = 1; i < parts.length; i++) {
+      if (files.has(prefix)) throw bad(`a file and a folder share the path "${prefix}"`);
+      prefix = `${prefix}/${parts[i]}`;
+    }
+  }
   mkdirSync(root, { recursive: true, mode: 0o700 });
   for (const { entry, parts, target } of plan) {
     if (parts.length === 0) continue;

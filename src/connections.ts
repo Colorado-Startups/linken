@@ -7,7 +7,7 @@
 import { LinkError, type Config } from './core.ts';
 import { safeGameEvent } from './game.ts';
 import {
-  appendEvent, connectionAt, connectionGroups, countAtLevels, firstAtLevel, IDLE_MS, lastEventTime, listConnections, localDay, paceEvents,
+  appendEvent, connectionAt, connectionsAt, connectionGroups, countAtLevels, firstAtLevel, IDLE_MS, lastEventTime, listConnections, localDay, paceEvents,
   requireConnections, saveConnection, type Connection, type Event,
 } from './store.ts';
 import { filesOf, stateOf, type Files } from './state.ts';
@@ -60,15 +60,17 @@ export function writeHalt(time: string, note: string | undefined, config: Config
 
 /** Records one mark on its connection. A removal is final: a removed row refuses any later mark. */
 function markRow(input: { url: string; action: string; note?: string }, url: string, config: Config, env: Env): void {
-  const found = connectionAt(config, url);
-  if (!found) throw new LinkError(`${input.url} is not in the loaded connections.`);
-  const { id, c } = found;
-  if (c.state === 'removed') throw new LinkError(`${input.url} is already removed; a removal is final.`);
-  if (input.action === 'keep') Object.assign(c, { mark: 'keep', tier: 'KEEP', reason: 'override', state: undefined });
-  else if (input.action === 'remove') Object.assign(c, { mark: 'remove', tier: 'REMOVE', reason: 'override', state: undefined });
-  else c.state = input.action as 'removed' | 'skipped';
-  if (input.note) c.note = input.note;
-  saveConnection(config, id, c, loadRules(env, filesOf(config)));
+  const rows = connectionsAt(config, url);
+  if (rows.length === 0) throw new LinkError(`${input.url} is not in the loaded connections.`);
+  if (rows.some((row) => row.c.state === 'removed')) throw new LinkError(`${input.url} is already removed; a removal is final.`);
+  const rules = loadRules(env, filesOf(config));
+  for (const { id, c } of rows) {
+    if (input.action === 'keep') Object.assign(c, { mark: 'keep', tier: 'KEEP', reason: 'override', state: undefined });
+    else if (input.action === 'remove') Object.assign(c, { mark: 'remove', tier: 'REMOVE', reason: 'override', state: undefined });
+    else c.state = input.action as 'removed' | 'skipped';
+    if (input.note) c.note = input.note;
+    saveConnection(config, id, c, rules);
+  }
 }
 
 /**

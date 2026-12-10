@@ -50,3 +50,11 @@ test('docs/setup-hosts.md covers all 8 verified hosts with valid JSON and YAML b
   }
   assert.match(md, /```yaml[\s\S]*?uri:\s+https:\/\//, 'Goose YAML recipe must use uri:');
 });
+
+test('OpenCode stdioConfig omits LINKEN_DRY_RUN override (#244)', async () => {
+  const { buildHostRecipes } = await import('../src/hosts.ts');
+  const opencode = buildHostRecipes().find((h) => h.id === 'opencode');
+  assert.ok(opencode?.stdioConfig, 'expected OpenCode stdioConfig');
+  const parsed = JSON.parse(opencode.stdioConfig) as { mcp?: { linken?: { environment?: Record<string, string> } } };
+  assert.equal(parsed.mcp?.linken?.environment?.LINKEN_DRY_RUN, undefined);
+});

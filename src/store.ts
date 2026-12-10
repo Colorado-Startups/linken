@@ -145,13 +145,27 @@ export function readConnections(config: Config): Connection[] {
 }
 
 /**
- * The stored connections with these profile URLs, by URL; the last of a URL wins, as a re-load always kept them. A row
- * the export load reads must parse: a row of someone no longer in the export is replaced without being read.
+ * The stored connections with these profile URLs, by URL; the first row's identity wins (matching connectionAt's
+ * ORDER BY id LIMIT 1), while any duplicate row's mark, state or note is carried over so no mark is lost on reload.
  */
 export function connectionsByUrl(config: Config, urls: string[]): Map<string, Connection> {
   const wanted = JSON.stringify([...new Set(urls.filter(Boolean))]);
   const rows = sqlOf(config).all<{ url: string; data: string }>('SELECT url, data FROM connections WHERE url IN (SELECT value FROM json_each(?)) ORDER BY id', wanted);
-  return new Map(rows.map((row) => [row.url, parse(config, row.data)]));
+  const byUrl = new Map<string, Connection>();
+  for (const row of rows) {
+    const parsed = parse(config, row.data);
+    const existing = byUrl.get(row.url);
+    if (existing === undefined) {
+      byUrl.set(row.url, parsed);
+    } else {
+      if (existing.mark === undefined && existing.state === undefined) {
+        if (parsed.mark !== undefined) existing.mark = parsed.mark;
+        if (parsed.state !== undefined) existing.state = parsed.state;
+      }
+      if (existing.note === undefined && parsed.note !== undefined) existing.note = parsed.note;
+    }
+  }
+  return byUrl;
 }
 
 /** Replaces the stored connections. `derive` fills the level and match columns now; what it leaves out is rebuilt on its next read. */
@@ -164,6 +178,13 @@ export function writeConnections(config: Config, rows: Connection[], derive: Der
 export function connectionAt(config: Config, url: string): { id: number; c: Connection } | undefined {
   const row = loaded(config).all<{ id: number; data: string }>('SELECT id, data FROM connections WHERE url = ? ORDER BY id LIMIT 1', url)[0];
   return row && { id: row.id, c: parse(config, row.data) };
+}
+
+/** All stored connections with this profile URL, and their row ids, in export order. */
+export function connectionsAt(config: Config, url: string): { id: number; c: Connection }[] {
+  return loaded(config)
+    .all<{ id: number; data: string }>('SELECT id, data FROM connections WHERE url = ? ORDER BY id', url)
+    .map((row) => ({ id: row.id, c: parse(config, row.data) }));
 }
 
 /** Saves one connection after a mark, with its level under `rules`. Its job, and so its ally matches, do not change. */
