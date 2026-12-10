@@ -39,13 +39,15 @@ interface Media {
   bytes: number;
 }
 
-async function checkMedia(path: string, title: string | undefined): Promise<Media> {
+async function checkMedia(path: string, title: string | undefined, mediaStat?: Config['mediaStat']): Promise<Media> {
   if (!isAbsolute(path)) throw new LinkError(`media must be an absolute path. Got: ${path}`);
   const kind = MEDIA_KINDS[extname(path).toLowerCase()];
   if (!kind) throw new LinkError(`media must be a .pdf, .png, .jpg, .jpeg or .gif file. Got: ${basename(path)}`);
   if (kind === 'document' && !title?.trim()) throw new LinkError('title is required when media is a PDF.');
-  const info = await stat(path).catch(() => null);
-  if (!info?.isFile()) throw new LinkError(`media file not found or not readable: ${path}`);
+  const info = mediaStat
+    ? await mediaStat(path).catch(() => null)
+    : await stat(path).then((s) => (s.isFile() ? { size: s.size } : null), () => null);
+  if (!info || !Number.isFinite(info.size) || info.size < 0) throw new LinkError(`media file not found or not readable: ${path}`);
   return { kind, path, name: basename(path), bytes: info.size };
 }
 
@@ -107,7 +109,7 @@ export async function publishPost(
   transport: Transport,
   now: Date = new Date(),
 ): Promise<Record<string, unknown>> {
-  const media = input.media === undefined ? null : await checkMedia(input.media, input.title);
+  const media = input.media === undefined ? null : await checkMedia(input.media, input.title, config.mediaStat);
   const session = openSession(config, transport);
   const { author } = await whoAmI(session);
   const content = media ? await attach(session, author, media, input.title) : undefined;

@@ -306,3 +306,21 @@ test('a post LinkedIn accepts without a URN fails with a warning to check before
   const error = await linkError(publishPost({ text: 'x' }, liveConfig(), linkedin.transport));
   assert.match(error.message, /returned no post URN .* Check the profile before posting again\.$/);
 });
+
+test('config.mediaStat validates virtual media paths without reading disk (Worker seam)', async () => {
+  const stats = new Map<string, number>([
+    ['/media/card.png', 2048],
+    ['/media/deck.pdf', 4096],
+  ]);
+  const mediaStat = async (path: string) => (stats.has(path) ? { size: stats.get(path)! } : null);
+  const imgDry = await publishPost({ text: 'Image dry', media: '/media/card.png' }, { ...liveConfig(), dryRun: true, mediaStat }, fakeLinkedIn().transport);
+  assert.equal((imgDry.requests as { bytes?: number }[])[2].bytes, 2048);
+
+  const linkedin = fakeLinkedIn();
+  const pdfLive = await publishPost({ text: 'PDF live', media: '/media/deck.pdf', title: 'Architecture Deck' }, { ...liveConfig(), mediaStat }, linkedin.transport);
+  assert.equal(pdfLive.kind, 'document');
+  assert.equal(linkedin.calls[2].file, '/media/deck.pdf');
+
+  const missing = await linkError(publishPost({ text: 'Missing', media: '/media/absent.png' }, { ...liveConfig(), mediaStat }, fakeLinkedIn().transport));
+  assert.match(missing.message, /media file not found or not readable: \/media\/absent\.png$/);
+});
