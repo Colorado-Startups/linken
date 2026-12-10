@@ -51,7 +51,6 @@
           "doc": "skills/linken-play/SKILL.md",
           "area": [
             "src/game.ts",
-            "src/topvoice.ts",
             "src/guides.ts",
             "src/hosts.ts"
           ]
@@ -103,7 +102,6 @@
           "doc": ".agents/skills/linken-play/SKILL.md",
           "area": [
             "src/game.ts",
-            "src/topvoice.ts",
             "src/guides.ts",
             "src/hosts.ts"
           ]
