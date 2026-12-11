@@ -16,7 +16,7 @@ flowchart LR
 | 5. Make a token | Developer Portal, Token Generator: pick `openid profile w_member_social`, then generate. Self-serve tokens last 60 days, with no refresh; repeat steps 5 and 6 to renew |
 | 6. Store it | `linken-token`: paste the token in the hidden dialog. It saves to macOS Keychain as `linken-linkedin` |
 | 7. Add to your AI host | Follow one verified recipe (Devin, Claude, Antigravity, Zed, OpenCode, Goose, Ollama, M365 Copilot) in [Add Linken to your AI host](setup-hosts.md) |
-| 8. Check | Call `linken_status` (`--warn` 7 days before expiry) and `npx linken ui` for the sunlit Lightbringer's Realm HUD. Rehearse with `LINKEN_DRY_RUN=1` first |
+| 8. Check | Call `linken_status` (warns automatically 7 days before expiry) and `npx linken ui` for the sunlit Lightbringer's Realm HUD. Rehearse with `LINKEN_DRY_RUN=1` first |
 
 ## ✅ First live use
 

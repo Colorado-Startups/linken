@@ -42,5 +42,5 @@ flowchart LR
 | 🧹 Clean up | `connections_summary`, `connections_list`, `connections_next`, `connections_check`, `connections_check_list`, `connections_mark` | Your data export, the live profile card you open | A local mark; you remove in LinkedIn, paced |
 | 🛡️ Groups | `groups_list`, `groups_check`, `groups_mark` | Your own group member cards, paced | A local mark; you act in LinkedIn |
 | 👥 Grow | `people_suggest`, `people_mark` | Your data export only | A local mark; profile opens and you send the invite |
-| 🎮 Game HUD | `game_state`, `game_act`, `game_topvoice`, `game_codex`, `game_hosts` | Schema v3 RPG engine, Codex guides, 8 host recipes | Quests, Hero XP, and Outcome Ledger in SQLite |
+| 🎮 Game HUD | `game_state`, `game_quests`, `game_topvoice`, `game_guide`, `game_act` | Schema v3 RPG engine, Codex guides, 8 host recipes | Quests, Hero XP, and Outcome Ledger in SQLite |
 | ⚙️ Setup | `archive_load`, `linken_status` | `~/.linken` | Local SQLite DB; nothing on LinkedIn |
