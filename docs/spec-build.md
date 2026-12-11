@@ -6,21 +6,23 @@ Sections 5 and 6 of the [spec](../SPEC.md).
 
 ```mermaid
 flowchart LR
-  AI[🤖 Claude or another MCP client] -->|stdio| S[🧩 src/server.ts]
-  S --> G[🛑 Halt, caps, gaps, your gates]
-  G --> D{👤 Dialog}
+  AI[🤖 8 Verified AI Hosts] -->|stdio or /mcp| S[🧩 src/server.ts · 30 MCP tools]
+  S --> G[🛑 Halt, caps, gaps, LINKEN_GATES]
+  G --> D{👤 Human Publish Dialog}
   D --> L[🔗 LinkedIn API]
-  S --> A[📦 ~/.linken export and marks]
-  K[🔐 Keychain token] --> T[trusted/] --> L
+  S --> A[📦 SQLite WAL Schema v3 + Game HUD]
+  K[🔐 Keychain / Host Secret] --> T[trusted/] --> L
 ```
 
 | Part | Where |
 | --- | --- |
-| Runtime | Node 26 runs `src/*.ts`, no build |
+| Runtime | Node 26 runs `src/*.ts`, no build (`npm run bundle:plugin` emits `.mcpb` + Agent Plugins 1.0.0 under `dist/`) |
+| MCP Tools | `30` tools in `src/server.ts` (publishing, inbox, replies, cleanup, grow, groups, `analytics_sync`, `game_*` HUD/RPG) |
 | Your gates | `LINKEN_GATES`: your own checks run before any write |
 | Word lists | `rules/rater.default.json`, your `~/.linken/rater.json` |
-| Skills | `skills/linken-post`, `skills/linken-inbox`, `skills/linken-replies`, `skills/linken-cleanup`. The plugin ships them as plugin skills. Any other MCP client gets them from the server over the MCP Skills extension |
-| Tests | `tests/`, run in CI |
+| Skills | `7` skills (`linken-post`, `linken-inbox`, `linken-replies`, `linken-cleanup`, `linken-grow`, `linken-groups`, `linken-play`) in `.agents/skills/`, `skills/`, `.claude-plugin/`, and MCP `skills/list` |
+| Game & HUD | Schema v3 SQLite (`src/game.ts`), Top Voice Radar (`src/topvoice.ts`), and sunlit Canvas HUD (`ui/` via `npx linken ui`) |
+| Tests | `tests/` (including `< 5 ms` CPU budget & HUD static-check tests), run in CI |
 | Scores | [Quality page](https://colorado-startups.github.io/linken/) |
 
 MCP features from the 2026-07-28 spec and its extensions ([Anthropic, 2026-11-24](https://claude.com/resources/articles/skills-over-mcp-tasks-and-more)):

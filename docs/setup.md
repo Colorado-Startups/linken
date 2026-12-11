@@ -1,22 +1,22 @@
 # Set up Linken
 
-macOS only. You create your own LinkedIn app and are its developer under LinkedIn's API Terms. Not affiliated with LinkedIn or Anthropic.
+Local-first macOS setup (Keychain + trusted helper). You use your own LinkedIn app or token under LinkedIn's API Terms. Not affiliated with LinkedIn or Anthropic.
 
 ```mermaid
 flowchart LR
-  I[install + sudo ./install.sh] --> A[LinkedIn app + 2 products] --> T[token] --> K[linken-token → Keychain] --> H[Claude host config] --> S[linken_status ✅]
+  I[install + ./install.sh] --> A[LinkedIn app + products] --> T[token] --> K[linken-token → Keychain] --> H[8 AI host configs / .mcpb] --> S[linken_status ✅]
 ```
 
 | Step | Do |
 | --- | --- |
 | 1. Install | Node 26 or newer. `git clone https://github.com/Colorado-Startups/linken && cd linken && npm ci` |
-| 2. Install the helper | `sudo ./install.sh`: 3 root-owned files and their SHA-256. It refuses a Node your account can write, such as one from Homebrew, nvm or Volta, and never touches a token. With such a Node, install a root-owned one from [nodejs.org](https://nodejs.org/en/download) and name it: `sudo ./install.sh /usr/local/bin/node`. A Standard macOS account cannot use `sudo`, so it cannot run this step. An administrator can run it from their own account, since the files serve every account on the Mac |
-| 3. Create a LinkedIn app | In the [LinkedIn Developer Portal](https://www.linkedin.com/developers/apps), create an app named without "LinkedIn" or "In", linked to a Page you administer. Pick the Page by its URL when several share a name. The Page cannot change after you save the app |
-| 4. Add products | On the app's Products tab, add **Share on LinkedIn** and **Sign In with LinkedIn using OpenID Connect** |
-| 5. Make a token | Developer Portal, Token Generator: pick `openid profile w_member_social`, then generate. Tokens last 60 days, with no refresh; repeat steps 5 and 6 to renew |
-| 6. Store it | `linken-token`: paste it in the hidden dialog. It goes to your Keychain as `linken-linkedin` |
-| 7. Add to your Claude host | One row of [Add Linken to your Claude host](setup-hosts.md) |
-| 8. Check | Ask Claude to call `linken_status`. From 7 days before the token expires, it says so and names the fix. Rehearse with `LINKEN_DRY_RUN=1` before a live post |
+| 2. Install the helper | `./install.sh` (installs to `~/.local`, supporting Homebrew, nvm, and Volta with zero `sudo`). Add `sudo ./install.sh --hardened` for a shared root-owned `/usr/local` install, or `npm run bundle:plugin` for the universal `.mcpb` / Agent Plugins 1.0.0 bundle (`dist/`) |
+| 3. Create a LinkedIn app | In the [LinkedIn Developer Portal](https://www.linkedin.com/developers/apps), create an app named without "LinkedIn" or "In", linked to a Page you administer. Pick the Page by its URL before saving |
+| 4. Add products | On the app's Products tab, add **Share on LinkedIn** and **Sign In with LinkedIn using OpenID Connect** (or **Community Management API** if vetted; `r_basicprofile` tokens resolve via automatic `/v2/userinfo` `403` -> `/rest/me` fallback) |
+| 5. Make a token | Developer Portal, Token Generator: pick `openid profile w_member_social`, then generate. Self-serve tokens last 60 days, with no refresh; repeat steps 5 and 6 to renew |
+| 6. Store it | `linken-token`: paste the token in the hidden dialog. It saves to macOS Keychain as `linken-linkedin` |
+| 7. Add to your AI host | Follow one verified recipe (Devin, Claude, Antigravity, Zed, OpenCode, Goose, Ollama, M365 Copilot) in [Add Linken to your AI host](setup-hosts.md) |
+| 8. Check | Call `linken_status` (`--warn` 7 days before expiry) and `npx linken ui` for the sunlit Lightbringer's Realm HUD. Rehearse with `LINKEN_DRY_RUN=1` first |
 
 ## ✅ First live use
 
