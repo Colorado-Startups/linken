@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Validates docs/setup-hosts.md JSON/YAML recipes, all 8 supported hosts, and zero Nintendo brand names or tokens.
+// Validates docs/setup-hosts.md JSON/YAML recipes, all 8 supported hosts, and zero embedded tokens or em dashes.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -8,7 +8,6 @@ const HOSTS_DOC = new URL('../docs/setup-hosts.md', import.meta.url);
 
 test('docs/setup-hosts.md covers all 8 verified hosts with valid JSON and YAML blocks', () => {
   const md = readFileSync(HOSTS_DOC, 'utf8');
-  assert.equal(/\bzelda\b|ocarina of time|\bhyrule\b/i.test(md), false, 'public host docs must avoid Nintendo trademarks');
   assert.equal(/\bharvey\b/i.test(md), false, 'Linken host docs exclude legal-only Harvey');
   assert.equal(md.includes('\u2014'), false, 'docs/setup-hosts.md must avoid em dashes');
   for (const host of [

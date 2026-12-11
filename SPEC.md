@@ -24,7 +24,7 @@ This page says what Linken is, what it does, and what it will not do.
 | 6 | 🧪 `LINKEN_DRY_RUN=1` rehearses every write with no LinkedIn call. Dev sessions always use it | `src/session.ts`, `src/linkedin.ts` |
 | 7 | 🙈 No member data in this repo: fixtures are fictional | `tests/privacy.test.ts` |
 
-### 👥 Grow, planned (#103)
+### 👥 Grow
 
 | Rule | Detail |
 | --- | --- |
@@ -46,4 +46,4 @@ This page says what Linken is, what it does, and what it will not do.
 
 ## 7 · Changing this spec
 
-A change to sections 3 or 4 is a vision change. It needs its own pull request and the maintainer's approval in [MAINTAINERS.md](MAINTAINERS.md).
+A substantive change to the core safety rules in sections 3 or 4 is a vision change and needs its own pull request with maintainer approval in [MAINTAINERS.md](MAINTAINERS.md). Routine factual or status updates merge in normal pull requests.

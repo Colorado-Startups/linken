@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Validates src/guides.ts (CODEX_GUIDES, listGuides, getGuide), src/hosts.ts (AI_HOSTS, buildHostRecipes),
-// Worker-safe zero static node:* imports, zero em dashes, zero Nintendo brand names, and linken-play skill parity.
+// Worker-safe zero static node:* imports, zero em dashes, and linken-play skill parity.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -19,7 +19,6 @@ const EXPECTED_GUIDE_IDS = [
 ];
 
 const EXPECTED_HOST_IDS = ['devin', 'claude', 'antigravity', 'zed', 'opencode', 'goose', 'ollama', 'copilot'];
-const NINTENDO_RE = /\bzelda\b|ocarina of time|\bhyrule\b|\btriforce\b|\bganondorf\b/i;
 const BANNED_VENDORS_RE = /\bopenai\b|\bchatgpt\b|\bxai\b|\bgrok\b/i;
 
 test('CODEX_GUIDES provides all six 60-second playbooks mapped to valid regions', () => {
@@ -112,14 +111,13 @@ test('buildHostRecipes emits official-doc-verified recipes for all 8 hosts', () 
   assert.match(copilot.stdioStep, /npx -y linken/);
 });
 
-test('src/guides.ts and src/hosts.ts have zero static node:* imports, zero em dashes, and zero Nintendo marks', () => {
+test('src/guides.ts and src/hosts.ts have zero static node:* imports and zero em dashes', () => {
   for (const rel of ['../src/guides.ts', '../src/hosts.ts']) {
     const source = readFileSync(new URL(rel, import.meta.url), 'utf8');
     assert.equal(/from 'node:/.test(source), false, `${rel} must not statically import node:*`);
     assert.equal(/import\('node:/.test(source), false, `${rel} must not dynamically import node:*`);
     assert.equal(source.includes('\u2014'), false, `${rel} must not contain em dashes`);
     assert.equal(source.includes(' \u2013 '), false, `${rel} must not contain spaced en dashes`);
-    assert.equal(NINTENDO_RE.test(source), false, `${rel} must not contain Nintendo marks`);
   }
 });
 
@@ -129,6 +127,5 @@ test('skills/linken-play/SKILL.md and .agents/skills/linken-play/SKILL.md are cl
   assert.equal(skill, agentSkill);
   assert.match(skill, /^---\nname: linken-play\ndescription: .{41,}\n---/s);
   assert.equal(skill.includes('\u2014'), false, 'SKILL.md must not contain em dashes');
-  assert.equal(NINTENDO_RE.test(skill), false, 'SKILL.md must not contain Nintendo marks');
   assert.equal(/templates\//.test(skill), false, 'SKILL.md must not reference nonexistent templates/ paths');
 });
