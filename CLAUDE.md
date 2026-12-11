@@ -1,4 +1,4 @@
-@AGENTS.md
+@CONTRIBUTING.md
 
 ## Claude Code only
 

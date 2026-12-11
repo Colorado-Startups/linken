@@ -18,6 +18,8 @@ test('root Agent Plugins 1.0.0 and Cursor manifests declare Linken MCP server an
   const mcp = JSON.parse(readFileSync(join(REPO, 'mcp.json'), 'utf8'));
   const cursor = JSON.parse(readFileSync(join(REPO, '.cursor-plugin/plugin.json'), 'utf8'));
 
+  assert.equal(existsSync(join(REPO, 'AGENTS.md')), false, 'repo root must omit AGENTS.md so plugin hosts do not load contributor rules into every session (#224)');
+  assert.match(readFileSync(join(REPO, 'CLAUDE.md'), 'utf8'), /^@CONTRIBUTING\.md/);
   assert.equal(plugin.$schema, 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json');
   assert.equal(plugin.name, 'linken');
   assert.equal(plugin.version, pkg.version);
