@@ -2,12 +2,15 @@
 // Linken 3D Studio HUD HTTP server tests: loopback binding, real 3D diorama PNG art, zero HTML sinks, asset path safety, and live/dry API endpoints.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { writeInbox } from '../src/inbox.ts';
+import { repliesAdd } from '../src/replies.ts';
 import { stateOf } from '../src/state.ts';
 import { startUiServer } from '../src/ui.ts';
 import { parseCountInput } from '../ui/dom.js';
-import { assertMode, liveConfig } from './fake-linkedin.ts';
+import { assertMode, fakeLinkedIn, liveConfig, POST_URN, reply } from './fake-linkedin.ts';
 
 test('UI HUD serves HTML under strict CSP, enforces asset traversal boundaries, and runs post/comment analyzers', async () => {
   const config = liveConfig();
@@ -26,9 +29,13 @@ test('UI HUD serves HTML under strict CSP, enforces asset traversal boundaries, 
     assert.match(htmlRes.headers.get('content-security-policy') ?? '', /script-src 'self'; style-src 'self'/);
     const html = await htmlRes.text();
     assert.match(html, /<!doctype html>/i);
+    const csrf = html.match(/<meta\s+name="linken-csrf"\s+content="([^"]+)"/i)?.[1] ?? '';
+    assert.ok(csrf.length >= 32, 'CSRF meta token injected into HUD HTML');
+    const postHeaders = { 'content-type': 'application/json', 'x-linken-csrf': csrf };
 
     for (const [staticPath, expectType] of [
       ['/game.css', 'text/css'],
+      ['/api.js', 'application/javascript'],
       ['/dom.js', 'application/javascript'],
       ['/map.js', 'application/javascript'],
       ['/game.js', 'application/javascript'],
@@ -75,7 +82,7 @@ test('UI HUD serves HTML under strict CSP, enforces asset traversal boundaries, 
 
     const postRehearsal = await fetch(`${srv.url}/api/practice-dispatch`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: postHeaders,
       body: JSON.stringify({ action: 'post_publish', text: 'Rehearsal post with zero network side effects.' }),
     });
     assert.equal(postRehearsal.status, 200);
@@ -85,7 +92,7 @@ test('UI HUD serves HTML under strict CSP, enforces asset traversal boundaries, 
 
     const commentRehearsal = await fetch(`${srv.url}/api/practice-dispatch`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: postHeaders,
       body: JSON.stringify({ action: 'comment_create', target: 'urn:li:activity:999', text: 'Appreciative reply.' }),
     });
     assert.equal(commentRehearsal.status, 200);
@@ -95,14 +102,14 @@ test('UI HUD serves HTML under strict CSP, enforces asset traversal boundaries, 
 
     const emptyRehearsal = await fetch(`${srv.url}/api/practice-dispatch`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: postHeaders,
       body: JSON.stringify({ action: 'post_publish', text: '   ' }),
     });
     assert.equal(emptyRehearsal.status, 400);
 
     const postRes = await fetch(`${srv.url}/api/analyze-post`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: postHeaders,
       body: JSON.stringify({ text: 'ShopBot ran 3 local tests today.\nTurns out fast checks matter.\nWhat failed first for you?', goal: 'ShopBot' }),
     });
     assert.equal(postRes.status, 200);
@@ -111,7 +118,7 @@ test('UI HUD serves HTML under strict CSP, enforces asset traversal boundaries, 
 
     const commentRes = await fetch(`${srv.url}/api/analyze-comment`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: postHeaders,
       body: JSON.stringify({ comment: 'ShopBot always fails in 90% of factories.' }),
     });
     assert.equal(commentRes.status, 200);
@@ -126,7 +133,7 @@ test('UI HUD serves HTML under strict CSP, enforces asset traversal boundaries, 
 
     const hookRes = await fetch(`${srv.url}/api/hookshot`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: postHeaders,
       body: JSON.stringify({ text: 'Read more https://example.com/guide today' }),
     });
     assert.equal(hookRes.status, 200);
@@ -137,7 +144,7 @@ test('UI HUD serves HTML under strict CSP, enforces asset traversal boundaries, 
 
     const logSave = await fetch(`${srv.url}/api/post-log`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: postHeaders,
       body: JSON.stringify({ title: 'Sanctuary Trial', pillar: 'ShopBot', impressions: 650, comments: 4, reactions: 19 }),
     });
     assert.equal(logSave.status, 200);
@@ -149,7 +156,7 @@ test('UI HUD serves HTML under strict CSP, enforces asset traversal boundaries, 
     assert.equal(logGet.entries[0]?.title, 'Sanctuary Trial');
 
     const hookEmpty = await (await fetch(`${srv.url}/api/hookshot`, {
-      method: 'POST', headers: { 'content-type': 'application/json' },
+      method: 'POST', headers: postHeaders,
       body: JSON.stringify({ text: 'Pure note with zero links' }),
     })).json() as { urls: string[]; firstComment: string };
     assert.deepEqual(hookEmpty.urls, []);
@@ -161,7 +168,7 @@ test('UI HUD serves HTML under strict CSP, enforces asset traversal boundaries, 
       ['Great point, curious how that ran offline?', 'allied_signal'],
     ] as const) {
       const tcRes = await (await fetch(`${srv.url}/api/analyze-comment`, {
-        method: 'POST', headers: { 'content-type': 'application/json' },
+        method: 'POST', headers: postHeaders,
         body: JSON.stringify({ comment: sample }),
       })).json() as { trollCombat: { archetypeId: string } };
       assert.equal(tcRes.trollCombat.archetypeId, expectId);
@@ -188,59 +195,65 @@ test('UI HUD serves HTML under strict CSP, enforces asset traversal boundaries, 
     assert.equal(((await gRadarRes.json()) as { pillars: unknown[] }).pillars.length, 6);
 
     const actClassRes = await fetch(`${srv.url}/api/game/act`, {
-      method: 'POST', headers: { 'content-type': 'application/json' },
+      method: 'POST', headers: postHeaders,
       body: JSON.stringify({ action: 'set_class', heroClass: 'diplomat' }),
     });
     assert.equal(actClassRes.status, 200);
     assert.equal(((await actClassRes.json()) as { hero: { class: string } }).hero.class, 'diplomat');
 
     const guideRes = await fetch(`${srv.url}/api/game/act`, {
-      method: 'POST', headers: { 'content-type': 'application/json' },
+      method: 'POST', headers: postHeaders,
       body: JSON.stringify({ action: 'complete_guide', guideId: 'lightbringers_code' }),
     });
     assert.equal(guideRes.status, 200);
     assert.equal(((await guideRes.json()) as { xpGained: number }).xpGained, 25);
 
     const outcomeActRes = await fetch(`${srv.url}/api/game/act`, {
-      method: 'POST', headers: { 'content-type': 'application/json' },
+      method: 'POST', headers: postHeaders,
       body: JSON.stringify({ action: 'log_outcome', title: 'Forge trial', impressions: 700, comments: 5, reactions: 20 }),
     });
     assert.equal(outcomeActRes.status, 200);
     assert.equal(((await outcomeActRes.json()) as { outcome: { rareDrop: boolean } }).outcome.rareDrop, true);
 
     const sparRes = await fetch(`${srv.url}/api/game/act`, {
-      method: 'POST', headers: { 'content-type': 'application/json' },
+      method: 'POST', headers: postHeaders,
       body: JSON.stringify({ action: 'spar_win', detail: 'golem' }),
     });
     assert.equal(sparRes.status, 200);
     const trapRes = await fetch(`${srv.url}/api/game/act`, {
-      method: 'POST', headers: { 'content-type': 'application/json' },
+      method: 'POST', headers: postHeaders,
       body: JSON.stringify({ action: 'bait_trap', detail: 'trap' }),
     });
     assert.equal(trapRes.status, 200);
     assert.equal(((await trapRes.json()) as { hearts: number }).hearts, 4);
 
     const auditRes = await fetch(`${srv.url}/api/game/act`, {
-      method: 'POST', headers: { 'content-type': 'application/json' },
+      method: 'POST', headers: postHeaders,
       body: JSON.stringify({ action: 'profile_audit', headline: 'Northstar ShopBot', summary: 'Open local' }),
     });
     assert.equal(auditRes.status, 200);
     assert.equal(((await auditRes.json()) as { xpGained: number }).xpGained, 30);
 
     const badActionRes = await fetch(`${srv.url}/api/game/act`, {
-      method: 'POST', headers: { 'content-type': 'application/json' },
+      method: 'POST', headers: postHeaders,
       body: JSON.stringify({ action: 'unknown_action' }),
     });
     assert.equal(badActionRes.status, 400);
 
-    const csrfOriginRes = await fetch(`${srv.url}/api/game/act`, {
-      method: 'POST', headers: { 'content-type': 'application/json', origin: 'https://evil.example' },
-      body: JSON.stringify({ action: 'spar_win' }),
-    });
-    assert.equal(csrfOriginRes.status, 403);
+    for (const [label, hdrs] of [
+      ['missing csrf', { 'content-type': 'application/json' }],
+      ['bad csrf', { 'content-type': 'application/json', 'x-linken-csrf': 'wrong-token' }],
+      ['cross-origin', { ...postHeaders, origin: 'https://evil.example' }],
+      ['cross-site', { ...postHeaders, 'sec-fetch-site': 'cross-site' }],
+    ] as const) {
+      const blocked = await fetch(`${srv.url}/api/game/act`, {
+        method: 'POST', headers: hdrs, body: JSON.stringify({ action: 'spar_win' }),
+      });
+      assert.equal(blocked.status, 403, `expected 403 for ${label}`);
+    }
 
     const wrongTypeRes = await fetch(`${srv.url}/api/game/act`, {
-      method: 'POST', headers: { 'content-type': 'text/plain' },
+      method: 'POST', headers: { 'content-type': 'text/plain', 'x-linken-csrf': csrf },
       body: JSON.stringify({ action: 'spar_win' }),
     });
     assert.equal(wrongTypeRes.status, 415);
@@ -258,6 +271,7 @@ test('all ui/*.{html,css,js} files enforce zero HTML sinks, strict CSP, and zero
   const files = readdirSync(uiDir).filter((f) => /\.(html|css|js)$/.test(f));
   assert.ok(files.includes('index.html'));
   assert.ok(files.includes('game.css'));
+  assert.ok(files.includes('api.js'));
   assert.ok(files.includes('dom.js'));
   assert.ok(files.includes('map.js'));
   assert.ok(files.includes('game.js'));
@@ -265,6 +279,7 @@ test('all ui/*.{html,css,js} files enforce zero HTML sinks, strict CSP, and zero
   for (const name of files) {
     const src = readFileSync(new URL(name, uiDir), 'utf8');
     assert.equal(/\u2014| \u2013 /.test(src), false, `${name} must avoid em dashes`);
+    assert.equal(/urn:li:/i.test(src), false, `${name} must avoid urn:li:`);
     if (name.endsWith('.html') || name.endsWith('.js')) {
       assert.equal(/innerHTML|outerHTML|insertAdjacentHTML|document\.write|DOMParser/i.test(src), false, `${name} must use zero HTML sinks`);
     }
@@ -273,6 +288,13 @@ test('all ui/*.{html,css,js} files enforce zero HTML sinks, strict CSP, and zero
       assert.equal(/<script(?![^>]*\ssrc=)/i.test(src), false, `${name} must avoid inline <script> tags under strict CSP`);
     }
   }
+  const uiSrcDir = new URL('../ui/src/', import.meta.url);
+  for (const name of readdirSync(uiSrcDir).filter((f) => f.endsWith('.ts'))) {
+    const src = readFileSync(new URL(name, uiSrcDir), 'utf8');
+    assert.equal(/\u2014| \u2013 |innerHTML|outerHTML|insertAdjacentHTML|document\.write|DOMParser|urn:li:/i.test(src), false, `ui/src/${name} clean`);
+  }
+  const checkOut = execFileSync(process.execPath, ['tools/build-ui.ts', '--check'], { encoding: 'utf8' });
+  assert.equal(JSON.parse(checkOut).drifted.length, 0);
   const html = readFileSync(new URL('../ui/index.html', import.meta.url), 'utf8');
   assert.equal(/<section[^>]*cols-2[^>]*data-tab-panel/i.test(html), false, 'wrapper grids must not filter children by data-tab-panel');
   const textareaMatch = html.match(/<textarea id="postText"[^>]*>([\s\S]*?)<\/textarea>/);
@@ -346,4 +368,56 @@ test('UI HUD reports missing Keychain and expiring <= 7 day token warning cleanl
   } finally {
     await srvWarn.close();
   }
+});
+
+test('UI HUD helper-gated GET/POST routes and publish gate enforce transport and CSRF', async () => {
+  const config = liveConfig();
+  mkdirSync(config.home, { recursive: true });
+  writeFileSync(join(config.home, 'company.json'), JSON.stringify({ orgScopesActive: true, pages: [{ slug: 'northstar', name: 'Northstar', urn: 'urn:li:organization:99001', pillars: ['local-first'] }] }));
+  writeFileSync(join(config.home, 'groups.json'), JSON.stringify([{ slug: 'builders', name: 'Builders', places: ['Colorado'], mission: ['robotics'] }]));
+  repliesAdd({ items: [{ link: `https://www.linkedin.com/feed/update/${POST_URN}/?commentUrn=urn%3Ali%3Acomment%3A%28share%3A7000000000000000001%2C111%29`, text: 'Nice writeup!' }] }, config);
+  writeInbox(config, [{ id: 'thr-1', title: 'Sync', with: ['Alex'], last: '2026-12-10T10:00:00Z', unread: false, messages: [{ from: 'Alex', to: 'Me', at: '2026-12-10T10:00:00Z', text: 'Ping?', mine: false }] }]);
+
+  const csrfHdr = async (url: string) => ({ 'content-type': 'application/json', 'x-linken-csrf': (await (await fetch(`${url}/`)).text()).match(/<meta\s+name="linken-csrf"\s+content="([^"]+)"/i)?.[1] ?? '' });
+  const unconf = await startUiServer({ config, env: { PATH: process.env.PATH, HOME: process.env.HOME }, port: 0, storedAt: async () => null });
+  try {
+    const hdr = await csrfHdr(unconf.url);
+    assert.equal((await fetch(`${unconf.url}/api/publish`, { method: 'POST', headers: hdr, body: JSON.stringify({ text: 'Blocked' }) })).status, 400);
+    assert.equal((await fetch(`${unconf.url}/api/company/publish`, { method: 'POST', headers: hdr, body: JSON.stringify({ company: 'northstar', mode: 'api', text: 'Blocked' }) })).status, 400);
+    const guided = await (await fetch(`${unconf.url}/api/company/publish`, { method: 'POST', headers: hdr, body: JSON.stringify({ company: 'northstar', mode: 'guided', text: 'Guided local-first note.' }) })).json() as { mode: string; published: boolean };
+    assert.deepEqual([guided.mode, guided.published], ['guided', false]);
+  } finally { await unconf.close(); }
+
+  const fake = fakeLinkedIn({
+    'GET /rest/memberCreatorPostAnalytics': () => reply(200, { elements: [{ count: 120 }] }),
+    'GET /rest/memberFollowersCount': () => reply(200, { elements: [{ memberFollowersCount: 42 }] }),
+    'GET /rest/connections': () => reply(200, { firstDegreeSize: 88 }),
+  });
+  const srv = await startUiServer({ config, env: { PATH: process.env.PATH, HOME: process.env.HOME }, port: 0, storedAt: async () => null, transport: fake.transport });
+  try {
+    const hdr = await csrfHdr(srv.url);
+    const getOk = async (p: string) => { const r = await fetch(`${srv.url}${p}`); assert.equal(r.status, 200, p); return r.json() as Promise<Record<string, unknown>>; };
+    const postOk = async (p: string, b: unknown) => { const r = await fetch(`${srv.url}${p}`, { method: 'POST', headers: hdr, body: JSON.stringify(b) }); assert.equal(r.status, 200, p); return r.json() as Promise<Record<string, unknown>>; };
+
+    const replies = await getOk('/api/replies') as { waiting: number; items: Array<{ id: string }> };
+    assert.equal(replies.waiting, 1);
+    assert.equal((await getOk('/api/inbox')).waiting, 1);
+    assert.equal((await getOk('/api/connections')).loaded, false);
+    assert.equal((await getOk('/api/company')).configured, true);
+    assert.ok(Array.isArray((await getOk('/api/groups')).groups));
+    assert.ok('outcomes' in (await getOk('/api/analytics')));
+
+    assert.equal((await postOk('/api/replies/mark', { id: replies.items[0].id, action: 'done' })).marked, 'done');
+    assert.equal((await postOk('/api/inbox/mark', { thread: 'thr-1', action: 'done' })).marked, 'done');
+    assert.equal((await postOk('/api/groups/check', { group: 'builders', mode: 'request', headline: 'Robotics lead', location: 'Colorado' })).verdict, 'APPROVE');
+    assert.equal((await postOk('/api/groups/mark', { group: 'builders', mode: 'request', action: 'approved' })).marked, 'approved');
+    assert.equal((await postOk('/api/company/analyze', { company: 'northstar', text: 'Local-first check on 3 cells.' })).org_scopes_active, true);
+    assert.equal((await postOk('/api/company/comments', { company: 'northstar', mode: 'guided', add: [{ id: 'c1', text: 'Good data' }] })).remaining, 1);
+    assert.equal((await postOk('/api/analytics/sync', { includeFollowers: true })).scope, 'member');
+    assert.equal((await postOk('/api/publish', { text: 'Live post through transport gate.' })).urn, POST_URN);
+    assert.equal((await postOk('/api/company/publish', { company: 'northstar', mode: 'api', text: 'Live company post through transport gate.' })).published, true);
+    assert.ok(fake.calls.some((c) => c.method === 'POST' && c.url.includes('/rest/posts')));
+    assert.equal((await postOk('/api/connections/rate', { action: 'warning', note: 'Slow down' })).halted, true);
+    assert.equal((await fetch(`${srv.url}/api/publish`, { method: 'POST', headers: hdr, body: JSON.stringify({ text: 'Halted' }) })).status, 400);
+  } finally { await srv.close(); }
 });

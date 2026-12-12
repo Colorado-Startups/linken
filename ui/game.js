@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// @ts-nocheck -- migrated to ui/src/game.ts in Step 2.4c.
 // L6b: All 6 playable Lightbringer's Realm mini-games, Daily Quests, Codex, Radar, and 8-Host Setup Hub.
 // Strictly uses DOM APIs (zero HTML sinks, zero inline style strings, zero SVG, zero em dashes).
 import {
