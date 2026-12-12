@@ -145,6 +145,7 @@ test('buildHostRecipes emits official-doc-verified recipes for all 13+ hosts', (
   assert.equal(goose.configPath, '~/.config/goose/config.yaml');
   assert.match(goose.remoteConfig!, /uri:\s+https:\/\/worker\.example\.dev\/mcp/);
   assert.equal(/\burl:/i.test(goose.remoteConfig!), false);
+  assert.match(goose.stdioConfig, /- "@colorado-startups\/linken"/);
 
   const ollama = byId.get('ollama')!;
   assert.equal(ollama.remoteCli, `ollmcp mcp add --transport http linken ${url}`);

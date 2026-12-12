@@ -394,7 +394,7 @@ export function buildHostRecipes(mcpUrl?: string): HostRecipe[] {
         '    cmd: npx',
         '    args:',
         '      - "-y"',
-        `      - ${NPX_PKG}`,
+        `      - ${JSON.stringify(NPX_PKG)}`,
         '    enabled: true',
       ].join('\n'),
     },
