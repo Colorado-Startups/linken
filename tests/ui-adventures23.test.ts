@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { startUiServer } from '../src/ui.ts';
-import { WEEKLY_THREADS, badgeForGroupVerdict, buildWeeklyThread, canPublishCompany, canRunGroupAction, computeAdventureSwitch, computeCompanyDraftStats, formatCompanyPublishOutcome, nextAdventureByKey } from '../ui/adventures23.js';
+import { WEEKLY_THREADS, badgeForGroupVerdict, buildWeeklyThread, canPublishCompany, canRunGroupAction, computeAdventureSwitch, computeCompanyDraftStats, formatCompanyPublishOutcome, nextAdventureByKey, syncThreadText } from '../ui/adventures23.js';
 import { POST_URN, fakeLinkedIn, liveConfig } from './fake-linkedin.ts';
 
 test('Adventure Hub switching, Company draft/gate helpers, Group triage, and Weekly Threads work cleanly', () => {
@@ -41,6 +41,8 @@ test('Adventure Hub switching, Company draft/gate helpers, Group triage, and Wee
     assert.equal(/\u2014| \u2013 /.test(built.text), false);
     assert.ok(built.checklist.length >= 3);
   }
+  assert.equal(syncThreadText('Custom opener\nTopics: Old', 'Generated', true, ['Open Proof'], 'Demo'), 'Custom opener\nSpotlight: Demo\nTopics: Open Proof');
+  assert.equal(syncThreadText('Custom opener', 'Generated', false, ['Open Proof']), 'Generated');
 });
 
 test('Adventures 2 & 3 UI hygiene, build-ui --check, and DOM a11y bindings pass cleanly', () => {
@@ -61,7 +63,7 @@ test('Adventures 2 & 3 UI hygiene, build-ui --check, and DOM a11y bindings pass 
 test('Adventures 2 & 3 HUD endpoints serve /adventures23.js and drive Company + Group routes', async () => {
   const config = liveConfig();
   mkdirSync(config.home, { recursive: true });
-  writeFileSync(join(config.home, 'company.json'), JSON.stringify({ orgScopesActive: true, pages: [{ slug: 'northstar', name: 'Northstar', urn: 'urn:li:organization:99001', pillars: ['local autonomy'] }] }));
+  writeFileSync(join(config.home, 'company.json'), JSON.stringify({ orgScopesActive: true, pages: [{ slug: 'northstar', name: 'Northstar', urn: 'urn:li:organization:99001', pillars: ['local autonomy'] }, { slug: 'beta', name: 'Beta', urn: 'urn:li:organization:99002' }] }));
   writeFileSync(join(config.home, 'groups.json'), JSON.stringify([{ slug: 'builders', name: 'Builders', places: ['Colorado'], mission: ['robotics'] }]));
 
   const srv = await startUiServer({ config, env: { PATH: process.env.PATH, HOME: process.env.HOME }, port: 0, storedAt: async () => null, transport: fakeLinkedIn().transport });
@@ -74,6 +76,7 @@ test('Adventures 2 & 3 HUD endpoints serve /adventures23.js and drive Company + 
     assert.equal(((await (await fetch(`${srv.url}/api/company`)).json()) as { configured: boolean }).configured, true);
     assert.equal((await post('/api/company/analyze', { company: 'northstar', text: 'Shipped local autonomy v2 across 4 cells. How does your team test?' })).verdict, 'ready');
     assert.equal((await post('/api/company/comments', { company: 'northstar', mode: 'guided', add: [{ id: 'c1', text: 'Latency?' }] })).remaining, 1);
+    assert.equal((await fetch(`${srv.url}/api/company/comments`, { method: 'POST', headers: hdr, body: JSON.stringify({ company: 'beta', mode: 'guided', mark_id: 'c1', mark_action: 'done' }) })).status, 400);
     assert.equal((await post('/api/company/comments', { company: 'northstar', mode: 'guided', mark_id: 'c1', mark_action: 'done' })).remaining, 0);
     assert.equal((await post('/api/company/publish', { company: 'northstar', mode: 'guided', text: 'Guided company note.' })).published, false);
     assert.equal((await post('/api/company/publish', { company: 'northstar', mode: 'api', text: 'Live company note.' })).urn, POST_URN);

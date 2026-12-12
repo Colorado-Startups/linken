@@ -291,7 +291,7 @@ export async function companyCommentsNext(
       b.items[id] = { id, company: companySlug, post: entry.post?.trim() || input.post?.trim() || 'guided-queue', source: 'guided', author_name: entry.author_name?.trim() || null, text: entry.text.slice(0, 1500), link: entry.link?.trim() || null, created_at: entry.created_at?.trim() || null, added: now.toISOString() };
     }
     if (input.mark_id) {
-      if (!b.items[input.mark_id]) throw new LinkError(`Company comment "${input.mark_id}" is not in the queue.`);
+      if (!b.items[input.mark_id] || (page && b.items[input.mark_id].company !== companySlug)) throw new LinkError(`Company comment "${input.mark_id}" is not in the queue for "${companySlug}".`);
       b.marks[input.mark_id] = { action: input.mark_action ?? 'done', time: now.toISOString() };
     }
     if (fetched.length > 0 || input.add?.length || input.mark_id) writeDoc(config, 'company-comments', b);

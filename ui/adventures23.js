@@ -11,26 +11,22 @@ const DEFAULT_PILLAR_POOL = ['Local Builders', 'Open Proof', 'Warm Intros', 'Pro
 const SNAP_FIELDS = [['coSnapFollowers', 'followers', 'Followers'], ['coSnapImpr', 'impressions', 'Impressions'], ['coSnapClicks', 'clicks', 'Clicks'], ['coSnapReact', 'reactions', 'Reactions'], ['coSnapComm', 'comments', 'Comments'], ['coSnapShares', 'shares', 'Shares']]         ;
 const safeHttps = (u         )                     => (typeof u === 'string' && u.startsWith('https://') ? u : undefined);
 const valOf = (id        )         => (byId(id)                                                                     )?.value ?? '';
-
 export const WEEKLY_THREADS                                      = {
   mon: { day: 'mon', tabLabel: 'Mon Welcome', title: 'Monday Welcome & Introductions', goal: 'Greet new Elves, surface what everyone builds, and spark warm 1:1 intros.', opener: 'Welcome to this week in', promptLines: ['Drop 2 lines on what you are building and who you want to meet this week.', 'Reply to one person above yours with a helpful lead or question.'], checklist: ['Tag 2 recent approved Elves to break the ice', 'Confirm zero em dashes before posting', 'Reply to every intro inside 60 minutes'], defaultPillars: ['Local Builders', 'Warm Intros'] },
   wed: { day: 'wed', tabLabel: 'Wed Asks & Offers', title: 'Wednesday Asks & Offers', goal: 'Trade concrete help, feedback, pilots, and referrals without cold spam.', opener: 'Midweek swap for', promptLines: ['One specific Ask (feedback, test user, intro, or role).', 'One concrete Offer (20-min review, benchmark note, or warm intro).'], checklist: ['Lead with one sample Offer in the first comment', 'Mute promo spam links that offer zero help', 'Connect two matched members in thread'], defaultPillars: ['Product Craft', 'Hiring & Roles'] },
   fri: { day: 'fri', tabLabel: 'Fri Colorado Wins', title: 'Friday Colorado Wins', goal: 'Celebrate real shipped milestones, metrics, and community proof.', opener: 'Friday shipped roundup in', promptLines: ['Share one win from this week (launch, first customer, clean bug fix, or lesson).', 'Include one number or artifact link in your reply so others can celebrate it.'], checklist: ['Seed with one grounded team milestone', 'Spotlight a quiet builder win in comments', 'Save top 2 wins for next week recap'], defaultPillars: ['Local Builders', 'Open Proof'] },
 };
-
 const GROUP_DRILLS = [
-  { label: 'Local Elf', mode: 'request'         , vals: ['Maya Lin', 'Robotics Engineer building shopfloor tooling', 'Front Range Labs', 'Boulder, Colorado', '4', 'Shipping offline PLC diagnostics for local shops.'] },
-  { label: 'Sales Troll', mode: 'member'         , vals: ['Growth Bot', 'Outbound Lead Gen & Offshore Staffing', 'Guaranteed Leads Agency', 'Remote', '0', 'DM me for guaranteed booked appointments.'] },
-  { label: 'Trusted Mutual', mode: 'member'         , vals: ['Jordan Lee', 'Product Advisor', 'Stealth', 'Remote', '6', 'Mentor for Front Range hardware founders.'] },
+  { label: 'Local Elf', mode: 'request'         , vals: ['Maya Lin', 'Robotics Engineer building shopfloor tooling', 'Front Range Labs', 'Boulder, Colorado', '4', 'Shipping offline PLC diagnostics for local shops.', ''] },
+  { label: 'Sales Troll', mode: 'member'         , vals: ['Growth Bot', 'Outbound Lead Gen & Offshore Staffing', 'Guaranteed Leads Agency', 'Remote', '0', 'DM me for guaranteed booked appointments.', ''] },
+  { label: 'Trusted Mutual', mode: 'member'         , vals: ['Jordan Lee', 'Product Advisor', 'Stealth', 'Remote', '6', 'Mentor for Front Range hardware founders.', ''] },
 ];
 
 /** Maps ArrowLeft, ArrowRight, Home, and End keys across the 3 Adventure Hub tabs. */
-export function nextAdventureByKey(current             , key        )                     {
+export const nextAdventureByKey = (current             , key        )                     => {
   const idx = ADV_IDS.indexOf(current);
-  if (key === 'ArrowRight') return ADV_IDS[(idx + 1) % 3];
-  if (key === 'ArrowLeft') return ADV_IDS[(idx + 2) % 3];
-  return key === 'Home' ? 'adv1' : key === 'End' ? 'adv3' : null;
-}
+  return key === 'ArrowRight' ? ADV_IDS[(idx + 1) % 3] : key === 'ArrowLeft' ? ADV_IDS[(idx + 2) % 3] : key === 'Home' ? 'adv1' : key === 'End' ? 'adv3' : null;
+};
 
 /** Computes Adventure panel switch state and Adventure 1 sub-tab restoration cleanly. */
 export function computeAdventureSwitch(current             , next             , currentSubTab               , savedAdv1Tab               )                                                                                        {
@@ -45,8 +41,7 @@ export function computeCompanyDraftStats(text        , pillars           = [])  
 }
 
 /** Enforces the Human Publish Gate checkbox, non-empty draft, in-flight lock, and Halt Guard for Company Posts. */
-export const canPublishCompany = (o                                                                              )          =>
-  Boolean(o.gateChecked && o.text.trim().length > 0 && !o.publishing && !o.halted);
+export const canPublishCompany = (o                                                                              )          => Boolean(o.gateChecked && o.text.trim().length > 0 && !o.publishing && !o.halted);
 
 /** Formats POST /api/company/publish outcomes for Worker 202 queues, dry-run, guided checklists, and API publish. */
 export function formatCompanyPublishOutcome(res                                                                                                                                                                                                     )                                                                                           {
@@ -57,11 +52,8 @@ export function formatCompanyPublishOutcome(res                                 
 }
 
 /** Maps Group Citadel check verdicts to Elf/Troll shield labels and badge colors. */
-export function badgeForGroupVerdict(verdict        )                                       {
-  if (verdict === 'APPROVE' || verdict === 'KEEP') return { label: `Elf Ally (${verdict})`, level: 'ok' };
-  if (verdict === 'DECLINE' || verdict === 'REMOVE') return { label: `Troll Shield (${verdict})`, level: 'danger' };
-  return { label: `Human Check (${verdict || 'REVIEW'})`, level: 'warn' };
-}
+export const badgeForGroupVerdict = (verdict        )                                       =>
+  verdict === 'APPROVE' || verdict === 'KEEP' ? { label: `Elf Ally (${verdict})`, level: 'ok' } : verdict === 'DECLINE' || verdict === 'REMOVE' ? { label: `Troll Shield (${verdict})`, level: 'danger' } : { label: `Human Check (${verdict || 'REVIEW'})`, level: 'warn' };
 
 /** Enforces Halt Guard, in-flight lock, and daily/sitting pace caps on Group Citadel decline/remove actions. */
 export const canRunGroupAction = (action        , pace                      , busy         )          =>
@@ -74,6 +66,16 @@ export function buildWeeklyThread(day           , opts                          
   return { title: spec.title, text: [`${spec.title} | ${group}`, '', `${spec.opener} ${group}.`, ...spec.promptLines, ...(focus ? [`Spotlight: ${focus}`] : []), ...(tags.length ? [`Topics: ${tags.join(' | ')}`] : [])].join('\n'), checklist: spec.checklist, tags };
 }
 
+/** Preserves manual Weekly Thread edits while updating generated Spotlight and Topics lines. */
+export function syncThreadText(current        , generated        , edited         , tags          , focus         )         {
+  if (!edited || !current.trim()) return generated;
+  const body = current.split('\n').filter((l) => !l.startsWith('Topics: ') && !l.startsWith('Spotlight: '));
+  while (body.length && !body[body.length - 1].trim()) body.pop();
+  if (focus?.trim()) body.push(`Spotlight: ${focus.trim()}`);
+  if (tags.length) body.push(`Topics: ${tags.join(' | ')}`);
+  return body.join('\n');
+}
+
 function buildMiniRing(pct        , label        )                {
   const [ns, val, c] = ['http://www.w3.org/2000/svg', Math.max(0, Math.min(100, Math.round(pct))), Math.PI * 44];
   const s =                                       (tag   , attrs                        , txt         ) => { const n = document.createElementNS(ns, tag)                           ; for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); if (txt !== undefined) n.textContent = txt; return n; };
@@ -81,13 +83,11 @@ function buildMiniRing(pct        , label        )                {
   svg.append(s('circle', { cx: '28', cy: '28', r: '22', class: 'beacon-track' }), s('circle', { cx: '28', cy: '28', r: '22', class: 'beacon-arc', 'stroke-dasharray': `${((val / 100) * c).toFixed(1)} ${c.toFixed(1)}` }), s('text', { x: '28', y: '32', 'text-anchor': 'middle', class: 'mini-ring-val' }, `${val}%`));
   return svg;
 }
-
 const copyWithFeedback = async (btn                   , text        , label        ) => {
   if (!navigator.clipboard?.writeText || !text) btn.textContent = 'Copy Manually';
   else { try { await navigator.clipboard.writeText(text); btn.textContent = 'Copied'; } catch { btn.textContent = 'Copy Failed'; } }
   setTimeout(() => { btn.textContent = label; }, 1400);
 };
-
 const fillSelect = (id        , rows                         , empty         ) => {
   const sel = byId(id)                            ;
   if (!sel) return;
@@ -100,7 +100,7 @@ const fillSelect = (id        , rows                         , empty         ) =
 /** Wires Adventure Hub switching, Adventure 2 Company Page HUD, and Adventure 3 Group Citadel HUD. */
 export function createAdventures23(deps                  )                                                                               {
   let [activeAdv, savedAdv1Tab, globalMode, halted] = ['adv1'               , 'all'                 , 'guided'                    , false];
-  let [coPublishing, commentsLoaded, groupMode, groupBusy, activeDay] = [false, false, 'request'                        , false, 'mon'             ];
+  let [coPublishing, commentsLoaded, groupMode, groupBusy, activeDay, threadEdited] = [false, false, 'request'                        , false, 'mon'             , false];
   let [pages, groups, pace, lastAnalytics, lastCheck] = [[]                     , []                   , null                        , {}                                                       , null                           ];
   const [selectedPillars, triageLog] = [new Set        (WEEKLY_THREADS.mon.defaultPillars), []                                                                          ];
 
@@ -140,16 +140,19 @@ export function createAdventures23(deps                  )                      
     const list = byId('coCommentsList');
     if (!list) return false;
     try {
-      const res = await postJson                                                                                                                                                                                  ('/api/company/comments', { company: curPage()?.slug || undefined, limit: 8, ...extra });
+      const isLocalMut = Boolean(extra.add || extra.mark_id);
+      const res = await postJson                                                                                                                                                                                                                      ('/api/company/comments', { company: curPage()?.slug || undefined, limit: 8, ...(isLocalMut ? { mode: 'guided' } : {}), ...extra });
+      if (res.dry_run) { setStatus('coCommentsStatus', 'Dry-run verified API comments request (queue unchanged).', 'warn'); return false; }
       commentsLoaded = true;
+      const rowCompany = res.company?.slug ?? (typeof extra.company === 'string' ? extra.company : curPage()?.slug);
       setStatus('coCommentsRemaining', `${res.remaining ?? 0} waiting`, (res.remaining ?? 0) > 0 ? 'warn' : 'ok');
-      setStatus('coCommentsStatus', res.warnings?.[0]?.message ?? (res.dry_run ? 'Dry-run verified API comments request.' : 'Company comments synced.'), res.warnings?.length || res.dry_run ? 'warn' : 'ok');
+      setStatus('coCommentsStatus', res.warnings?.[0]?.message ?? 'Company comments synced.', res.warnings?.length ? 'warn' : 'ok');
       clearNode(list);
       const items = res.items ?? [];
       if (!items.length) { list.appendChild(el('div', { className: 'muted', textContent: res.checklist?.[0] ?? 'Company comments queue is clear.' })); return true; }
       for (const item of items) {
         const ent = classifyEntity(item.text);
-        const mk = (lbl        , act                          , cls = 'btn-secondary') => el('button', { className: cls, type: 'button', textContent: lbl, onClick: async () => { if (await loadComments({ mark_id: item.id, mark_action: act })) { deps.audio.playChime(act === 'done' ? 'chest' : 'chime'); if (act === 'done') deps.showXpToast('+15 XP Page Reply!'); } } });
+        const mk = (lbl        , act                          , cls = 'btn-secondary') => el('button', { className: cls, type: 'button', textContent: lbl, onClick: async () => { if (await loadComments({ company: rowCompany, mark_id: item.id, mark_action: act })) { deps.audio.playChime(act === 'done' ? 'chest' : 'chime'); if (act === 'done') deps.showXpToast('+15 XP Page Reply!'); } } });
         list.appendChild(el('div', { className: 'stat' }, el('div', { className: 'panel-head' }, el('strong', { textContent: item.author_name || 'Reader' }), el('span', { className: badgeClass(ent.level), textContent: ent.label })), el('div', { className: 'muted', textContent: item.text }), el('div', { className: 'btn-row' }, el('button', { className: 'btn-secondary', type: 'button', textContent: 'Score', onClick: () => void safeAct('coCommentsStatus', async () => { const a = await postJson                                                     ('/api/analyze-comment', { comment: item.text }); setStatus('coCommentsStatus', `Move: ${a.rebuttalStrategy?.recommendedMove ?? 'calm_clarify'}`, 'ok'); }) }), mk('Done', 'done', 'btn-primary'), mk('Skip', 'skip'), mk('Hide', 'hide', 'btn-danger'))));
       }
       return true;
@@ -188,16 +191,16 @@ export function createAdventures23(deps                  )                      
     }
     renderVerdictActions();
   };
-  const renderWeeklyThread = () => {
+  const renderWeeklyThread = (force = false) => {
     const [spec, g, goal, pBox, prev, chk] = [WEEKLY_THREADS[activeDay], curGroup(), byId('grpThreadGoal'), byId('grpThreadPillars'), byId('grpThreadPreview')                              , byId('grpThreadChecklist')];
     for (const btn of document.querySelectorAll('[data-thread-day]')) { const m = btn.getAttribute('data-thread-day') === activeDay; btn.classList.toggle('active', m); btn.setAttribute('aria-pressed', m ? 'true' : 'false'); }
     if (goal) goal.textContent = spec.goal;
     if (pBox) { clearNode(pBox); for (const p of [...new Set([...(g?.community ?? []), ...(g?.mission ?? []), ...DEFAULT_PILLAR_POOL])].slice(0, 7)) { const on = selectedPillars.has(p); pBox.appendChild(el('button', { className: on ? 'pillar-chip active' : 'pillar-chip', type: 'button', 'aria-pressed': on ? 'true' : 'false', textContent: p, onClick: () => { if (selectedPillars.has(p)) selectedPillars.delete(p); else selectedPillars.add(p); renderWeeklyThread(); } })); } }
     const built = buildWeeklyThread(activeDay, { groupName: g?.name, pillars: [...selectedPillars], focus: valOf('grpThreadFocus') });
-    if (prev) prev.value = built.text;
+    if (prev) prev.value = syncThreadText(prev.value, built.text, threadEdited && !force, built.tags, valOf('grpThreadFocus'));
     if (chk) { clearNode(chk); for (const item of built.checklist) chk.appendChild(el('label', { className: 'check-item' }, el('input', { type: 'checkbox' }), el('span', { textContent: item }))); }
   };
-  const setDayPillars = (d           ) => { activeDay = d; selectedPillars.clear(); for (const p of WEEKLY_THREADS[d].defaultPillars) selectedPillars.add(p); renderWeeklyThread(); };
+  const setDayPillars = (d           ) => { activeDay = d; threadEdited = false; selectedPillars.clear(); for (const p of WEEKLY_THREADS[d].defaultPillars) selectedPillars.add(p); renderWeeklyThread(true); };
   const setGroupMode = (mode                      ) => { groupMode = mode; for (const [id, m] of [['grpModeReqBtn', 'request'], ['grpModeMemBtn', 'member']]         ) { byId(id)?.classList.toggle('active', mode === m); byId(id)?.setAttribute('aria-pressed', mode === m ? 'true' : 'false'); } renderVerdictActions(); };
   const activateAdventure = (next             , moveFocus = false) => {
     const plan = computeAdventureSwitch(activeAdv, next, document.querySelector('[data-tab-target].active')?.getAttribute('data-tab-target') ?? null, savedAdv1Tab);
@@ -221,7 +224,7 @@ export function createAdventures23(deps                  )                      
     const on = (id        , ev        , fn               ) => byId(id)?.addEventListener(ev, () => void fn());
     for (const btn of document.querySelectorAll('[data-adv]')) btn.addEventListener('click', () => { const id = btn.getAttribute('data-adv')               ; if (ADV_IDS.includes(id)) { deps.audio.playChime('chime'); activateAdventure(id); } });
     byId('adventureHub')?.addEventListener('keydown', (e) => { const nxt = nextAdventureByKey(activeAdv, (e                 ).key); if (nxt) { e.preventDefault(); activateAdventure(nxt, true); } });
-    on('coPageSelect', 'change', () => { renderCompanyHeader(); renderAnalyticsCard(); if ((curPage()?.mode ?? globalMode) === 'guided') void loadComments(); });
+    on('coPageSelect', 'change', () => { commentsLoaded = false; clearNode(byId('coCommentsList')); setStatus('coCommentsRemaining', '0 waiting', 'ok'); setStatus('coCommentsStatus', (curPage()?.mode ?? globalMode) === 'guided' ? 'Loading guided comments...' : 'API-ready page selected. Click Refresh to fetch comments.', 'ok'); renderCompanyHeader(); renderAnalyticsCard(); if ((curPage()?.mode ?? globalMode) === 'guided') void loadComments(); });
     on('coRefreshBtn', 'click', () => render());
     for (const id of ['coPostText', 'coGoal']) on(id, 'input', updateCoDraftMeter);
     on('coPublishGateCheck', 'change', updateCoDraftMeter);
@@ -243,7 +246,7 @@ export function createAdventures23(deps                  )                      
         if (st) { clearNode(st); st.className = badgeClass(out.tone); st.appendChild(document.createTextNode(out.text)); if (out.url) st.appendChild(el('a', { href: out.url, target: '_blank', rel: 'noopener noreferrer', textContent: ' Open Page' })); }
         if (box && out.checklist.length) { box.appendChild(el('ul', { className: 'checklist-ul' }, ...out.checklist.map((c) => el('li', { textContent: c })))); if (out.copyText) { const cBtn = el('button', { className: 'btn-secondary', type: 'button', textContent: 'Copy Text', onClick: () => void copyWithFeedback(cBtn, out.copyText , 'Copy Text') }); box.appendChild(cBtn); } }
         if (gate) gate.checked = false; deps.audio.playChime('chest'); void deps.refreshAll();
-      } catch (e) { const st = byId('coPublishStatus'); if (st) st.className = badgeClass('danger'); showUiError('coPublishStatus', e); } finally { coPublishing = false; updateCoDraftMeter(); }
+      } catch (e) { setStatus('coPublishStatus', e instanceof Error ? e.message : 'Request failed.', 'danger'); } finally { coPublishing = false; updateCoDraftMeter(); }
     });
     on('coCommentsRefreshBtn', 'click', () => loadComments());
     on('coCommentAddBtn', 'click', () => safeAct('coCommentsStatus', async () => { const text = valOf('coCommentAddText').trim(); if (!text) throw new Error('Enter comment text to add.'); if (await loadComments({ add: [{ author_name: valOf('coCommentAuthor').trim() || undefined, text }] })) { const i = byId('coCommentAddText')                           ; if (i) i.value = ''; } }));
@@ -259,7 +262,7 @@ export function createAdventures23(deps                  )                      
     on('grpModeReqBtn', 'click', () => setGroupMode('request'));
     on('grpModeMemBtn', 'click', () => setGroupMode('member'));
     const drills = byId('grpDrillsBar');
-    if (drills) { clearNode(drills); for (const d of GROUP_DRILLS) drills.appendChild(el('button', { className: 'btn-secondary', type: 'button', textContent: d.label, onClick: () => { setGroupMode(d.mode); ['grpCandName', 'grpCandHeadline', 'grpCandCompany', 'grpCandLocation', 'grpCandMutuals', 'grpCandNote'].forEach((id, i) => { const n = byId(id)                           ; if (n) n.value = d.vals[i]; }); } })); }
+    if (drills) { clearNode(drills); for (const d of GROUP_DRILLS) drills.appendChild(el('button', { className: 'btn-secondary', type: 'button', textContent: d.label, onClick: () => { setGroupMode(d.mode); lastCheck = null; const vc = byId('grpVerdictCard'); if (vc) { clearNode(vc); vc.appendChild(el('div', { className: 'muted', textContent: 'Sample loaded. Click Check Card.' })); } ['grpCandName', 'grpCandHeadline', 'grpCandCompany', 'grpCandLocation', 'grpCandMutuals', 'grpCandNote', 'grpCandUrl'].forEach((id, i) => { const n = byId(id)                           ; if (n) n.value = d.vals[i]; }); } })); }
     on('grpCheckBtn', 'click', () => safeAct('grpStatus', async () => {
       const mutRaw = valOf('grpCandMutuals').trim();
       const res = await postJson                  ('/api/groups/check', { group: curGroup()?.slug, mode: groupMode, name: valOf('grpCandName') || undefined, headline: valOf('grpCandHeadline'), company: valOf('grpCandCompany') || undefined, location: valOf('grpCandLocation') || undefined, note: valOf('grpCandNote') || undefined, url: valOf('grpCandUrl') || undefined, mutuals: mutRaw ? parseCountInput(mutRaw, 'Mutuals') : undefined });
@@ -270,10 +273,11 @@ export function createAdventures23(deps                  )                      
     }));
     on('grpHaltBtn', 'click', () => safeAct('grpStatus', async () => { await postJson('/api/groups/mark', { group: curGroup()?.slug || 'default', mode: groupMode, action: 'warning', note: 'Manual Group Halt Guard activated in HUD' }); deps.audio.playChime('warn'); deps.showXpToast('HALT ACTIVE'); await deps.refreshAll(); }));
     for (const btn of document.querySelectorAll('[data-thread-day]')) btn.addEventListener('click', () => { const d = btn.getAttribute('data-thread-day')             ; if (d in WEEKLY_THREADS) setDayPillars(d); });
+    on('grpThreadPreview', 'input', () => { threadEdited = true; });
     on('grpThreadFocus', 'input', renderWeeklyThread);
     on('grpCopyThreadBtn', 'click', () => { const b = byId('grpCopyThreadBtn')                            ; if (b) void copyWithFeedback(b, valOf('grpThreadPreview'), 'Copy Thread'); });
     on('grpResetThreadBtn', 'click', () => { const f = byId('grpThreadFocus')                           ; if (f) f.value = ''; setDayPillars(activeDay); });
-    renderWeeklyThread();
+    renderWeeklyThread(true);
   };
   return { bind, render };
 }
