@@ -1,11 +1,11 @@
 ---
 name: linken
-description: Publish, reply, triage inbox, clean up connections, grow allies, steward groups, and play Lightbringer's Codex on LinkedIn across 13+ MCP hosts behind your human Publish gate.
+description: Publish, reply, triage inbox, clean up connections, grow allies, steward groups, run Company Pages, and play Lightbringer's Codex on LinkedIn across 13+ MCP hosts behind your human Publish gate.
 ---
 
 # Linken: LinkedIn MCP Entrypoint
 
-Linken exposes 30 MCP tools, 7 workflow skills, and the Lightbringer's Realm HUD (`npx linken ui`) over standard stdio (`npx -y @colorado-startups/linken`) and remote Streamable HTTP (`server.json` -> `io.github.Colorado-Startups/linken`). Every post, comment, and media upload waits for your explicit click in the approval dialog.
+Linken exposes 35 MCP tools, 8 workflow skills, and the Lightbringer's Realm HUD (`npx linken ui`) over standard stdio (`npx -y @colorado-startups/linken`) and remote Streamable HTTP (`server.json` -> `io.github.Colorado-Startups/linken`). Every post, comment, and media upload waits for your explicit click in the approval dialog.
 
 ```mermaid
 flowchart LR
@@ -16,7 +16,7 @@ flowchart LR
   H -->|Cancelled| X["Nothing Sent"]
 ```
 
-## Seven Workflow Skills (`skills/` & `.agents/skills/`)
+## Eight Workflow Skills (`skills/` & `.agents/skills/`)
 
 | Skill | Focus | Key Tools |
 | --- | --- | --- |
@@ -26,6 +26,7 @@ flowchart LR
 | `linken-cleanup` | Prune off-mission connections safely from your export with live checks | `connections_next`, `connections_check`, `connections_mark`, `connections_summary` |
 | `linken-grow` | Surface warm, mission-aligned allies from `Connections.csv` and `messages.csv` | `people_suggest`, `people_mark` |
 | `linken-groups` | Review group join requests and members locally within pace caps | `groups_list`, `groups_check`, `groups_mark` |
+| `linken-company` | Manage Company Pages in Terms-safe guided or API mode behind Publish | `company_list`, `company_draft_analyze`, `company_post_publish`, `company_comments_next`, `company_analytics_sync` |
 | `linken-play` | Play Lightbringer's Codex RPG quests, Top Voice radar, and 60s guides | `game_state`, `game_act`, `game_guide`, `game_topvoice`, `game_quests` |
 
 ## 13+ Supported AI Platforms (`src/hosts.ts` & `docs/setup-hosts.md`)

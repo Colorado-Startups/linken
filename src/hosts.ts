@@ -212,6 +212,14 @@ function normalizeUrl(mcpUrl?: string): string {
   return trimmed ? trimmed : DEFAULT_MCP_URL;
 }
 
+function yamlScalar(value: string): string {
+  return /[\r\n"'\\#\s]|: /.test(value) ? JSON.stringify(value) : value;
+}
+
+function inlineUrl(value: string): string {
+  return value.replace(/[\r\n]+/g, ' ');
+}
+
 function prettyJson(value: unknown): string {
   return JSON.stringify(value, null, 2);
 }
@@ -219,6 +227,7 @@ function prettyJson(value: unknown): string {
 /** Builds official-doc-verified MCP connection recipes for all 13+ supported hosts. */
 export function buildHostRecipes(mcpUrl?: string): HostRecipe[] {
   const url = normalizeUrl(mcpUrl);
+  const safeUrl = inlineUrl(url);
   const stdMcpJson = prettyJson({
     mcpServers: {
       linken: {
@@ -241,7 +250,7 @@ export function buildHostRecipes(mcpUrl?: string): HostRecipe[] {
       name: 'Claude Desktop (Chat, Cowork, Code)',
       configPath: 'claude_desktop_config.json',
       stdioCli: '/plugin install linken --marketplace Colorado-Startups/linken',
-      remoteStep: `In Claude Desktop, open Customize -> Connectors -> Add custom connector and enter ${url}.`,
+      remoteStep: `In Claude Desktop, open Customize -> Connectors -> Add custom connector and enter ${safeUrl}.`,
       stdioStep: `Run /plugin install linken --marketplace Colorado-Startups/linken, drag linken-v*.mcpb into Extensions, or add mcpServers.linken (${NPX_PKG}) to claude_desktop_config.json.`,
       remoteConfig: remoteMcpJson,
       stdioConfig: stdMcpJson,
@@ -250,20 +259,20 @@ export function buildHostRecipes(mcpUrl?: string): HostRecipe[] {
       id: 'openai',
       name: 'OpenAI (ChatGPT Connectors & Codex CLI/Desktop)',
       configPath: '~/.codex/config.toml',
-      remoteCli: `codex mcp add linken --url ${url}`,
+      remoteCli: `codex mcp add linken --url ${safeUrl}`,
       stdioCli: `codex mcp add linken -- npx -y ${NPX_PKG}`,
-      remoteStep: `In ChatGPT Settings -> Apps & Connectors add ${url} (OAuth), or run: codex mcp add linken --url ${url}`,
+      remoteStep: `In ChatGPT Settings -> Apps & Connectors add ${safeUrl} (OAuth), or run: codex mcp add linken --url ${safeUrl}`,
       stdioStep: `Run: codex mcp add linken -- npx -y ${NPX_PKG} (or add mcp_servers.linken to ~/.codex/config.toml).`,
-      remoteConfig: `[mcp_servers.linken]\nurl = "${url}"`,
+      remoteConfig: `[mcp_servers.linken]\nurl = ${JSON.stringify(url)}`,
       stdioConfig: `[mcp_servers.linken]\ncommand = "npx"\nargs = ["-y", "${NPX_PKG}"]`,
     },
     {
       id: 'xai',
       name: 'xAI (Grok Build)',
       configPath: '~/.grok/mcp.json',
-      remoteCli: `grok mcp add linken --url ${url}`,
+      remoteCli: `grok mcp add linken --url ${safeUrl}`,
       stdioCli: `grok mcp add linken -- npx -y ${NPX_PKG}`,
-      remoteStep: `In Grok Build MCP settings or ~/.grok/mcp.json, connect remote Streamable HTTP ${url}.`,
+      remoteStep: `In Grok Build MCP settings or ~/.grok/mcp.json, connect remote Streamable HTTP ${safeUrl}.`,
       stdioStep: `Run: grok mcp add linken -- npx -y ${NPX_PKG} (or add mcpServers.linken to ~/.grok/mcp.json).`,
       remoteConfig: remoteMcpJson,
       stdioConfig: stdMcpJson,
@@ -272,9 +281,9 @@ export function buildHostRecipes(mcpUrl?: string): HostRecipe[] {
       id: 'antigravity',
       name: 'Antigravity / Gemini',
       configPath: '~/.gemini/config/mcp_config.json',
-      remoteCli: `agy mcp add --type http linken ${url}`,
+      remoteCli: `agy mcp add --type http linken ${safeUrl}`,
       stdioCli: `agy mcp add linken -- npx -y ${NPX_PKG}`,
-      remoteStep: `Run: agy mcp add --type http linken ${url}`,
+      remoteStep: `Run: agy mcp add --type http linken ${safeUrl}`,
       stdioStep: `Run: agy mcp add linken -- npx -y ${NPX_PKG}`,
       remoteConfig: remoteMcpJson,
       stdioConfig: stdMcpJson,
@@ -283,7 +292,7 @@ export function buildHostRecipes(mcpUrl?: string): HostRecipe[] {
       id: 'copilot',
       name: 'Microsoft 365 Copilot / GitHub Copilot',
       configPath: 'Teams Dev Portal / .vscode/mcp.json',
-      remoteStep: `Register OAuth in Teams Dev Portal with a derived client secret, set server URL to ${url}, and upload the .zip package, or configure .vscode/mcp.json.`,
+      remoteStep: `Register OAuth in Teams Dev Portal with a derived client secret, set server URL to ${safeUrl}, and upload the .zip package, or configure .vscode/mcp.json.`,
       stdioStep: `Register local stdio MCP running npx -y ${NPX_PKG} (command "npx", args ["-y", "${NPX_PKG}"]) in Copilot / .vscode/mcp.json.`,
       remoteConfig: remoteMcpJson,
       stdioConfig: stdMcpJson,
@@ -292,9 +301,9 @@ export function buildHostRecipes(mcpUrl?: string): HostRecipe[] {
       id: 'devin',
       name: 'Devin Desktop / CLI',
       configPath: '~/.config/devin/mcp_config.json',
-      remoteCli: `devin mcp add -s user linken ${url}`,
+      remoteCli: `devin mcp add -s user linken ${safeUrl}`,
       stdioCli: `devin mcp add -s user linken -- npx -y ${NPX_PKG}`,
-      remoteStep: `Run: devin mcp add -s user linken ${url}`,
+      remoteStep: `Run: devin mcp add -s user linken ${safeUrl}`,
       stdioStep: `Run: devin mcp add -s user linken -- npx -y ${NPX_PKG}`,
       remoteConfig: remoteMcpJson,
       stdioConfig: stdMcpJson,
@@ -303,7 +312,7 @@ export function buildHostRecipes(mcpUrl?: string): HostRecipe[] {
       id: 'cursor',
       name: 'Cursor',
       configPath: '~/.cursor/mcp.json',
-      remoteStep: `Add mcpServers.linken with { "url": "${url}" } in ~/.cursor/mcp.json (or Settings -> Tools & MCP).`,
+      remoteStep: `Add mcpServers.linken with { "url": ${JSON.stringify(url)} } in ~/.cursor/mcp.json (or Settings -> Tools & MCP).`,
       stdioStep: `Add mcpServers.linken with npx -y ${NPX_PKG} in ~/.cursor/mcp.json, or load .cursor-plugin/plugin.json.`,
       remoteConfig: remoteMcpJson,
       stdioConfig: stdMcpJson,
@@ -312,7 +321,7 @@ export function buildHostRecipes(mcpUrl?: string): HostRecipe[] {
       id: 'windsurf',
       name: 'Windsurf',
       configPath: '~/.codeium/windsurf/mcp_config.json',
-      remoteStep: `Add mcpServers.linken with serverUrl "${url}" in ~/.codeium/windsurf/mcp_config.json.`,
+      remoteStep: `Add mcpServers.linken with serverUrl ${JSON.stringify(url)} in ~/.codeium/windsurf/mcp_config.json.`,
       stdioStep: `Add mcpServers.linken with command "npx" and args ["-y", "${NPX_PKG}"] in ~/.codeium/windsurf/mcp_config.json.`,
       remoteConfig: prettyJson({
         mcpServers: {
@@ -327,7 +336,7 @@ export function buildHostRecipes(mcpUrl?: string): HostRecipe[] {
       id: 'zed',
       name: 'Zed Desktop',
       configPath: '~/.config/zed/settings.json',
-      remoteStep: `Add context_servers.linken with { "url": "${url}" } in ~/.config/zed/settings.json (omit headers for OAuth).`,
+      remoteStep: `Add context_servers.linken with { "url": ${JSON.stringify(url)} } in ~/.config/zed/settings.json (omit headers for OAuth).`,
       stdioStep: `Add context_servers.linken with command "npx" and args ["-y", "${NPX_PKG}"] in ~/.config/zed/settings.json.`,
       remoteConfig: prettyJson({
         context_servers: {
@@ -349,9 +358,9 @@ export function buildHostRecipes(mcpUrl?: string): HostRecipe[] {
       id: 'opencode',
       name: 'OpenCode Desktop / CLI',
       configPath: '~/.config/opencode/opencode.json',
-      remoteCli: `opencode mcp add --global --url ${url} linken`,
+      remoteCli: `opencode mcp add --global --url ${safeUrl} linken`,
       stdioCli: `opencode mcp add --global linken -- npx -y ${NPX_PKG}`,
-      remoteStep: `Run: opencode mcp add --global --url ${url} linken`,
+      remoteStep: `Run: opencode mcp add --global --url ${safeUrl} linken`,
       stdioStep: `Run: opencode mcp add --global linken -- npx -y ${NPX_PKG}`,
       remoteConfig: prettyJson({
         mcp: {
@@ -376,14 +385,14 @@ export function buildHostRecipes(mcpUrl?: string): HostRecipe[] {
       name: 'Goose Desktop / CLI',
       configPath: '~/.config/goose/config.yaml',
       deeplink: `goose://extension?url=${encodeURIComponent(url)}&type=streamable_http&id=linken&name=Linken`,
-      remoteStep: `Open the goose://extension deeplink or configure extensions.linken in ~/.config/goose/config.yaml using uri: ${url}.`,
+      remoteStep: `Open the goose://extension deeplink or configure extensions.linken in ~/.config/goose/config.yaml using uri: ${yamlScalar(url)}.`,
       stdioStep: `Add extensions.linken with type: stdio, cmd: npx, and args: ["-y", "${NPX_PKG}"] in ~/.config/goose/config.yaml.`,
       remoteConfig: [
         'extensions:',
         '  linken:',
         '    name: Linken',
         '    type: streamable_http',
-        `    uri: ${url}`,
+        `    uri: ${yamlScalar(url)}`,
         '    enabled: true',
       ].join('\n'),
       stdioConfig: [
@@ -402,9 +411,9 @@ export function buildHostRecipes(mcpUrl?: string): HostRecipe[] {
       id: 'ollama',
       name: 'Ollama / Open WebUI',
       configPath: '~/.ollama/mcp_config.json',
-      remoteCli: `ollmcp mcp add --transport http linken ${url}`,
+      remoteCli: `ollmcp mcp add --transport http linken ${safeUrl}`,
       stdioCli: `ollmcp mcp add linken -- npx -y ${NPX_PKG}`,
-      remoteStep: `Run: ollmcp mcp add --transport http linken ${url} (or add ${url} in Open WebUI External Tools).`,
+      remoteStep: `Run: ollmcp mcp add --transport http linken ${safeUrl} (or add ${safeUrl} in Open WebUI External Tools).`,
       stdioStep: `Run: ollmcp mcp add linken -- npx -y ${NPX_PKG} (or pair via Open WebUI mcpo / OpenCode / Goose).`,
       remoteConfig: remoteMcpJson,
       stdioConfig: stdMcpJson,
@@ -413,7 +422,7 @@ export function buildHostRecipes(mcpUrl?: string): HostRecipe[] {
       id: 'lmstudio',
       name: 'LM Studio / AnythingLLM',
       configPath: '~/.lmstudio/mcp.json',
-      remoteStep: `Add mcpServers.linken with { "url": "${url}" } in ~/.lmstudio/mcp.json or AnythingLLM Agent MCP settings.`,
+      remoteStep: `Add mcpServers.linken with { "url": ${JSON.stringify(url)} } in ~/.lmstudio/mcp.json or AnythingLLM Agent MCP settings.`,
       stdioStep: `Add mcpServers.linken with command "npx" and args ["-y", "${NPX_PKG}"] in ~/.lmstudio/mcp.json or AnythingLLM anythingllm_mcp_servers.json.`,
       remoteConfig: remoteMcpJson,
       stdioConfig: stdMcpJson,

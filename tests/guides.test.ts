@@ -176,3 +176,14 @@ test('skills/linken-play/SKILL.md and .agents/skills/linken-play/SKILL.md are cl
   assert.equal(skill.includes(' \u2013 '), false, 'SKILL.md must not contain spaced en dashes');
   assert.equal(/templates\//.test(skill), false, 'SKILL.md must not reference nonexistent templates/ paths');
 });
+
+test('buildHostRecipes escapes quotes and newlines cleanly in custom mcpUrl', () => {
+  const nastyUrl = 'https://evil.example/mcp"\ninjected: "1';
+  const recipes = new Map(buildHostRecipes(nastyUrl).map((r) => [r.id, r]));
+  const openai = recipes.get('openai')!;
+  const goose = recipes.get('goose')!;
+  assert.equal(openai.remoteConfig, `[mcp_servers.linken]\nurl = ${JSON.stringify(nastyUrl)}`);
+  assert.equal(openai.remoteCli!.includes('\n'), false);
+  assert.equal(goose.remoteConfig!.split('\n')[4], `    uri: ${JSON.stringify(nastyUrl)}`);
+  assert.equal(goose.remoteConfig!.split('\n').length, 6);
+});

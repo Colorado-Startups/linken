@@ -48,6 +48,12 @@
           ]
         },
         {
+          "doc": "skills/linken-company/SKILL.md",
+          "area": [
+            "src/company.ts"
+          ]
+        },
+        {
           "doc": "skills/linken-play/SKILL.md",
           "area": [
             "src/game.ts",
@@ -97,6 +103,12 @@
           "doc": ".agents/skills/linken-groups/SKILL.md",
           "area": [
             "src/groups.ts"
+          ]
+        },
+        {
+          "doc": ".agents/skills/linken-company/SKILL.md",
+          "area": [
+            "src/company.ts"
           ]
         },
         {

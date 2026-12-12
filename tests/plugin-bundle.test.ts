@@ -2,11 +2,12 @@
 // Validates Agent Plugins 1.0.0 manifests (plugin.json + mcp.json + .cursor-plugin), universal bundle build, and .mcpb zip.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildNpm } from '../tools/build-npm.ts';
 import { buildPluginBundle } from '../tools/build-plugin-bundle.ts';
 import { readZip, unpackZip } from '../src/zip.ts';
 
@@ -150,5 +151,45 @@ test('Official MCP Registry server.json and root SKILL.md match package.json and
   assert.equal(rootSkill.includes(' \u2013 '), false, 'root SKILL.md must not contain spaced en dashes');
   for (const host of ['Claude Desktop', 'OpenAI', 'xAI', 'Antigravity', 'Copilot', 'Devin', 'Cursor', 'Windsurf', 'Zed', 'OpenCode', 'Goose', 'Ollama', 'LM Studio']) {
     assert.ok(rootSkill.includes(host), `root SKILL.md missing ${host}`);
+  }
+});
+
+test('tools/build-npm.ts output runs cleanly inside a simulated node_modules directory', async () => {
+  const simRoot = mkdtempSync(join(tmpdir(), 'linken-npm-sim-'));
+  const nm = join(simRoot, 'node_modules');
+  const pkgDir = join(nm, '@colorado-startups', 'linken');
+  try {
+    mkdirSync(pkgDir, { recursive: true });
+    symlinkSync(join(REPO, 'node_modules', '@modelcontextprotocol'), join(nm, '@modelcontextprotocol'), 'junction');
+    symlinkSync(join(REPO, 'node_modules', 'zod'), join(nm, 'zod'), 'junction');
+    copyFileSync(join(REPO, 'package.json'), join(pkgDir, 'package.json'));
+    for (const dir of ['skills', 'templates', 'rules']) cpSync(join(REPO, dir), join(pkgDir, dir), { recursive: true });
+    const built = buildNpm(join(REPO, 'src'), join(pkgDir, 'dist'));
+    assert.ok(built.jsFiles >= 30 && existsSync(join(pkgDir, 'dist/cli.js')) && existsSync(join(pkgDir, 'dist/server.js')));
+    assert.equal(readFileSync(join(pkgDir, 'dist/server.js'), 'utf8').includes(".ts'"), false);
+    const pkg = JSON.parse(readFileSync(join(pkgDir, 'package.json'), 'utf8')) as { version: string };
+    assert.equal(execFileSync(process.execPath, [join(pkgDir, 'dist/cli.js'), '--version'], { encoding: 'utf8' }).trim(), pkg.version);
+
+    const child = spawn(process.execPath, [join(pkgDir, 'dist/server.js')], { env: { HOME: simRoot, LINKEN_HOME: join(simRoot, 'home'), PATH: process.env.PATH }, stdio: ['pipe', 'pipe', 'pipe'] });
+    const responses: Record<string, unknown>[] = [];
+    let buf = '';
+    const done = new Promise<number | null>((resolve) => child.on('close', resolve));
+    const gotTwo = new Promise<void>((resolve) => child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+      const lines = (buf + chunk).split('\n');
+      buf = lines.pop() ?? '';
+      for (const line of lines) if (line.trim()) responses.push(JSON.parse(line));
+      if (responses.length >= 2) resolve();
+    }));
+    for (const msg of [
+      { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'npm-sim', version: '0.0.0' } } },
+      { jsonrpc: '2.0', method: 'notifications/initialized' },
+      { jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} },
+    ]) child.stdin.write(`${JSON.stringify(msg)}\n`);
+    await gotTwo;
+    child.stdin.end();
+    assert.equal(await done, 0);
+    assert.equal((responses[1] as { result: { tools: unknown[] } }).result.tools.length, 35);
+  } finally {
+    rmSync(simRoot, { recursive: true, force: true });
   }
 });

@@ -10,6 +10,7 @@
 // process the server starts, the helper command and each gate, gets childEnv: HOME, USER, LOGNAME, PATH and TMPDIR
 // only. Every failure comes back as a tool error that names the fix, never as an exception through the MCP transport.
 import { existsSync, realpathSync } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { McpServer } from '@modelcontextprotocol/server';
 import type { CallToolResult } from '@modelcontextprotocol/server';
@@ -20,6 +21,7 @@ import { z } from 'zod';
 import { archiveLoad } from './archive.ts';
 import { analyticsSync, POST_METRICS } from './analytics.ts';
 import { analyzeCommentRebuttal, analyzePostDraft } from './analyze.ts';
+import { registerCompanyTools } from './company.ts';
 import { systemDesk, type Desk } from './desk.ts';
 import {
   claimDailyQuest, completeGuide, HERO_CLASSES, readGameState, readQuestBoard, recordGameEvent,
@@ -440,7 +442,7 @@ function registerGameTools(deps: Deps): void {
 
   tool(deps, 'game_guide', {
     title: 'Read Codex guides and host recipes',
-    description: 'Lists all six 60-second Lightbringer\'s Codex playbooks plus verified 8-host MCP pairing recipes, or returns the full steps and checklist for one guide id without touching LinkedIn.',
+    description: 'Lists all six 60-second Lightbringer\'s Codex playbooks plus verified 13+ host MCP pairing recipes, or returns the full steps and checklist for one guide id without touching LinkedIn.',
     inputSchema: () => z.strictObject({
       id: GuideId.optional().describe('Optional Codex guide id to expand in full.'),
       mcpUrl: z.string().max(400).optional().describe('Optional Linken Pro /mcp URL used when formatting host connector recipes.'),
@@ -554,6 +556,8 @@ function registerAnalyticsTool(deps: Deps): void {
   }, (input) => analyticsSync(input, config, transport));
 }
 
+const nodeMediaStat: Config['mediaStat'] = (path) => stat(path).then((s) => (s.isFile() ? { size: s.size } : null), () => null);
+
 /**
  * A server with every Linken tool registered. `env` is the server's own environment, default `process.env`. `transport`
  * carries every LinkedIn request: by default the host app at `config.host` (LINKEN_HOST) when set, else the helper
@@ -568,6 +572,16 @@ export function buildServer(config: Config, options: { transport?: Transport; en
   const server = new McpServer({ name: 'linken', title: 'Linken', version: VERSION }, { instructions: INSTRUCTIONS });
   const deps: Deps = { server, config, transport, env, desk, storedAt };
   for (const register of [registerPostTools, registerCommentTool, registerArchiveTools, registerConnectionTools, registerConnectionReports, registerInboxTools, registerReplyTools, registerAnalyzeTools, registerGrowTools, registerGroupTools, registerGameTools, registerAnalyticsTool]) register(deps);
+  registerCompanyTools({
+    ...deps,
+    run,
+    schemaOf,
+    beforePublish: async (input) => {
+      refuseWhileHalted(env, config);
+      return runGates(config.gates, `${config.gatePrefix}company_post_publish`, input, env);
+    },
+    mediaStat: config.mediaStat ?? nodeMediaStat,
+  });
   options.skills?.attach(server);
   return server;
 }

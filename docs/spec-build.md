@@ -6,7 +6,7 @@ Sections 5 and 6 of the [spec](../SPEC.md).
 
 ```mermaid
 flowchart LR
-  AI[🤖 8 Verified AI Hosts] -->|stdio or /mcp| S[🧩 src/server.ts · 30 MCP tools]
+  AI[🤖 13+ Verified AI Hosts] -->|stdio or /mcp| S[🧩 src/server.ts · 35 MCP tools]
   S --> G[🛑 Halt, caps, gaps, LINKEN_GATES]
   G --> D{👤 Human Publish Dialog}
   D --> L[🔗 LinkedIn API]
@@ -17,10 +17,10 @@ flowchart LR
 | Part | Where |
 | --- | --- |
 | Runtime | Node 26 runs `src/*.ts`, no build (`npm run bundle:plugin` emits `.mcpb` + Agent Plugins 1.0.0 under `dist/`) |
-| MCP Tools | `30` tools in `src/server.ts` (publishing, inbox, replies, cleanup, grow, groups, `analytics_sync`, `game_*` HUD/RPG) |
+| MCP Tools | `35` tools in `src/server.ts` (publishing, inbox, replies, cleanup, grow, groups, company pages, `analytics_sync`, `game_*` HUD/RPG) |
 | Your gates | `LINKEN_GATES`: your own checks run before any write |
 | Word lists | `rules/rater.default.json`, your `~/.linken/rater.json` |
-| Skills | `7` skills (`linken-post`, `linken-inbox`, `linken-replies`, `linken-cleanup`, `linken-grow`, `linken-groups`, `linken-play`) in `.agents/skills/`, `skills/`, plugin manifests, and MCP `skills/list` |
+| Skills | `8` skills (`linken-post`, `linken-inbox`, `linken-replies`, `linken-cleanup`, `linken-grow`, `linken-groups`, `linken-company`, `linken-play`) in `.agents/skills/`, `skills/`, plugin manifests, and MCP `skills/list` |
 | Game & HUD | Schema v3 SQLite (`src/game.ts`), Top Voice Radar (`src/topvoice.ts`), and sunlit Canvas HUD (`ui/` via `npx linken ui`) |
 | Tests | `tests/` (including `< 5 ms` CPU budget & HUD static-check tests), run in CI |
 | Scores | [Quality page](https://colorado-startups.github.io/linken/) |

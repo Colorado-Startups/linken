@@ -6,20 +6,9 @@ import { basename, extname, isAbsolute } from 'node:path';
 import { LinkError, type Config, type Transport } from './core.ts';
 import { safeGameEvent } from './game.ts';
 import { recordLedger } from './ledger.ts';
-import { API, apiHeaders, field, openSession, whoAmI, type Session } from './session.ts';
+import { API, apiHeaders, escapeLittle, field, openSession, whoAmI, type Session } from './session.ts';
 
-// A hashtag's #, left as it is, or any reserved character, captured to be escaped.
-const LITTLE = /(?<!\S)#(?=[\p{L}\p{M}\p{N}]*\p{L})|([|{}@\[\]()<>#\\*_~])/gu;
-
-/**
- * Plain text as LinkedIn's `little` text format, the format of a post's `commentary`. Each reserved character
- * (| { } @ [ ] ( ) < > # \ * _ ~) gets a backslash, which the format requires for it to be read as plain text. The one
- * exception is the # of a hashtag, sent as the format's HashtagElement (`#word`): a # at the start of the text or after
- * whitespace, followed by letters and digits with at least one letter. Every other # is escaped and shows as text.
- */
-export function escapeLittle(text: string): string {
-  return text.replace(LITTLE, (match: string, reserved?: string) => (reserved ? `\\${reserved}` : match));
-}
+export { escapeLittle };
 
 type MediaKind = 'image' | 'document';
 
