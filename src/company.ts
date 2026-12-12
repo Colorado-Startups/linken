@@ -274,27 +274,6 @@ export async function companyCommentsNext(
 ): Promise<Record<string, unknown>> {
   const { active, page, mode } = loadContext(config, env, input.company, undefined, input.mode);
   const companySlug = page?.slug ?? 'default';
-  const { sql } = stateOf(config);
-  const applyBoard = (fn: (b: CompanyCommentsBoard) => boolean) => sql.transaction(() => {
-    const b = readDoc<CompanyCommentsBoard>(config, 'company-comments', () => ({ items: {}, marks: {} }));
-    if (fn(b)) writeDoc(config, 'company-comments', b);
-    return b;
-  });
-
-  if (input.mark_id || input.add?.length) {
-    applyBoard((b) => {
-      if (input.mark_id) {
-        if (!b.items[input.mark_id]) throw new LinkError(`Company comment "${input.mark_id}" is not in the queue.`);
-        b.marks[input.mark_id] = { action: input.mark_action ?? 'done', time: now.toISOString() };
-      }
-      for (const [idx, entry] of (input.add ?? []).entries()) {
-        const id = entry.id?.trim() || `guided:${companySlug}:${now.getTime()}:${idx}`;
-        b.items[id] = { id, company: companySlug, post: entry.post?.trim() || input.post?.trim() || 'guided-queue', source: 'guided', author_name: entry.author_name?.trim() || null, text: entry.text.slice(0, 1500), link: entry.link?.trim() || null, created_at: entry.created_at?.trim() || null, added: now.toISOString() };
-      }
-      return true;
-    });
-  }
-
   const warnings: { endpoint: string; status: number; message: string }[] = [];
   const fetched: CompanyCommentItem[] = [];
   if (mode === 'api') {
@@ -320,9 +299,19 @@ export async function companyCommentsNext(
     }
   }
 
-  const board = applyBoard((b) => {
+  const board = stateOf(config).sql.transaction(() => {
+    const b = readDoc<CompanyCommentsBoard>(config, 'company-comments', () => ({ items: {}, marks: {} }));
     for (const item of fetched) b.items[item.id] = { ...item, added: b.items[item.id]?.added ?? item.added };
-    return fetched.length > 0;
+    for (const [idx, entry] of (input.add ?? []).entries()) {
+      const id = entry.id?.trim() || `guided:${companySlug}:${now.getTime()}:${idx}`;
+      b.items[id] = { id, company: companySlug, post: entry.post?.trim() || input.post?.trim() || 'guided-queue', source: 'guided', author_name: entry.author_name?.trim() || null, text: entry.text.slice(0, 1500), link: entry.link?.trim() || null, created_at: entry.created_at?.trim() || null, added: now.toISOString() };
+    }
+    if (input.mark_id) {
+      if (!b.items[input.mark_id]) throw new LinkError(`Company comment "${input.mark_id}" is not in the queue.`);
+      b.marks[input.mark_id] = { action: input.mark_action ?? 'done', time: now.toISOString() };
+    }
+    if (fetched.length > 0 || input.add?.length || input.mark_id) writeDoc(config, 'company-comments', b);
+    return b;
   });
   const pending = Object.values(board.items).filter((item) => (!page || item.company === companySlug) && !board.marks[item.id] && (!input.post || item.post === input.post.trim())).sort((a, b) => a.added.localeCompare(b.added));
   return {

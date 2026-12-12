@@ -88,7 +88,7 @@ test('API-ready mode routes company_post_publish strictly through Publish gate t
     'POST /rest/images': () => reply(200, { value: { uploadUrl: 'https://www.linkedin.com/dms-uploads/img1', image: 'urn:li:image:img1' } }),
     'PUT /dms-uploads/img1': () => reply(201, {}),
     'GET /rest/socialActions/': async () => {
-      await call(config, fakeLinkedIn().transport, 'company_comments_next', { company: 'northstar', mark_id: 'c0', mark_action: 'done' }, env);
+      await call(config, fakeLinkedIn().transport, 'company_comments_next', { company: 'northstar', mark_id: 'c0', mark_action: 'done' }, { LINKEN_ORG_SCOPES: '0' });
       return reply(200, { elements: [{ $URN: 'urn:li:comment:(urn:li:share:7000000000000000042,501)', actor: 'urn:li:person:abc', message: { text: 'Great benchmark.' }, created: { time: 1765411200000 } }] });
     },
     'GET /rest/organizationalEntityShareStatistics': (spec) => {
@@ -112,9 +112,11 @@ test('API-ready mode routes company_post_publish strictly through Publish gate t
   assert.equal((postSpec.json as { content?: { media?: { id?: string } } }).content?.media?.id, 'urn:li:image:img1');
   assert.equal(needsApproval(validateSpec(postSpec)), true, 'company_post_publish MUST require human Publish approval');
 
-  await call(config, linkedin.transport, 'company_comments_next', { company: 'northstar', add: [{ id: 'c0', text: 'Existing' }] }, { LINKEN_ORG_SCOPES: '0' });
+  await call(config, linkedin.transport, 'company_comments_next', { company: 'northstar', add: [{ id: 'c0', text: 'Existing' }, { id: 'c_keep', text: 'Keep on error' }] }, { LINKEN_ORG_SCOPES: '0' });
+  const badPostErr = await call(config, linkedin.transport, 'company_comments_next', { company: 'northstar', post: 'https://www.linkedin.com/posts/acme-update', mark_id: 'c_keep', mark_action: 'done' }, env);
+  assert.equal(badPostErr.isError, true);
   const comments = JSON.parse((await call(config, linkedin.transport, 'company_comments_next', { company: 'northstar' }, env)).content[0].text);
-  assert.deepEqual([comments.mode, comments.remaining, comments.items[0].text], ['api', 1, 'Great benchmark.']);
+  assert.deepEqual([comments.mode, comments.remaining, comments.items.map((i: { text: string }) => i.text)], ['api', 2, ['Keep on error', 'Great benchmark.']]);
 
   const analytics = JSON.parse((await call(config, linkedin.transport, 'company_analytics_sync', { company: 'northstar', start: '2026-12-01', end: '2026-12-08' }, env)).content[0].text);
   assert.deepEqual([analytics.mode, analytics.snapshot.followers, analytics.snapshot.impressions, analytics.snapshot.clicks, analytics.snapshot.engagement_rate], ['api', 1000, 4000, 150, 5.75]);
