@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { startUiServer } from '../src/ui.ts';
-import { WEEKLY_THREADS, badgeForGroupVerdict, buildWeeklyThread, canPublishCompany, canRunGroupAction, computeAdventureSwitch, computeCompanyDraftStats, formatCompanyPublishOutcome, nextAdventureByKey, syncThreadText } from '../ui/adventures23.js';
+import { WEEKLY_THREADS, badgeForGroupVerdict, buildWeeklyThread, canPublishCompany, canRunGroupAction, computeAdventureSwitch, computeCompanyDraftStats, createThreadDraftStore, formatCompanyPublishOutcome, nextAdventureByKey } from '../ui/adventures23.js';
 import { POST_URN, fakeLinkedIn, liveConfig } from './fake-linkedin.ts';
 
 test('Adventure Hub switching, Company draft/gate helpers, Group triage, and Weekly Threads work cleanly', () => {
@@ -18,9 +18,7 @@ test('Adventure Hub switching, Company draft/gate helpers, Group triage, and Wee
   const st = computeCompanyDraftStats('Local autonomy saves 14 ms on shopfloor cells.\nhttps://example.com #Robotics', ['local autonomy', 'open hardware']);
   assert.deepEqual([st.withinLimit, st.hookFitsFold, st.links, st.hashtags, st.zeroEmDash, st.matchedPillars], [true, true, 1, 1, true, ['local autonomy']]);
   assert.equal(computeCompanyDraftStats('Bad \u2014 dash').zeroEmDash, false);
-  for (const bad of [{ gateChecked: false, text: 'Hi', publishing: false, halted: false }, { gateChecked: true, text: ' ', publishing: false, halted: false }, { gateChecked: true, text: 'Hi', publishing: true, halted: false }, { gateChecked: true, text: 'Hi', publishing: false, halted: true }]) {
-    assert.equal(canPublishCompany(bad), false);
-  }
+  for (const bad of [{ gateChecked: false, text: 'Hi', publishing: false, halted: false }, { gateChecked: true, text: ' ', publishing: false, halted: false }, { gateChecked: true, text: 'Hi', publishing: true, halted: false }, { gateChecked: true, text: 'Hi', publishing: false, halted: true }]) assert.equal(canPublishCompany(bad), false);
   assert.equal(canPublishCompany({ gateChecked: true, text: 'Hi', publishing: false, halted: false }), true);
 
   assert.match(formatCompanyPublishOutcome({ queued: true, id: 'c-202', message: 'Pending review' }).text, /Queued \(202\): Pending review \[c-202\]/);
@@ -35,29 +33,30 @@ test('Adventure Hub switching, Company draft/gate helpers, Group triage, and Wee
   for (const day of ['mon', 'wed', 'fri'] as const) {
     assert.ok(WEEKLY_THREADS[day].tabLabel.length > 0);
     const built = buildWeeklyThread(day, { groupName: 'Colorado Builders', pillars: ['Robotics', 'Robotics', 'Open Proof'], focus: 'Demo Night' });
-    assert.match(built.text, /Colorado Builders/);
-    assert.match(built.text, /Spotlight: Demo Night/);
+    assert.match(built.text, /Colorado Builders/); assert.match(built.text, /Spotlight: Demo Night/);
     assert.deepEqual(built.tags, ['Robotics', 'Open Proof']);
-    assert.equal(/\u2014| \u2013 /.test(built.text), false);
-    assert.ok(built.checklist.length >= 3);
+    assert.equal(/\u2014| \u2013 /.test(built.text), false); assert.ok(built.checklist.length >= 3);
   }
-  assert.equal(syncThreadText('Custom opener\nTopics: Old', 'Generated', true, ['Open Proof'], 'Demo'), 'Custom opener\nSpotlight: Demo\nTopics: Open Proof');
-  assert.equal(syncThreadText('Custom opener', 'Generated', false, ['Open Proof']), 'Generated');
+  const ds = createThreadDraftStore();
+  const m1 = ds.get('b', 'mon'); m1.focus = 'Demo Night'; m1.pillars.add('Open Proof'); m1.text = 'Custom Mon opener\nSpotlight: Demo Night\nTopics: Local Builders | Warm Intros | Open Proof';
+  const w1 = ds.get('b', 'wed'); w1.focus = 'Pilot asks'; w1.pillars.delete('Hiring & Roles');
+  assert.match(ds.render('b', 'Builders', 'wed').text, /Spotlight: Pilot asks/);
+  assert.match(ds.render('f', 'Founders', 'mon').text, /Monday Welcome & Introductions \| Founders/);
+  const back = ds.render('b', 'Builders', 'mon');
+  assert.deepEqual([back.draft.focus, back.text.includes('Custom Mon opener'), back.text.includes('Demo Night'), back.text.includes('Open Proof')], ['Demo Night', true, true, true]);
+  ds.reset('b', 'mon');
+  assert.equal(ds.render('b', 'Builders', 'mon').draft.focus, '');
 });
 
 test('Adventures 2 & 3 UI hygiene, build-ui --check, and DOM a11y bindings pass cleanly', () => {
   const buildCheck = JSON.parse(execFileSync(process.execPath, ['tools/build-ui.ts', '--check'], { encoding: 'utf8' })) as { built: string[]; drifted: string[] };
   assert.ok(buildCheck.built.includes('adventures23.js') && buildCheck.drifted.length === 0);
-  for (const f of readdirSync(new URL('../ui/src/', import.meta.url)).filter((n) => n.endsWith('.ts'))) {
-    assert.equal(/from\s+['"]node:|import\s*\(\s*['"]node:/.test(readFileSync(new URL(`../ui/src/${f}`, import.meta.url), 'utf8')), false);
-  }
+  for (const f of readdirSync(new URL('../ui/src/', import.meta.url)).filter((n) => n.endsWith('.ts'))) assert.equal(/from\s+['"]node:|import\s*\(\s*['"]node:/.test(readFileSync(new URL(`../ui/src/${f}`, import.meta.url), 'utf8')), false);
   const html = readFileSync(new URL('../ui/index.html', import.meta.url), 'utf8');
   assert.match(html, /role="tablist"[^>]*aria-label="Adventure Hub"/);
   assert.match(html, /id="advTab1"[^>]*aria-selected="true"[^>]*aria-controls="advPanel1"/);
   assert.match(html, /id="advTab2"[^>]*aria-selected="false"[^>]*aria-controls="advPanel2"/);
-  for (const id of ['adventureHub', 'advPanel1', 'advPanel2', 'advPanel3', 'coPageSelect', 'coAnalyzeBtn', 'coPublishGateCheck', 'coPublishBtn', 'coCommentsList', 'coAnalyticsKpis', 'coSnapSaveBtn', 'grpSelect', 'grpCheckBtn', 'grpActionsRow', 'grpThreadTabs', 'grpThreadPreview', 'grpCopyThreadBtn']) {
-    assert.ok(html.includes(`id="${id}"`), `index.html contains #${id}`);
-  }
+  for (const id of ['adventureHub', 'advPanel1', 'advPanel2', 'advPanel3', 'coPageSelect', 'coAnalyzeBtn', 'coPublishGateCheck', 'coPublishBtn', 'coCommentsList', 'coAnalyticsKpis', 'coSnapSaveBtn', 'grpSelect', 'grpCheckBtn', 'grpActionsRow', 'grpThreadTabs', 'grpThreadPreview', 'grpCopyThreadBtn']) assert.ok(html.includes(`id="${id}"`), id);
 });
 
 test('Adventures 2 & 3 HUD endpoints serve /adventures23.js and drive Company + Group routes', async () => {

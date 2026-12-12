@@ -80,9 +80,21 @@ export function syncThreadText(current: string, generated: string, edited: boole
   if (!edited || !current.trim()) return generated;
   const body = current.split('\n').filter((l) => !l.startsWith('Topics: ') && !l.startsWith('Spotlight: '));
   while (body.length && !body[body.length - 1].trim()) body.pop();
-  if (focus?.trim()) body.push(`Spotlight: ${focus.trim()}`);
-  if (tags.length) body.push(`Topics: ${tags.join(' | ')}`);
-  return body.join('\n');
+  return [...body, ...(focus?.trim() ? [`Spotlight: ${focus.trim()}`] : []), ...(tags.length ? [`Topics: ${tags.join(' | ')}`] : [])].join('\n');
+}
+
+/** Manages per-(group, day) Weekly Thread drafts, Spotlight focus, and pillar tags cleanly across switches. */
+export function createThreadDraftStore() {
+  const store = new Map<string, { text?: string; focus: string; pillars: Set<string> }>();
+  const get = (group: string, day: ThreadDay) => { const k = `${group || 'default'}:${day}`; let d = store.get(k); if (!d) { d = { focus: '', pillars: new Set(WEEKLY_THREADS[day].defaultPillars) }; store.set(k, d); } return d; };
+  const render = (groupSlug: string, groupName: string | undefined, day: ThreadDay) => {
+    const d = get(groupSlug, day);
+    const built = buildWeeklyThread(day, { groupName, pillars: [...d.pillars], focus: d.focus });
+    const text = syncThreadText(d.text ?? '', built.text, d.text !== undefined, built.tags, d.focus);
+    if (d.text !== undefined) d.text = text;
+    return { draft: d, built, text };
+  };
+  return { get, render, reset: (group: string, day: ThreadDay) => store.delete(`${group || 'default'}:${day}`) };
 }
 
 function buildMiniRing(pct: number, label: string): SVGSVGElement {
@@ -93,13 +105,11 @@ function buildMiniRing(pct: number, label: string): SVGSVGElement {
   return svg;
 }
 const copyWithFeedback = async (btn: HTMLButtonElement, text: string, label: string) => {
-  if (!navigator.clipboard?.writeText || !text) btn.textContent = 'Copy Manually';
-  else { try { await navigator.clipboard.writeText(text); btn.textContent = 'Copied'; } catch { btn.textContent = 'Copy Failed'; } }
+  try { if (!navigator.clipboard?.writeText || !text) btn.textContent = 'Copy Manually'; else { await navigator.clipboard.writeText(text); btn.textContent = 'Copied'; } } catch { btn.textContent = 'Copy Failed'; }
   setTimeout(() => { btn.textContent = label; }, 1400);
 };
 const fillSelect = (id: string, rows: Array<[string, string]>, empty?: string) => {
-  const sel = byId(id) as HTMLSelectElement | null;
-  if (!sel) return;
+  const sel = byId(id) as HTMLSelectElement | null; if (!sel) return;
   const prev = sel.value; clearNode(sel);
   if (!rows.length && empty) sel.appendChild(el('option', { value: '', textContent: empty }));
   for (const [value, textContent] of rows) sel.appendChild(el('option', { value, textContent }));
@@ -111,8 +121,8 @@ export function createAdventures23(deps: Adventures23Deps): { bind: () => void; 
   let [activeAdv, savedAdv1Tab, globalMode, halted] = ['adv1' as AdventureId, 'all' as string | null, 'guided' as 'guided' | 'api', false];
   let [coPublishing, commentsLoaded, groupMode, groupBusy, activeDay] = [false, false, 'request' as 'request' | 'member', false, 'mon' as ThreadDay];
   let [pages, groups, pace, lastAnalytics, lastCheck] = [[] as CompanyPageView[], [] as GroupRuleView[], null as GroupPaceView | null, {} as Record<string, { latest?: CompanyAnalyticsLatest }>, null as GroupCheckResult | null];
-  const [selectedPillars, triageLog, threadDrafts] = [new Set<string>(WEEKLY_THREADS.mon.defaultPillars), [] as Array<{ name: string; mode: string; verdict: string; action: string }>, new Map<string, string>()];
-  const threadKey = () => `${curGroup()?.slug ?? 'default'}:${activeDay}`;
+  const [triageLog, drafts] = [[] as Array<{ name: string; mode: string; verdict: string; action: string }>, createThreadDraftStore()];
+  const curSlug = () => curGroup()?.slug ?? 'default';
 
   const curPage = () => pages.find((p) => p.slug === valOf('coPageSelect')) ?? pages[0] ?? null;
   const curGroup = () => groups.find((g) => g.slug === valOf('grpSelect')) ?? groups[0] ?? null;
@@ -201,19 +211,16 @@ export function createAdventures23(deps: Adventures23Deps): { bind: () => void; 
     }
     renderVerdictActions();
   };
-  const renderWeeklyThread = (force = false) => {
-    const [spec, g, goal, pBox, prev, chk, key] = [WEEKLY_THREADS[activeDay], curGroup(), byId('grpThreadGoal'), byId('grpThreadPillars'), byId('grpThreadPreview') as HTMLTextAreaElement | null, byId('grpThreadChecklist'), threadKey()];
+  const renderWeeklyThread = () => {
+    const [spec, g, goal, pBox, prev, chk, focusEl] = [WEEKLY_THREADS[activeDay], curGroup(), byId('grpThreadGoal'), byId('grpThreadPillars'), byId('grpThreadPreview') as HTMLTextAreaElement | null, byId('grpThreadChecklist'), byId('grpThreadFocus') as HTMLInputElement | null];
+    const { draft: d, built, text } = drafts.render(curSlug(), g?.name, activeDay);
     for (const btn of document.querySelectorAll('[data-thread-day]')) { const m = btn.getAttribute('data-thread-day') === activeDay; btn.classList.toggle('active', m); btn.setAttribute('aria-pressed', m ? 'true' : 'false'); }
     if (goal) goal.textContent = spec.goal;
-    if (pBox) { clearNode(pBox); for (const p of [...new Set([...(g?.community ?? []), ...(g?.mission ?? []), ...DEFAULT_PILLAR_POOL])].slice(0, 7)) { const on = selectedPillars.has(p); pBox.appendChild(el('button', { className: on ? 'pillar-chip active' : 'pillar-chip', type: 'button', 'aria-pressed': on ? 'true' : 'false', textContent: p, onClick: () => { if (selectedPillars.has(p)) selectedPillars.delete(p); else selectedPillars.add(p); renderWeeklyThread(); } })); } }
-    const built = buildWeeklyThread(activeDay, { groupName: g?.name, pillars: [...selectedPillars], focus: valOf('grpThreadFocus') });
-    const saved = force ? undefined : threadDrafts.get(key);
-    const nextText = syncThreadText(saved ?? '', built.text, Boolean(saved), built.tags, valOf('grpThreadFocus'));
-    if (prev) prev.value = nextText;
-    if (saved) threadDrafts.set(key, nextText);
+    if (focusEl && focusEl.value !== d.focus) focusEl.value = d.focus;
+    if (pBox) { clearNode(pBox); for (const p of [...new Set([...(g?.community ?? []), ...(g?.mission ?? []), ...DEFAULT_PILLAR_POOL])].slice(0, 7)) { const on = d.pillars.has(p); pBox.appendChild(el('button', { className: on ? 'pillar-chip active' : 'pillar-chip', type: 'button', 'aria-pressed': on ? 'true' : 'false', textContent: p, onClick: () => { if (d.pillars.has(p)) d.pillars.delete(p); else d.pillars.add(p); renderWeeklyThread(); } })); } }
+    if (prev) prev.value = text;
     if (chk) { clearNode(chk); for (const item of built.checklist) chk.appendChild(el('label', { className: 'check-item' }, el('input', { type: 'checkbox' }), el('span', { textContent: item }))); }
   };
-  const setDayPillars = (d: ThreadDay) => { activeDay = d; selectedPillars.clear(); for (const p of WEEKLY_THREADS[d].defaultPillars) selectedPillars.add(p); renderWeeklyThread(); };
   const setGroupMode = (mode: 'request' | 'member') => { groupMode = mode; for (const [id, m] of [['grpModeReqBtn', 'request'], ['grpModeMemBtn', 'member']] as const) { byId(id)?.classList.toggle('active', mode === m); byId(id)?.setAttribute('aria-pressed', mode === m ? 'true' : 'false'); } renderVerdictActions(); };
   const activateAdventure = (next: AdventureId, moveFocus = false) => {
     const plan = computeAdventureSwitch(activeAdv, next, document.querySelector('[data-tab-target].active')?.getAttribute('data-tab-target') ?? null, savedAdv1Tab);
@@ -277,20 +284,20 @@ export function createAdventures23(deps: Adventures23Deps): { bind: () => void; 
     const drills = byId('grpDrillsBar');
     if (drills) { clearNode(drills); for (const d of GROUP_DRILLS) drills.appendChild(el('button', { className: 'btn-secondary', type: 'button', textContent: d.label, onClick: () => { setGroupMode(d.mode); lastCheck = null; const vc = byId('grpVerdictCard'); if (vc) { clearNode(vc); vc.appendChild(el('div', { className: 'muted', textContent: 'Sample loaded. Click Check Card.' })); } ['grpCandName', 'grpCandHeadline', 'grpCandCompany', 'grpCandLocation', 'grpCandMutuals', 'grpCandNote', 'grpCandUrl'].forEach((id, i) => { const n = byId(id) as HTMLInputElement | null; if (n) n.value = d.vals[i]; }); } })); }
     on('grpCheckBtn', 'click', () => safeAct('grpStatus', async () => {
-      const mutRaw = valOf('grpCandMutuals').trim();
-      const res = await postJson<GroupCheckResult>('/api/groups/check', { group: curGroup()?.slug, mode: groupMode, name: valOf('grpCandName') || undefined, headline: valOf('grpCandHeadline'), company: valOf('grpCandCompany') || undefined, location: valOf('grpCandLocation') || undefined, note: valOf('grpCandNote') || undefined, url: valOf('grpCandUrl') || undefined, mutuals: mutRaw ? parseCountInput(mutRaw, 'Mutuals') : undefined });
+      const mut = valOf('grpCandMutuals').trim();
+      const res = await postJson<GroupCheckResult>('/api/groups/check', { group: curGroup()?.slug, mode: groupMode, name: valOf('grpCandName') || undefined, headline: valOf('grpCandHeadline'), company: valOf('grpCandCompany') || undefined, location: valOf('grpCandLocation') || undefined, note: valOf('grpCandNote') || undefined, url: valOf('grpCandUrl') || undefined, mutuals: mut ? parseCountInput(mut, 'Mutuals') : undefined });
       lastCheck = res; const gst = byId('grpStatus'); if (gst) gst.textContent = '';
       const [card, b, hits] = [byId('grpVerdictCard'), badgeForGroupVerdict(res.verdict), [...res.community_hits, ...res.place_hits, ...res.mission_hits, ...res.sales_hits, ...res.spam_hits]];
       if (card) { clearNode(card); card.append(el('div', { className: 'panel-head' }, el('span', { className: badgeClass(b.level), textContent: b.label }), el('span', { className: 'pill', textContent: res.pace_ok ? `Cap OK (${res.remaining_today} left)` : 'Cap Reached' })), el('div', { className: 'muted', textContent: res.reason })); if (hits.length) card.appendChild(el('div', { className: 'btn-row' }, ...hits.map((h) => el('span', { className: 'pill', textContent: h })))); }
       renderVerdictActions(); deps.audio.playChime(b.level === 'ok' ? 'chime' : b.level === 'danger' ? 'hit' : 'warn');
     }));
     on('grpHaltBtn', 'click', () => safeAct('grpStatus', async () => { await postJson('/api/groups/mark', { group: curGroup()?.slug || 'default', mode: groupMode, action: 'warning', note: 'Manual Group Halt Guard activated in HUD' }); deps.audio.playChime('warn'); deps.showXpToast('HALT ACTIVE'); await deps.refreshAll(); }));
-    for (const btn of document.querySelectorAll('[data-thread-day]')) btn.addEventListener('click', () => { const d = btn.getAttribute('data-thread-day') as ThreadDay; if (d in WEEKLY_THREADS) setDayPillars(d); });
-    on('grpThreadPreview', 'input', () => { threadDrafts.set(threadKey(), valOf('grpThreadPreview')); });
-    on('grpThreadFocus', 'input', () => renderWeeklyThread());
+    for (const btn of document.querySelectorAll('[data-thread-day]')) btn.addEventListener('click', () => { const d = btn.getAttribute('data-thread-day') as ThreadDay; if (d in WEEKLY_THREADS) { activeDay = d; renderWeeklyThread(); } });
+    on('grpThreadPreview', 'input', () => { drafts.get(curSlug(), activeDay).text = valOf('grpThreadPreview'); });
+    on('grpThreadFocus', 'input', () => { drafts.get(curSlug(), activeDay).focus = valOf('grpThreadFocus'); renderWeeklyThread(); });
     on('grpCopyThreadBtn', 'click', () => { const b = byId('grpCopyThreadBtn') as HTMLButtonElement | null; if (b) void copyWithFeedback(b, valOf('grpThreadPreview'), 'Copy Thread'); });
-    on('grpResetThreadBtn', 'click', () => { const f = byId('grpThreadFocus') as HTMLInputElement | null; if (f) f.value = ''; threadDrafts.delete(threadKey()); selectedPillars.clear(); for (const p of WEEKLY_THREADS[activeDay].defaultPillars) selectedPillars.add(p); renderWeeklyThread(true); });
-    renderWeeklyThread(true);
+    on('grpResetThreadBtn', 'click', () => { drafts.reset(curSlug(), activeDay); renderWeeklyThread(); });
+    renderWeeklyThread();
   };
   return { bind, render };
 }
