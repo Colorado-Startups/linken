@@ -1,20 +1,20 @@
 # Set up Linken
 
-Local-first macOS setup (Keychain + trusted helper). You use your own LinkedIn app or token under LinkedIn's API Terms. Not affiliated with LinkedIn or Anthropic.
+Local-first macOS and Linux setup (Keychain / Secret Service + trusted helper). You use your own LinkedIn app or token under LinkedIn's API Terms. Not affiliated with LinkedIn or Anthropic.
 
 ```mermaid
 flowchart LR
-  I[install + ./install.sh] --> A[LinkedIn app + products] --> T[token] --> K[linken-token → Keychain] --> H[8 AI host configs / .mcpb] --> S[linken_status ✅]
+  I[install + ./install.sh] --> A[LinkedIn app + products] --> T[token] --> K[linken-token -> Keychain / Linux secret] --> H[8 AI host configs / .mcpb] --> S[linken_status]
 ```
 
 | Step | Do |
 | --- | --- |
 | 1. Install | Node 26 or newer. `git clone https://github.com/Colorado-Startups/linken && cd linken && npm ci` |
-| 2. Install the helper | `./install.sh` (installs to `~/.local`, supporting Homebrew, nvm, and Volta with zero `sudo`). Add `sudo ./install.sh --hardened` for a shared root-owned `/usr/local` install, or `npm run bundle:plugin` for the universal `.mcpb` / Agent Plugins 1.0.0 bundle (`dist/`) |
+| 2. Install the helper | `./install.sh` (works on macOS and Linux, installing to `~/.local` with zero `sudo` and supporting Homebrew, nvm, and Volta). Add `sudo ./install.sh --hardened` for a shared root-owned `/usr/local` install, or `npm run bundle:plugin` for the universal `.mcpb` / Agent Plugins 1.0.0 bundle (`dist/`) |
 | 3. Create a LinkedIn app | In the [LinkedIn Developer Portal](https://www.linkedin.com/developers/apps), create an app named without "LinkedIn" or "In", linked to a Page you administer. Pick the Page by its URL before saving |
 | 4. Add products | On the app's Products tab, add **Share on LinkedIn** and **Sign In with LinkedIn using OpenID Connect** (or **Community Management API** if vetted; `r_basicprofile` tokens resolve via automatic `/v2/userinfo` `403` -> `/rest/me` fallback) |
 | 5. Make a token | Developer Portal, Token Generator: pick `openid profile w_member_social`, then generate. Self-serve tokens last 60 days, with no refresh; repeat steps 5 and 6 to renew |
-| 6. Store it | `linken-token`: paste the token in the hidden dialog. It saves to macOS Keychain as `linken-linkedin` |
+| 6. Store it | `linken-token`: on macOS saves to Keychain as `linken-linkedin`; on Linux stores via `secret-tool` when available or in `${XDG_CONFIG_HOME:-$HOME/.config}/linken/token` (`chmod 600`, no symlinks). Run `linken-token --read` inside `LINKEN_HELPER_CMD` to supply the token |
 | 7. Add to your AI host | Follow one verified recipe (Devin, Claude, Antigravity, Zed, OpenCode, Goose, Ollama, M365 Copilot) in [Add Linken to your AI host](setup-hosts.md) |
 | 8. Check | Call `linken_status` (warns automatically 7 days before expiry) and `npx linken ui` for the sunlit Lightbringer's Realm HUD. Rehearse with `LINKEN_DRY_RUN=1` first |
 

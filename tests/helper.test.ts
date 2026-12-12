@@ -277,9 +277,37 @@ test('askHuman runs /usr/bin/osascript without a shell or the token, and only "P
       calls.push([file, args, options]);
       done(error, stdout);
     };
-    assert.equal(await askHuman(['-e', 'script', 'message', 'title'], fake as never), expected, JSON.stringify(stdout));
+    assert.equal(await askHuman(['-e', 'script', 'message', 'title'], fake as never, { platform: 'darwin' }), expected, JSON.stringify(stdout));
     assert.deepEqual(calls, [['/usr/bin/osascript', ['-e', 'script', 'message', 'title'], { env: {}, timeout: 130_000 }]]);
   }
+});
+
+test('askHuman on Linux uses zenity --question --default-cancel or kdialog, never leaks token in env', async () => {
+  const calls: unknown[][] = [];
+  const fake = (out: string, err: Error | null = null) => (f: string, a: string[], o: unknown, cb: (e: Error | null, s: string) => void) => {
+    calls.push([f, a, o]);
+    cb(err, out);
+  };
+  const env = { DISPLAY: ':0', HOME: '/home/u', LINKEDIN_ACCESS_TOKEN: TOKEN, SECRET: 'nope' };
+  assert.equal(await askHuman(['-e', 's', 'Body', 'Title'], fake('') as never, { platform: 'linux', env, hasFile: (p: string) => p === '/usr/bin/zenity' }), true);
+  assert.deepEqual(calls[0], [
+    '/usr/bin/zenity',
+    ['--question', '--default-cancel', '--no-markup', '--title', 'Title', '--text', 'Body', '--ok-label=Publish', '--cancel-label=Cancel', '--timeout=120'],
+    { env: { DISPLAY: ':0', HOME: '/home/u' }, timeout: 130_000 },
+  ]);
+  assert.equal(await askHuman(['-e', 's', 'Body', 'Title'], fake('', new Error('cancel')) as never, { platform: 'linux', env, hasFile: (p: string) => p === '/usr/bin/zenity' }), false);
+
+  const kOpt = { platform: 'linux', env: { WAYLAND_DISPLAY: 'wayland-0', LINKEDIN_ACCESS_TOKEN: TOKEN }, hasFile: (p: string) => p === '/usr/bin/kdialog' };
+  assert.equal(await askHuman(['-e', 's', 'Body', 'Title'], fake('PUBLISH\n') as never, kOpt), true);
+  assert.equal((calls[2][1] as string[])[2], '--inputbox');
+  assert.equal(await askHuman(['-e', 's', 'Body', 'Title'], fake('\n') as never, kOpt), false, 'Enter alone aborts');
+});
+
+test('askHuman on Linux falls back to /dev/tty PUBLISH confirmation without GUI display', async () => {
+  const args = ['-e', 's', 'Body', 'Title'];
+  assert.equal(await askHuman(args, undefined, { platform: 'linux', env: {}, promptTty: async () => true }), true);
+  assert.equal(await askHuman(args, undefined, { platform: 'linux', env: {}, promptTty: async () => false }), false);
+  assert.equal(await askHuman(args, undefined, { platform: 'linux', env: {}, ttyPath: '/nonexistent/linken-tty-test' }), false);
 });
 
 test('not approved: exit 3, {"error":"not approved"}, and nothing is sent', async () => {

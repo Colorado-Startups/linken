@@ -15,6 +15,9 @@
 export const EXIT = { sent: 0, refused: 2, notApproved: 3, noToken: 4, network: 5 };
 
 const OSASCRIPT = '/usr/bin/osascript';
+const ZENITY_PATHS = ['/usr/bin/zenity', '/usr/local/bin/zenity', '/bin/zenity'];
+const KDIALOG_PATHS = ['/usr/bin/kdialog', '/usr/local/bin/kdialog', '/bin/kdialog'];
+const DISPLAY_ENV = ['DISPLAY', 'WAYLAND_DISPLAY', 'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS', 'HOME', 'LANG', 'LC_ALL'];
 const SPEC_FIELDS = ['method', 'url', 'headers', 'json', 'file'];
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
 /** The only hosts the token may go to. */
@@ -193,20 +196,99 @@ function answeredYes(ask, ms) {
   });
 }
 
-/**
- * Shows the dialog and resolves true only when the member clicked Publish. Cancel, a timeout, a missing osascript, no
- * Node, or any error is no. osascript runs by absolute path, without a shell, and without the token in its environment.
- */
-export function askHuman(args, run = builtin('node:child_process')?.execFile) {
+function isExecutable(path) {
+  try {
+    const fs = builtin('node:fs');
+    if (!fs) return false;
+    fs.accessSync(path, fs.constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function linuxDisplayEnv(env) {
+  const out = {};
+  for (const key of DISPLAY_ENV) {
+    if (typeof env?.[key] === 'string' && env[key] !== '') out[key] = env[key];
+  }
+  return out;
+}
+
+function execApproval(run, file, args, env, check) {
   return new Promise((resolve) => {
     try {
-      run(OSASCRIPT, args, { env: {}, timeout: 130_000 }, (error, stdout) => {
-        resolve(!error && String(stdout).trim() === 'Publish');
-      });
+      run(file, args, { env, timeout: APPROVE_MS }, (error, stdout) => resolve(Boolean(check(error, stdout))));
     } catch {
       resolve(false);
     }
   });
+}
+
+function promptTty(title, message, ttyPath = '/dev/tty', timeoutMs = DIALOG_TIMEOUT_S * 1000) {
+  return new Promise((resolve) => {
+    const fs = builtin('node:fs');
+    if (!fs) return resolve(false);
+    let fd;
+    try {
+      fd = fs.openSync(ttyPath, 'r+');
+      fs.writeSync(fd, `\n${title}\n${message}\n\nType PUBLISH to send (Enter or anything else cancels): `);
+    } catch {
+      if (fd !== undefined) try { fs.closeSync(fd); } catch {}
+      return resolve(false);
+    }
+    let settled = false;
+    let line = '';
+    const stream = fs.createReadStream(null, { fd, autoClose: false, encoding: 'utf8' });
+    const finish = (yes) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      stream.destroy();
+      try { fs.closeSync(fd); } catch {}
+      resolve(yes);
+    };
+    const timer = setTimeout(() => finish(false), timeoutMs);
+    stream.on('data', (chunk) => {
+      line += chunk;
+      const nl = line.indexOf('\n');
+      if (nl >= 0) finish(line.slice(0, nl).replace(/\r$/, '') === 'PUBLISH');
+      else if (line.length > 64) finish(false);
+    });
+    stream.on('end', () => finish(false));
+    stream.on('error', () => finish(false));
+  });
+}
+
+/**
+ * Shows the dialog and resolves true only on human Publish approval. On macOS it runs /usr/bin/osascript; on Linux it
+ * uses zenity or kdialog when a GUI display is set (Cancel/empty default), or interactive /dev/tty PUBLISH confirmation.
+ */
+export function askHuman(args, run = builtin('node:child_process')?.execFile, opts = {}) {
+  const platform = opts.platform ?? globalThis.process?.platform;
+  if (platform === 'darwin') {
+    return execApproval(run, OSASCRIPT, args, {}, (error, stdout) => !error && String(stdout).trim() === 'Publish');
+  }
+  if (platform !== 'linux') return Promise.resolve(false);
+  const env = opts.env ?? globalThis.process?.env ?? {};
+  const title = String(args?.[3] ?? DIALOG_TITLE);
+  const message = String(args?.[2] ?? '');
+  const hasFile = opts.hasFile ?? isExecutable;
+  if (env.DISPLAY || env.WAYLAND_DISPLAY) {
+    const zenity = ZENITY_PATHS.find((path) => hasFile(path));
+    if (zenity) {
+      const zArgs = ['--question', '--default-cancel', '--no-markup', '--title', title, '--text', message, '--ok-label=Publish', '--cancel-label=Cancel', `--timeout=${DIALOG_TIMEOUT_S}`];
+      return execApproval(run, zenity, zArgs, linuxDisplayEnv(env), (error) => !error);
+    }
+    const kdialog = KDIALOG_PATHS.find((path) => hasFile(path));
+    if (kdialog) {
+      // KDE kdialog --yesno has no --defaultno flag and defaults to Yes, so --inputbox requiring PUBLISH enforces Cancel by default.
+      const kArgs = ['--title', title, '--inputbox', `${message}\n\nType PUBLISH to send (Enter or Cancel aborts):`, ''];
+      return execApproval(run, kdialog, kArgs, linuxDisplayEnv(env), (error, stdout) => !error && String(stdout).trim() === 'PUBLISH');
+    }
+  }
+  const ttyApprove = opts.promptTty ?? promptTty;
+  return Promise.resolve().then(() => ttyApprove(title, message, opts.ttyPath, opts.timeoutMs)).catch(() => false);
 }
 
 /** A value with every occurrence of the token replaced, in strings and keys at any depth. */
