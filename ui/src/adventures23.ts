@@ -109,9 +109,10 @@ const fillSelect = (id: string, rows: Array<[string, string]>, empty?: string) =
 /** Wires Adventure Hub switching, Adventure 2 Company Page HUD, and Adventure 3 Group Citadel HUD. */
 export function createAdventures23(deps: Adventures23Deps): { bind: () => void; render: (opts?: { halted?: boolean }) => Promise<void> } {
   let [activeAdv, savedAdv1Tab, globalMode, halted] = ['adv1' as AdventureId, 'all' as string | null, 'guided' as 'guided' | 'api', false];
-  let [coPublishing, commentsLoaded, groupMode, groupBusy, activeDay, threadEdited] = [false, false, 'request' as 'request' | 'member', false, 'mon' as ThreadDay, false];
+  let [coPublishing, commentsLoaded, groupMode, groupBusy, activeDay] = [false, false, 'request' as 'request' | 'member', false, 'mon' as ThreadDay];
   let [pages, groups, pace, lastAnalytics, lastCheck] = [[] as CompanyPageView[], [] as GroupRuleView[], null as GroupPaceView | null, {} as Record<string, { latest?: CompanyAnalyticsLatest }>, null as GroupCheckResult | null];
-  const [selectedPillars, triageLog] = [new Set<string>(WEEKLY_THREADS.mon.defaultPillars), [] as Array<{ name: string; mode: string; verdict: string; action: string }>];
+  const [selectedPillars, triageLog, threadDrafts] = [new Set<string>(WEEKLY_THREADS.mon.defaultPillars), [] as Array<{ name: string; mode: string; verdict: string; action: string }>, new Map<string, string>()];
+  const threadKey = () => `${curGroup()?.slug ?? 'default'}:${activeDay}`;
 
   const curPage = () => pages.find((p) => p.slug === valOf('coPageSelect')) ?? pages[0] ?? null;
   const curGroup = () => groups.find((g) => g.slug === valOf('grpSelect')) ?? groups[0] ?? null;
@@ -201,15 +202,18 @@ export function createAdventures23(deps: Adventures23Deps): { bind: () => void; 
     renderVerdictActions();
   };
   const renderWeeklyThread = (force = false) => {
-    const [spec, g, goal, pBox, prev, chk] = [WEEKLY_THREADS[activeDay], curGroup(), byId('grpThreadGoal'), byId('grpThreadPillars'), byId('grpThreadPreview') as HTMLTextAreaElement | null, byId('grpThreadChecklist')];
+    const [spec, g, goal, pBox, prev, chk, key] = [WEEKLY_THREADS[activeDay], curGroup(), byId('grpThreadGoal'), byId('grpThreadPillars'), byId('grpThreadPreview') as HTMLTextAreaElement | null, byId('grpThreadChecklist'), threadKey()];
     for (const btn of document.querySelectorAll('[data-thread-day]')) { const m = btn.getAttribute('data-thread-day') === activeDay; btn.classList.toggle('active', m); btn.setAttribute('aria-pressed', m ? 'true' : 'false'); }
     if (goal) goal.textContent = spec.goal;
     if (pBox) { clearNode(pBox); for (const p of [...new Set([...(g?.community ?? []), ...(g?.mission ?? []), ...DEFAULT_PILLAR_POOL])].slice(0, 7)) { const on = selectedPillars.has(p); pBox.appendChild(el('button', { className: on ? 'pillar-chip active' : 'pillar-chip', type: 'button', 'aria-pressed': on ? 'true' : 'false', textContent: p, onClick: () => { if (selectedPillars.has(p)) selectedPillars.delete(p); else selectedPillars.add(p); renderWeeklyThread(); } })); } }
     const built = buildWeeklyThread(activeDay, { groupName: g?.name, pillars: [...selectedPillars], focus: valOf('grpThreadFocus') });
-    if (prev) prev.value = syncThreadText(prev.value, built.text, threadEdited && !force, built.tags, valOf('grpThreadFocus'));
+    const saved = force ? undefined : threadDrafts.get(key);
+    const nextText = syncThreadText(saved ?? '', built.text, Boolean(saved), built.tags, valOf('grpThreadFocus'));
+    if (prev) prev.value = nextText;
+    if (saved) threadDrafts.set(key, nextText);
     if (chk) { clearNode(chk); for (const item of built.checklist) chk.appendChild(el('label', { className: 'check-item' }, el('input', { type: 'checkbox' }), el('span', { textContent: item }))); }
   };
-  const setDayPillars = (d: ThreadDay) => { activeDay = d; threadEdited = false; selectedPillars.clear(); for (const p of WEEKLY_THREADS[d].defaultPillars) selectedPillars.add(p); renderWeeklyThread(true); };
+  const setDayPillars = (d: ThreadDay) => { activeDay = d; selectedPillars.clear(); for (const p of WEEKLY_THREADS[d].defaultPillars) selectedPillars.add(p); renderWeeklyThread(); };
   const setGroupMode = (mode: 'request' | 'member') => { groupMode = mode; for (const [id, m] of [['grpModeReqBtn', 'request'], ['grpModeMemBtn', 'member']] as const) { byId(id)?.classList.toggle('active', mode === m); byId(id)?.setAttribute('aria-pressed', mode === m ? 'true' : 'false'); } renderVerdictActions(); };
   const activateAdventure = (next: AdventureId, moveFocus = false) => {
     const plan = computeAdventureSwitch(activeAdv, next, document.querySelector('[data-tab-target].active')?.getAttribute('data-tab-target') ?? null, savedAdv1Tab);
@@ -282,10 +286,10 @@ export function createAdventures23(deps: Adventures23Deps): { bind: () => void; 
     }));
     on('grpHaltBtn', 'click', () => safeAct('grpStatus', async () => { await postJson('/api/groups/mark', { group: curGroup()?.slug || 'default', mode: groupMode, action: 'warning', note: 'Manual Group Halt Guard activated in HUD' }); deps.audio.playChime('warn'); deps.showXpToast('HALT ACTIVE'); await deps.refreshAll(); }));
     for (const btn of document.querySelectorAll('[data-thread-day]')) btn.addEventListener('click', () => { const d = btn.getAttribute('data-thread-day') as ThreadDay; if (d in WEEKLY_THREADS) setDayPillars(d); });
-    on('grpThreadPreview', 'input', () => { threadEdited = true; });
-    on('grpThreadFocus', 'input', renderWeeklyThread);
+    on('grpThreadPreview', 'input', () => { threadDrafts.set(threadKey(), valOf('grpThreadPreview')); });
+    on('grpThreadFocus', 'input', () => renderWeeklyThread());
     on('grpCopyThreadBtn', 'click', () => { const b = byId('grpCopyThreadBtn') as HTMLButtonElement | null; if (b) void copyWithFeedback(b, valOf('grpThreadPreview'), 'Copy Thread'); });
-    on('grpResetThreadBtn', 'click', () => { const f = byId('grpThreadFocus') as HTMLInputElement | null; if (f) f.value = ''; setDayPillars(activeDay); });
+    on('grpResetThreadBtn', 'click', () => { const f = byId('grpThreadFocus') as HTMLInputElement | null; if (f) f.value = ''; threadDrafts.delete(threadKey()); selectedPillars.clear(); for (const p of WEEKLY_THREADS[activeDay].defaultPillars) selectedPillars.add(p); renderWeeklyThread(true); });
     renderWeeklyThread(true);
   };
   return { bind, render };
