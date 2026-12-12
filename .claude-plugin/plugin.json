@@ -13,7 +13,7 @@
       "command": "/bin/sh",
       "args": ["${CLAUDE_PLUGIN_ROOT}/plugin/run.sh", "${CLAUDE_PLUGIN_ROOT}", "${CLAUDE_PLUGIN_DATA}"],
       "env": {
-        "LINKEN_HELPER_CMD": "[\"/bin/sh\",\"-c\",\"LINKEDIN_ACCESS_TOKEN=\\\"$(/usr/bin/security find-generic-password -s linken-linkedin -w)\\\" exec /usr/local/bin/linken-linkedin\"]",
+        "LINKEN_HELPER_CMD": "[\"/bin/sh\",\"-c\",\"LINKEDIN_ACCESS_TOKEN=\\\"$(/usr/bin/security find-generic-password -s linken-linkedin -w)\\\" exec \\\"$(command -v linken-linkedin || ([ -x \\\"$HOME/.local/bin/linken-linkedin\\\" ] && printf %s \\\"$HOME/.local/bin/linken-linkedin\\\") || printf %s /usr/local/bin/linken-linkedin)\\\"\"]",
         "LINKEN_MCP_SKILLS": "0"
       }
     }
