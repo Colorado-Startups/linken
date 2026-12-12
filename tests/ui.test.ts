@@ -40,6 +40,7 @@ test('UI HUD serves HTML under strict CSP, enforces asset traversal boundaries, 
       ['/dom.js', 'application/javascript'],
       ['/map.js', 'application/javascript'],
       ['/adventure1.js', 'application/javascript'],
+      ['/adventures23.js', 'application/javascript'],
       ['/game.js', 'application/javascript'],
       ['/audio.js', 'application/javascript'],
     ]) {
@@ -271,6 +272,7 @@ test('all ui/*.{html,css,js} files enforce zero HTML sinks, strict CSP, and zero
   assert.ok(files.includes('dom.js'));
   assert.ok(files.includes('map.js'));
   assert.ok(files.includes('adventure1.js'));
+  assert.ok(files.includes('adventures23.js'));
   assert.ok(files.includes('game.js'));
   assert.ok(files.includes('audio.js'));
   for (const name of files) {

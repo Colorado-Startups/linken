@@ -91,8 +91,9 @@ export function renderHeroHeader(game: GameHeaderState): void {
   if (titleEl) titleEl.textContent = `Lv ${hero.level ?? 1} ${hero.title || 'Spark'}`;
   const xpPill = byId('heroXpPill');
   if (xpPill) xpPill.textContent = `${hero.xp ?? 0} / ${hero.nextLevelXp ?? 100} XP`;
+  const xpPct = Math.max(0, Math.min(100, Number.isFinite(Number(hero.levelProgressPct)) ? Math.round(Number(hero.levelProgressPct)) : 0));
   const xpBar = byId('heroXpBar');
-  if (xpBar) xpBar.style.width = `${Math.max(4, Math.min(100, Number(hero.levelProgressPct ?? 0)))}%`;
+  if (xpBar) { xpBar.style.width = `${Math.max(4, xpPct)}%`; xpBar.parentElement?.setAttribute('aria-valuenow', String(xpPct)); }
   const heartsPill = byId('rpgHeartsPill');
   if (heartsPill) heartsPill.textContent = `${heartIcons} · Flame ${cadence.beacons ?? 0}/${cadence.targetMax ?? 4}`;
   const goldenPill = byId('goldenHourPill');
@@ -101,7 +102,7 @@ export function renderHeroHeader(game: GameHeaderState): void {
     goldenPill.className = badgeClass(golden.active ? 'ok' : 'warn');
   }
   const select = byId('heroClassSelect');
-  if (select instanceof HTMLSelectElement && Array.isArray(game.heroClasses)) {
+  if (typeof HTMLSelectElement !== 'undefined' && select instanceof HTMLSelectElement && Array.isArray(game.heroClasses)) {
     if (select.options.length === 0) {
       for (const cls of game.heroClasses) {
         select.appendChild(el('option', { value: cls.id, textContent: `${cls.name} (${cls.focusStat})` }));
