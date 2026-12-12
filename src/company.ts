@@ -15,17 +15,14 @@ type Env = Record<string, string | undefined>;
 export type CompanyMode = 'guided' | 'api';
 export interface CompanyPage { slug: string; name: string; urn: string; pillars?: string[]; hashtags?: string[]; mode?: CompanyMode; url?: string }
 interface CompanyFileConfig { orgScopesActive?: boolean; scopes?: string[]; pages: CompanyPage[] }
-export interface CompanyCommentItem { id: string; company: string; post: string; source: 'api' | 'guided'; author_name: string | null; text: string; link: string | null; created_at: string | null; added: string }
-interface CompanyCommentsBoard { items: Record<string, CompanyCommentItem>; marks: Record<string, { action: 'done' | 'skip' | 'hide'; time: string }> }
-export interface CompanyAnalyticsSnapshot { recorded_at: string; source: 'api' | 'guided'; urn: string | null; post?: string; period?: string; followers?: number; impressions?: number; clicks?: number; reactions?: number; comments?: number; shares?: number; engagement_rate?: number; note?: string }
+interface CompanyCommentsBoard {
+  items: Record<string, { id: string; company: string; post: string; source: 'api' | 'guided'; author_name: string | null; text: string; link: string | null; created_at: string | null; added: string }>;
+  marks: Record<string, { action: 'done' | 'skip' | 'hide'; time: string }>;
+}
+interface CompanyAnalyticsSnapshot { recorded_at: string; source: 'api' | 'guided'; urn: string | null; post?: string; period?: string; followers?: number; impressions?: number; clicks?: number; reactions?: number; comments?: number; shares?: number; engagement_rate?: number; note?: string }
 interface CompanyAnalyticsStore { [key: string]: { latest: CompanyAnalyticsSnapshot; history: CompanyAnalyticsSnapshot[] } }
 interface CompanyPostRecord { time: string; company: string; urn: string; post_urn: string; url: string; chars: number }
-export interface CompanyDeps {
-  server: McpServer; config: Config; transport: Transport; env: Env;
-  run?: (env: Env, work: () => Promise<Record<string, unknown>>) => Promise<CallToolResult>;
-  schemaOf?: <S extends z.ZodType>(name: string, schema: S | (() => S)) => S;
-  beforePublish?: (input: Record<string, unknown>) => Promise<Record<string, unknown>>; mediaStat?: Config['mediaStat'];
-}
+export interface CompanyDeps { server: McpServer; config: Config; transport: Transport; env: Env; run?: (env: Env, work: () => Promise<Record<string, unknown>>) => Promise<CallToolResult>; schemaOf?: <S extends z.ZodType>(name: string, schema: S | (() => S)) => S; beforePublish?: (input: Record<string, unknown>) => Promise<Record<string, unknown>>; mediaStat?: Config['mediaStat'] }
 
 const ORG_URN_RE = /^urn:li:organization:\d+$/;
 const POST_URN_RE = /urn:li:(share|ugcPost|activity):(\d+)/;
@@ -36,11 +33,9 @@ const TOKEN_IN_SERVER_ENV = "LINKEDIN_ACCESS_TOKEN is set in the Linken server's
 const localSchemas = new Map<string, z.ZodType>();
 
 function defaultSchemaOf<S extends z.ZodType>(name: string, schema: S | (() => S)): S {
-  if (typeof schema !== 'function') return schema;
-  if (!localSchemas.has(name)) localSchemas.set(name, schema());
-  return localSchemas.get(name) as S;
+  if (typeof schema === 'function' && !localSchemas.has(name)) localSchemas.set(name, schema());
+  return typeof schema === 'function' ? (localSchemas.get(name) as S) : schema;
 }
-
 async function defaultRun(env: Env, work: () => Promise<Record<string, unknown>>): Promise<CallToolResult> {
   try {
     if (env.LINKEDIN_ACCESS_TOKEN) throw new LinkError(TOKEN_IN_SERVER_ENV, undefined, 'TOKEN_IN_ENV');
@@ -260,7 +255,7 @@ export async function companyCommentsNext(
   const { active, page, mode } = loadContext(config, env, input.company, undefined, input.mode);
   const companySlug = page?.slug ?? 'default';
   const warnings: { endpoint: string; status: number; message: string }[] = [];
-  const fetched: CompanyCommentItem[] = [];
+  const fetched: CompanyCommentsBoard['items'][string][] = [];
   if (mode === 'api') {
     const posts = readDoc<CompanyPostRecord[]>(config, 'company-posts', () => []);
     const targetRaw = input.post?.trim() || posts.find((p) => p.company === companySlug)?.post_urn;
@@ -387,33 +382,9 @@ export function registerCompanyTools(deps: CompanyDeps): void {
   const add = <S extends z.ZodType>(name: string, meta: { title: string; description: string; inputSchema: S | (() => S); annotations: Record<string, boolean> }, work: (input: z.infer<S>) => Record<string, unknown> | Promise<Record<string, unknown>>) =>
     server.registerTool(name, { ...meta, inputSchema: schemaOf(name, meta.inputSchema) }, (input: z.infer<S>) => run(env, async () => work(input)));
 
-  add('company_list', {
-    title: 'List configured Company Pages',
-    description: 'Lists Company Pages configured in LINKEN_HOME/company.json (slug, urn, pillars, mode) and reports whether LinkedIn organization scopes are active or operating in Terms-safe guided mode.',
-    inputSchema: () => z.strictObject({}), annotations: { readOnlyHint: true, ...local },
-  }, () => companyList(config, env));
-  add('company_draft_analyze', {
-    title: 'Analyze a Company Page post draft',
-    description: 'Scores a Company Page post draft for pillar alignment, hook clarity, link and hashtag hygiene, zero em dashes, and brand rules across both guided and API-ready modes without touching LinkedIn.',
-    inputSchema: () => z.strictObject({ text: z.string().min(1).max(5000).describe('Company Page post draft text to analyze.'), company: companyField, pillars: z.array(z.string().min(1)).max(12).optional().describe('Optional content pillars overriding company.json.'), goal: z.string().max(200).optional().describe('Optional post goal or audience note.'), hasMedia: z.boolean().optional().describe('Whether an image or PDF carousel will accompany the post.'), mode: modeField }),
-    annotations: { readOnlyHint: true, ...local },
-  }, (input) => companyDraftAnalyze(input, config, env));
-  add('company_post_publish', {
-    title: 'Publish or prepare a Company Page post',
-    description: 'Publishes a Company Page post strictly through the human Publish gate transport when LinkedIn organization scopes are active, or prepares a Terms-safe guided copy and media handoff checklist when org scopes are not granted.',
-    inputSchema: () => z.strictObject({ text: z.string().min(1).max(3000).describe('Company Page post text (plain text; #word stays a hashtag).'), company: companyField, urn: urnField, media: z.string().min(1).optional().describe('Optional absolute path to .pdf, .png, .jpg, .jpeg, or .gif file.'), mediaUrn: z.string().min(1).optional().describe('Optional pre-uploaded urn:li:image:... or urn:li:document:... asset URN.'), title: z.string().min(1).optional().describe('Document title when attaching a PDF.'), mode: modeField }),
-    annotations: writes,
-  }, (input) => companyPostPublish(input, config, transport, env, { beforePublish, mediaStat }));
-  add('company_comments_next', {
-    title: 'Fetch or triage Company Page comments',
-    description: 'Returns the next unaddressed Company Page comments queue from LinkedIn organization socialActions when org scopes are active, or surfaces and updates the local SQLite guided queue otherwise.',
-    inputSchema: () => z.strictObject({ company: companyField, post: z.string().min(1).optional().describe('Optional post URN or URL to filter or fetch comments for.'), limit: z.number().int().min(1).max(50).default(10).describe('Maximum unaddressed comments to return.'), mode: modeField, add: z.array(z.strictObject({ id: z.string().min(1).optional(), post: z.string().min(1).optional(), author_name: z.string().max(120).optional(), text: z.string().min(1).max(1500), link: z.string().max(400).optional(), created_at: z.string().max(80).optional() })).max(25).optional().describe('Optional visible comments to enqueue locally in guided mode.'), mark_id: z.string().min(1).optional().describe('Optional queued comment id to mark addressed.'), mark_action: z.enum(['done', 'skip', 'hide']).optional().describe('Mark action for mark_id (default done).') }),
-    annotations: writes,
-  }, (input) => companyCommentsNext(input, config, transport, env));
-  add('company_analytics_sync', {
-    title: 'Sync or log Company Page analytics',
-    description: 'Syncs LinkedIn Company Page share and follower statistics into local SQLite state when org scopes are active, or logs/reads manual Company Page metric snapshots in Terms-safe guided mode.',
-    inputSchema: () => z.strictObject({ company: companyField, urn: urnField, post: z.string().min(1).optional().describe('Optional post URN tag for the snapshot.'), start: z.string().optional().describe('Optional inclusive start date (YYYY-MM-DD) for API sync.'), end: z.string().optional().describe('Optional exclusive end date (YYYY-MM-DD) for API sync.'), mode: modeField, snapshot: z.strictObject({ followers: z.number().int().min(0).optional(), impressions: z.number().int().min(0).optional(), clicks: z.number().int().min(0).optional(), reactions: z.number().int().min(0).optional(), comments: z.number().int().min(0).optional(), shares: z.number().int().min(0).optional(), engagement_rate: z.number().min(0).max(100).optional(), period: z.string().max(80).optional(), note: z.string().max(400).optional() }).optional().describe('Guided manual Company Page metrics snapshot to store in SQLite.') }),
-    annotations: writes,
-  }, (input) => companyAnalyticsSync(input, config, transport, env));
+  add('company_list', { title: 'List configured Company Pages', description: 'Lists Company Pages configured in LINKEN_HOME/company.json (slug, urn, pillars, mode) and reports whether LinkedIn organization scopes are active or operating in Terms-safe guided mode.', inputSchema: () => z.strictObject({}), annotations: { readOnlyHint: true, ...local } }, () => companyList(config, env));
+  add('company_draft_analyze', { title: 'Analyze a Company Page post draft', description: 'Scores a Company Page post draft for pillar alignment, hook clarity, link and hashtag hygiene, zero em dashes, and brand rules across both guided and API-ready modes without touching LinkedIn.', inputSchema: () => z.strictObject({ text: z.string().min(1).max(5000).describe('Company Page post draft text to analyze.'), company: companyField, pillars: z.array(z.string().min(1)).max(12).optional().describe('Optional content pillars overriding company.json.'), goal: z.string().max(200).optional().describe('Optional post goal or audience note.'), hasMedia: z.boolean().optional().describe('Whether an image or PDF carousel will accompany the post.'), mode: modeField }), annotations: { readOnlyHint: true, ...local } }, (input) => companyDraftAnalyze(input, config, env));
+  add('company_post_publish', { title: 'Publish or prepare a Company Page post', description: 'Publishes a Company Page post strictly through the human Publish gate transport when LinkedIn organization scopes are active, or prepares a Terms-safe guided copy and media handoff checklist when org scopes are not granted.', inputSchema: () => z.strictObject({ text: z.string().min(1).max(3000).describe('Company Page post text (plain text; #word stays a hashtag).'), company: companyField, urn: urnField, media: z.string().min(1).optional().describe('Optional absolute path to .pdf, .png, .jpg, .jpeg, or .gif file.'), mediaUrn: z.string().min(1).optional().describe('Optional pre-uploaded urn:li:image:... or urn:li:document:... asset URN.'), title: z.string().min(1).optional().describe('Document title when attaching a PDF.'), mode: modeField }), annotations: writes }, (input) => companyPostPublish(input, config, transport, env, { beforePublish, mediaStat }));
+  add('company_comments_next', { title: 'Fetch or triage Company Page comments', description: 'Returns the next unaddressed Company Page comments queue from LinkedIn organization socialActions when org scopes are active, or surfaces and updates the local SQLite guided queue otherwise.', inputSchema: () => z.strictObject({ company: companyField, post: z.string().min(1).optional().describe('Optional post URN or URL to filter or fetch comments for.'), limit: z.number().int().min(1).max(50).default(10).describe('Maximum unaddressed comments to return.'), mode: modeField, add: z.array(z.strictObject({ id: z.string().min(1).optional(), post: z.string().min(1).optional(), author_name: z.string().max(120).optional(), text: z.string().min(1).max(1500), link: z.string().max(400).optional(), created_at: z.string().max(80).optional() })).max(25).optional().describe('Optional visible comments to enqueue locally in guided mode.'), mark_id: z.string().min(1).optional().describe('Optional queued comment id to mark addressed.'), mark_action: z.enum(['done', 'skip', 'hide']).optional().describe('Mark action for mark_id (default done).') }), annotations: writes }, (input) => companyCommentsNext(input, config, transport, env));
+  add('company_analytics_sync', { title: 'Sync or log Company Page analytics', description: 'Syncs LinkedIn Company Page share and follower statistics into local SQLite state when org scopes are active, or logs/reads manual Company Page metric snapshots in Terms-safe guided mode.', inputSchema: () => z.strictObject({ company: companyField, urn: urnField, post: z.string().min(1).optional().describe('Optional post URN tag for the snapshot.'), start: z.string().optional().describe('Optional inclusive start date (YYYY-MM-DD) for API sync.'), end: z.string().optional().describe('Optional exclusive end date (YYYY-MM-DD) for API sync.'), mode: modeField, snapshot: z.strictObject({ followers: z.number().int().min(0).optional(), impressions: z.number().int().min(0).optional(), clicks: z.number().int().min(0).optional(), reactions: z.number().int().min(0).optional(), comments: z.number().int().min(0).optional(), shares: z.number().int().min(0).optional(), engagement_rate: z.number().min(0).max(100).optional(), period: z.string().max(80).optional(), note: z.string().max(400).optional() }).optional().describe('Guided manual Company Page metrics snapshot to store in SQLite.') }), annotations: writes }, (input) => companyAnalyticsSync(input, config, transport, env));
 }

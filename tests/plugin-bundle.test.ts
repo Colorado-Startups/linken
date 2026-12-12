@@ -163,38 +163,28 @@ test('tools/build-npm.ts output runs cleanly inside a simulated node_modules dir
     symlinkSync(join(REPO, 'node_modules', '@modelcontextprotocol'), join(nm, '@modelcontextprotocol'), 'junction');
     symlinkSync(join(REPO, 'node_modules', 'zod'), join(nm, 'zod'), 'junction');
     copyFileSync(join(REPO, 'package.json'), join(pkgDir, 'package.json'));
-    cpSync(join(REPO, 'skills'), join(pkgDir, 'skills'), { recursive: true });
-    cpSync(join(REPO, 'templates'), join(pkgDir, 'templates'), { recursive: true });
-    cpSync(join(REPO, 'rules'), join(pkgDir, 'rules'), { recursive: true });
-
+    for (const dir of ['skills', 'templates', 'rules']) cpSync(join(REPO, dir), join(pkgDir, dir), { recursive: true });
     const built = buildNpm(join(REPO, 'src'), join(pkgDir, 'dist'));
-    assert.ok(built.jsFiles >= 30);
-    assert.equal(existsSync(join(pkgDir, 'dist/cli.js')), true);
-    assert.equal(existsSync(join(pkgDir, 'dist/server.js')), true);
+    assert.ok(built.jsFiles >= 30 && existsSync(join(pkgDir, 'dist/cli.js')) && existsSync(join(pkgDir, 'dist/server.js')));
     assert.equal(readFileSync(join(pkgDir, 'dist/server.js'), 'utf8').includes(".ts'"), false);
-
     const pkg = JSON.parse(readFileSync(join(pkgDir, 'package.json'), 'utf8')) as { version: string };
-    const versionOut = execFileSync(process.execPath, [join(pkgDir, 'dist/cli.js'), '--version'], { encoding: 'utf8' }).trim();
-    assert.equal(versionOut, pkg.version);
+    assert.equal(execFileSync(process.execPath, [join(pkgDir, 'dist/cli.js'), '--version'], { encoding: 'utf8' }).trim(), pkg.version);
 
-    const child = spawn(process.execPath, [join(pkgDir, 'dist/server.js')], {
-      env: { HOME: simRoot, LINKEN_HOME: join(simRoot, 'home'), PATH: process.env.PATH },
-      stdio: ['pipe', 'pipe', 'pipe'],
-    });
+    const child = spawn(process.execPath, [join(pkgDir, 'dist/server.js')], { env: { HOME: simRoot, LINKEN_HOME: join(simRoot, 'home'), PATH: process.env.PATH }, stdio: ['pipe', 'pipe', 'pipe'] });
     const responses: Record<string, unknown>[] = [];
     let buf = '';
     const done = new Promise<number | null>((resolve) => child.on('close', resolve));
-    const gotTwo = new Promise<void>((resolve) => {
-      child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
-        const lines = (buf + chunk).split('\n');
-        buf = lines.pop() ?? '';
-        for (const line of lines) if (line.trim()) responses.push(JSON.parse(line));
-        if (responses.length >= 2) resolve();
-      });
-    });
-    child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'npm-sim', version: '0.0.0' } } })}\n`);
-    child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`);
-    child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} })}\n`);
+    const gotTwo = new Promise<void>((resolve) => child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+      const lines = (buf + chunk).split('\n');
+      buf = lines.pop() ?? '';
+      for (const line of lines) if (line.trim()) responses.push(JSON.parse(line));
+      if (responses.length >= 2) resolve();
+    }));
+    for (const msg of [
+      { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'npm-sim', version: '0.0.0' } } },
+      { jsonrpc: '2.0', method: 'notifications/initialized' },
+      { jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} },
+    ]) child.stdin.write(`${JSON.stringify(msg)}\n`);
     await gotTwo;
     child.stdin.end();
     assert.equal(await done, 0);
