@@ -25,7 +25,7 @@ test('root Agent Plugins 1.0.0 and Cursor manifests declare Linken MCP server an
   assert.equal(pkg.mcpName, 'io.github.Colorado-Startups/linken');
   assert.equal(pkg.private, undefined, 'package.json must be publishable to npm');
   assert.equal(pkg.publishConfig?.access, 'public');
-  assert.equal(pkg.version, '1.4.4');
+  assert.equal(pkg.version, '1.5.0');
   assert.equal(pkg.engines.node, '>=26');
   assert.equal(pkg.bin.linken, './dist/cli.js');
   assert.equal(plugin.$schema, 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json');
@@ -35,6 +35,7 @@ test('root Agent Plugins 1.0.0 and Cursor manifests declare Linken MCP server an
   assert.equal(mcp.mcpServers.linken.type, 'stdio');
   assert.equal(mcp.mcpServers.linken.command, './plugin/run.sh');
   assert.deepEqual(mcp.mcpServers.linken.args, ['${PLUGIN_ROOT}', '${PLUGIN_DATA}']);
+  assert.equal(cursor.version, pkg.version);
   assert.equal(cursor.skills, './skills/');
   assert.deepEqual(cursor.mcpServers.linken.args, ['${CURSOR_PLUGIN_ROOT}/plugin/run.sh', '${CURSOR_PLUGIN_ROOT}']);
   assert.doesNotMatch(JSON.stringify(mcp), /AQ[A-Za-z0-9_-]{20,}/);

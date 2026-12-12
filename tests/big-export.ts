@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // A fictional LinkedIn data export at a member's real scale, for the CPU budget test. Every person is made up: first
-// names carry a number and every profile slug starts with "example-". Same groups as tools/sample-export.mjs, repeated,
+// names carry a number and every profile slug starts with "example-". Same groups as tools/sample-export.ts, repeated,
 // with a seniority before each title and the person's number after each company, so nearly every job differs, as in a
 // real network: a fixture of a few repeated jobs would hide what rating each one costs.
 import { mkdirSync, writeFileSync } from 'node:fs';

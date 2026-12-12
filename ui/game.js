@@ -15,11 +15,11 @@ import { createAudioController } from './audio.js';
 window.__LINKEN_GAME_READY__ = true;
 
 const SPAR_DRILLS = [
-  { label: 'Goblin', portrait: 'boss-goblin.png', text: 'Guaranteed crypto signal! DM me on WhatsApp and check my profile now.' },
-  { label: 'Ogre', portrait: 'boss-ogre.png', text: 'Total garbage. You clearly have zero clue how real enterprise shipping works.' },
-  { label: 'Golem', portrait: 'boss-golem.png', text: 'I disagree. Local workflows never work and 90% fail week one.', facts: 'Ran reliably across 3 pilot shops offline' },
-  { label: 'Phantom', portrait: 'boss-phantom.png', text: '100% of independent benchmarks prove manual spreadsheets always win.' },
-  { label: 'Ally', portrait: 'boss-ally.png', text: 'Curious how latency behaves offline on older macOS hardware?' },
+  { label: 'Goblin', portrait: 'boss-goblin.webp', text: 'Guaranteed crypto signal! DM me on WhatsApp and check my profile now.' },
+  { label: 'Ogre', portrait: 'boss-ogre.webp', text: 'Total garbage. You clearly have zero clue how real enterprise shipping works.' },
+  { label: 'Golem', portrait: 'boss-golem.webp', text: 'I disagree. Local workflows never work and 90% fail week one.', facts: 'Ran reliably across 3 pilot shops offline' },
+  { label: 'Phantom', portrait: 'boss-phantom.webp', text: '100% of independent benchmarks prove manual spreadsheets always win.' },
+  { label: 'Ally', portrait: 'boss-ally.webp', text: 'Curious how latency behaves offline on older macOS hardware?' },
 ];
 
 const ALLY_CARDS = [

@@ -46,7 +46,7 @@ test('Adventures 2 & 3 UI hygiene, build-ui --check, and DOM a11y bindings pass 
   assert.ok(buildCheck.built.includes('adventures23.js') && buildCheck.drifted.length === 0);
   for (const f of readdirSync(new URL('../ui/src/', import.meta.url)).filter((n) => n.endsWith('.ts'))) assert.equal(/from\s+['"]node:|import\s*\(\s*['"]node:/.test(readFileSync(new URL(`../ui/src/${f}`, import.meta.url), 'utf8')), false);
   const html = readFileSync(new URL('../ui/index.html', import.meta.url), 'utf8');
-  assert.match(html, /<meta name="description" content="[^"]+">/); assert.match(html, /<link rel="icon" href="\/assets\/art\/lighthouse-crest\.png"/);
+  assert.match(html, /<meta name="description" content="[^"]+">/); assert.match(html, /<link rel="icon" href="\/assets\/art\/lighthouse-crest\.webp"/);
   assert.match(html, /class="xp-meter" role="progressbar" aria-label="XP Progress"/); assert.match(html, /role="tablist"[^>]*aria-label="Adventure Hub"/);
   assert.match(html, /id="advTab1"[^>]*aria-selected="true"[^>]*aria-controls="advPanel1"/); assert.match(html, /id="advTab2"[^>]*aria-selected="false"[^>]*aria-controls="advPanel2"/);
   for (const id of ['adventureHub', 'advPanel1', 'advPanel2', 'advPanel3', 'coPageSelect', 'coAnalyzeBtn', 'coPublishGateCheck', 'coPublishBtn', 'coCommentsList', 'coAnalyticsKpis', 'coSnapSaveBtn', 'grpSelect', 'grpCheckBtn', 'grpActionsRow', 'grpThreadTabs', 'grpThreadPreview', 'grpCopyThreadBtn']) assert.ok(html.includes(`id="${id}"`), id);

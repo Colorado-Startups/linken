@@ -57,12 +57,12 @@ function drawPillLabel(ctx, text, x, y, lit) {
 export function createRealmMap(canvas, onRegionSelect) {
   const ctx = canvas.getContext('2d');
   const sprites = {
-    banner: loadSprite('/assets/art/realm-banner.png'),
-    island: loadSprite('/assets/meshy/island.png'),
-    golem: loadSprite('/assets/meshy/golem.png'),
-    chest: loadSprite('/assets/meshy/chest.png'),
-    orb: loadSprite('/assets/meshy/orb.png'),
-    hero: loadSprite('/assets/art/hero-linken.png'),
+    banner: loadSprite('/assets/art/realm-banner.webp'),
+    island: loadSprite('/assets/meshy/island.webp'),
+    golem: loadSprite('/assets/meshy/golem.webp'),
+    chest: loadSprite('/assets/meshy/chest.webp'),
+    orb: loadSprite('/assets/meshy/orb.webp'),
+    hero: loadSprite('/assets/art/hero-linken.webp'),
   };
   let regions = DEFAULT_REGIONS;
   let goldenActive = false;

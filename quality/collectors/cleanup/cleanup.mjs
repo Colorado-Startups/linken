@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Clean-up tab: Linken's own collector. It writes the fictional sample export, rates it, and checks the decision
 // model's promises on it: core is never removable, nothing goes without live proof, a removal is final, and the answers
-// an agent reads stay small. Every row comes from tools/sample-export.mjs: no member data. Targets: targets/cleanup.json.
+// an agent reads stay small. Every row comes from tools/sample-export.ts: no member data. Targets: targets/cleanup.json.
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -26,7 +26,7 @@ export async function collect({ root }) {
     const [{ archiveLoad }, c, { levelOf, liveVerdict, queueLevels }, { loadRules }, { readConnections, removalEvents }, { configFrom }] = await Promise.all(
       ['archive.ts', 'connections.ts', 'levels.ts', 'rater.ts', 'store.ts', 'core.ts'].map(src),
     );
-    execFileSync(process.execPath, [join(root, 'tools/sample-export.mjs'), join(work, 'sample')], { stdio: 'pipe' });
+    execFileSync(process.execPath, [join(root, 'tools/sample-export.ts'), join(work, 'sample')], { stdio: 'pipe' });
     writeFileSync(join(work, 'rules.json'), JSON.stringify({ mission: ['fusion'], also_remove: ['seller'] }));
     const env = { LINKEN_HOME: join(work, 'home'), LINKEN_RATER: join(work, 'rules.json'), LINKEN_GAP: '0-0' };
     const config = configFrom(env);

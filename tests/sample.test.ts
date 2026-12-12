@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// The try-it sample: tools/sample-export.mjs writes a fictional export that archive_load reads, and every rating
+// The try-it sample: tools/sample-export.ts writes a fictional export that archive_load reads, and every rating
 // reason and tier shows up, with exactly two rows that have no profile URL. Every person here is fictional.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,7 +12,7 @@ import { assertMode, liveConfig, tempDir } from './fake-linkedin.ts';
 
 test('the sample export loads with every tier and reason, and two rows without a URL', async () => {
   const dir = join(tempDir(), 'sample');
-  execFileSync(process.execPath, ['tools/sample-export.mjs', dir], { stdio: 'pipe' });
+  execFileSync(process.execPath, ['tools/sample-export.ts', dir], { stdio: 'pipe' });
   assertMode(dir, 0o700);
   const overlay = join(tempDir(), 'overlay.json');
   writeFileSync(overlay, JSON.stringify({ mission: ['fusion'] }));
