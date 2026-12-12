@@ -9,7 +9,7 @@ import type { Config, Spec, Transport } from './core.ts';
 import { LinkError } from './errors.ts';
 import { safeGameEvent } from './game.ts';
 import { API, apiHeaders, escapeLittle, field, openSession, type Reply, type Session } from './session.ts';
-import { filesOf, readDoc, StateCorruptError, writeDoc } from './state.ts';
+import { filesOf, readDoc, stateOf, StateCorruptError, writeDoc } from './state.ts';
 
 type Env = Record<string, string | undefined>;
 export type CompanyMode = 'guided' | 'api';
@@ -143,6 +143,26 @@ async function tryGet(session: Session, endpoint: string, spec: Spec, warnings: 
   }
 }
 
+async function fetchPaged(session: Session, endpoint: string, baseUrl: string, warnings: { endpoint: string; status: number; message: string }[]): Promise<Record<string, unknown>[] | null> {
+  const elements: Record<string, unknown>[] = [];
+  let sawSuccess = false;
+  for (let start = 0, page = 0; page < 10; page++) {
+    const url = page === 0 && session.planned !== null ? baseUrl : `${baseUrl}&start=${start}&count=100`;
+    const reply = await tryGet(session, endpoint, { method: 'GET', url, headers: apiHeaders(false) }, warnings);
+    if (!reply || session.planned) return sawSuccess ? elements : null;
+    sawSuccess = true;
+    const raw = (reply.json as { elements?: unknown[] } | null)?.elements;
+    const els = Array.isArray(raw) ? (raw as Record<string, unknown>[]) : [];
+    elements.push(...els);
+    const paging = (reply.json as { paging?: { links?: { rel?: string }[]; total?: unknown } } | null)?.paging;
+    const hasNext = Array.isArray(paging?.links) && paging.links.some((l) => l?.rel === 'next');
+    start += els.length;
+    if (els.length === 0 || (!hasNext && !(typeof paging?.total === 'number' && start < paging.total) && els.length < 100)) return elements;
+  }
+  warnings.push({ endpoint, status: 206, message: 'Pagination stopped at 10 pages; series may be incomplete.' });
+  return elements;
+}
+
 export function companyList(config: Config, env: Env) {
   const cfg = loadCompanyConfig(config);
   const active = hasOrgScopes(cfg, env);
@@ -157,11 +177,12 @@ export function companyList(config: Config, env: Env) {
   };
 }
 
-export function companyDraftAnalyze(
-  input: { text: string; company?: string; pillars?: string[]; goal?: string; hasMedia?: boolean; mode?: CompanyMode },
-  config: Config, env: Env,
+function analyzeDraftWithContext(
+  input: { text: string; pillars?: string[]; goal?: string; hasMedia?: boolean },
+  ctx: { active: boolean; page: CompanyPage | null; mode: CompanyMode },
+  config: Config,
 ) {
-  const { active, page, mode } = loadContext(config, env, input.company, undefined, input.mode);
+  const { active, page, mode } = ctx;
   const mission = loadMissionProfile(filesOf(config));
   const base = analyzePostDraft({ text: input.text, profile: mission, goal: input.goal });
   const pillars = input.pillars?.length ? input.pillars : page?.pillars?.length ? page.pillars : [...(mission.products ?? []), ...(mission.keywords ?? [])].slice(0, 6);
@@ -191,6 +212,13 @@ export function companyDraftAnalyze(
   };
 }
 
+export function companyDraftAnalyze(
+  input: { text: string; company?: string; pillars?: string[]; goal?: string; hasMedia?: boolean; mode?: CompanyMode },
+  config: Config, env: Env,
+) {
+  return analyzeDraftWithContext(input, loadContext(config, env, input.company, undefined, input.mode), config);
+}
+
 export async function companyPostPublish(
   input: { text: string; company?: string; urn?: string; media?: string; mediaUrn?: string; title?: string; mode?: CompanyMode },
   config: Config, transport: Transport, env: Env,
@@ -203,7 +231,7 @@ export async function companyPostPublish(
   const gateNotes = deps.beforePublish ? await deps.beforePublish(input) : (refuseWhileHalted(env, config), {});
   const companyMeta = { slug: page?.slug ?? orgUrn.split(':').pop() ?? 'company', name: page?.name ?? 'Company Page', urn: orgUrn };
   if (mode === 'guided') {
-    const analysis = companyDraftAnalyze({ text: input.text, company: page?.slug, hasMedia: Boolean(input.media || input.mediaUrn), mode: 'guided' }, config, env);
+    const analysis = analyzeDraftWithContext({ text: input.text, hasMedia: Boolean(input.media || input.mediaUrn) }, { active, page, mode: 'guided' }, config);
     return {
       mode: 'guided', published: false, org_scopes_active: active, company: companyMeta, hygiene: analysis.hygiene, verdict: analysis.verdict,
       checklist: ['Confirm zero em dashes and concise opening hook above the fold.', ...(mediaSpec ? [`Attach ${mediaSpec.kind} "${mediaSpec.name}"${input.title ? ` titled "${input.title}"` : ''}.`] : []), 'Review final text in LinkedIn Page Admin before clicking Post (no unauthorized org API writes were attempted).'],
@@ -246,21 +274,29 @@ export async function companyCommentsNext(
 ): Promise<Record<string, unknown>> {
   const { active, page, mode } = loadContext(config, env, input.company, undefined, input.mode);
   const companySlug = page?.slug ?? 'default';
-  const board = readDoc<CompanyCommentsBoard>(config, 'company-comments', () => ({ items: {}, marks: {} }));
-  let dirty = false;
+  const { sql } = stateOf(config);
+  const applyBoard = (fn: (b: CompanyCommentsBoard) => boolean) => sql.transaction(() => {
+    const b = readDoc<CompanyCommentsBoard>(config, 'company-comments', () => ({ items: {}, marks: {} }));
+    if (fn(b)) writeDoc(config, 'company-comments', b);
+    return b;
+  });
 
-  if (input.mark_id) {
-    if (!board.items[input.mark_id]) throw new LinkError(`Company comment "${input.mark_id}" is not in the queue.`);
-    board.marks[input.mark_id] = { action: input.mark_action ?? 'done', time: now.toISOString() };
-    dirty = true;
-  }
-  for (const [idx, entry] of (input.add ?? []).entries()) {
-    const id = entry.id?.trim() || `guided:${companySlug}:${now.getTime()}:${idx}`;
-    board.items[id] = { id, company: companySlug, post: entry.post?.trim() || input.post?.trim() || 'guided-queue', source: 'guided', author_name: entry.author_name?.trim() || null, text: entry.text.slice(0, 1500), link: entry.link?.trim() || null, created_at: entry.created_at?.trim() || null, added: now.toISOString() };
-    dirty = true;
+  if (input.mark_id || input.add?.length) {
+    applyBoard((b) => {
+      if (input.mark_id) {
+        if (!b.items[input.mark_id]) throw new LinkError(`Company comment "${input.mark_id}" is not in the queue.`);
+        b.marks[input.mark_id] = { action: input.mark_action ?? 'done', time: now.toISOString() };
+      }
+      for (const [idx, entry] of (input.add ?? []).entries()) {
+        const id = entry.id?.trim() || `guided:${companySlug}:${now.getTime()}:${idx}`;
+        b.items[id] = { id, company: companySlug, post: entry.post?.trim() || input.post?.trim() || 'guided-queue', source: 'guided', author_name: entry.author_name?.trim() || null, text: entry.text.slice(0, 1500), link: entry.link?.trim() || null, created_at: entry.created_at?.trim() || null, added: now.toISOString() };
+      }
+      return true;
+    });
   }
 
   const warnings: { endpoint: string; status: number; message: string }[] = [];
+  const fetched: CompanyCommentItem[] = [];
   if (mode === 'api') {
     const posts = readDoc<CompanyPostRecord[]>(config, 'company-posts', () => []);
     const targetRaw = input.post?.trim() || posts.find((p) => p.company === companySlug)?.post_urn;
@@ -270,7 +306,7 @@ export async function companyCommentsNext(
       const postUrn = match[0];
       const session = openSession(config, transport);
       const reply = await tryGet(session, '/rest/socialActions/comments', { method: 'GET', url: `${API}/rest/socialActions/${encodeURIComponent(postUrn)}/comments?count=${input.limit ?? 10}`, headers: apiHeaders(false) }, warnings);
-      if (session.planned) { if (dirty) writeDoc(config, 'company-comments', board); return { dry_run: true, mode: 'api', company: page ? { slug: page.slug, name: page.name, urn: page.urn } : null, requests: session.planned }; }
+      if (session.planned) return { dry_run: true, mode: 'api', company: page ? { slug: page.slug, name: page.name, urn: page.urn } : null, requests: session.planned };
       const elements = (reply?.json as { elements?: Record<string, unknown>[] } | null)?.elements;
       if (Array.isArray(elements)) {
         for (const el of elements) {
@@ -278,14 +314,16 @@ export async function companyCommentsNext(
           const text = typeof (el.message as { text?: unknown } | undefined)?.text === 'string' ? (el.message as { text: string }).text.slice(0, 1500) : '';
           if (!id || !text) continue;
           const ts = (el.created as { time?: unknown } | undefined)?.time;
-          board.items[id] = { id, company: companySlug, post: postUrn, source: 'api', author_name: typeof el.actor === 'string' ? el.actor : null, text, link: `https://www.linkedin.com/feed/update/${postUrn}/`, created_at: typeof ts === 'number' ? new Date(ts).toISOString() : null, added: board.items[id]?.added ?? now.toISOString() };
-          dirty = true;
+          fetched.push({ id, company: companySlug, post: postUrn, source: 'api', author_name: typeof el.actor === 'string' ? el.actor : null, text, link: `https://www.linkedin.com/feed/update/${postUrn}/`, created_at: typeof ts === 'number' ? new Date(ts).toISOString() : null, added: now.toISOString() });
         }
       }
     }
   }
-  if (dirty) writeDoc(config, 'company-comments', board);
 
+  const board = applyBoard((b) => {
+    for (const item of fetched) b.items[item.id] = { ...item, added: b.items[item.id]?.added ?? item.added };
+    return fetched.length > 0;
+  });
   const pending = Object.values(board.items).filter((item) => (!page || item.company === companySlug) && !board.marks[item.id] && (!input.post || item.post === input.post.trim())).sort((a, b) => a.added.localeCompare(b.added));
   return {
     mode, org_scopes_active: active, company: page ? { slug: page.slug, name: page.name, urn: page.urn } : null, remaining: pending.length,
@@ -305,20 +343,20 @@ export async function companyAnalyticsSync(
   const companyKey = page?.slug ?? (orgUrn ? orgUrn.split(':').pop() ?? 'default' : 'default');
   const companyMeta = { slug: companyKey, name: page?.name ?? 'Company Page', urn: orgUrn };
   const mode = input.snapshot ? 'guided' : resolvedMode;
-  const store = readDoc<CompanyAnalyticsStore>(config, 'company-analytics', () => ({}));
-  const saveSnapshot = (entry: CompanyAnalyticsSnapshot) => {
+  const saveSnapshot = (entry: CompanyAnalyticsSnapshot) => stateOf(config).sql.transaction(() => {
+    const store = readDoc<CompanyAnalyticsStore>(config, 'company-analytics', () => ({}));
     const history = [entry, ...(store[companyKey]?.history ?? [])].slice(0, 90);
     store[companyKey] = { latest: entry, history };
     writeDoc(config, 'company-analytics', store);
     return history.length;
-  };
+  });
 
   if (input.snapshot) {
     const entry: CompanyAnalyticsSnapshot = { recorded_at: now.toISOString(), source: 'guided', urn: orgUrn, ...(input.post ? { post: input.post } : {}), ...input.snapshot };
     return { mode: 'guided', synced: true, stored: true, company: companyMeta, snapshot: entry, history_count: saveSnapshot(entry) };
   }
   if (mode === 'guided') {
-    const current = store[companyKey];
+    const current = readDoc<CompanyAnalyticsStore>(config, 'company-analytics', () => ({}))[companyKey];
     return {
       mode: 'guided', synced: false, org_scopes_active: active, company: companyMeta, latest: current?.latest ?? null, history_count: current?.history.length ?? 0,
       checklist: [`Open ${adminUrlFor(page, orgUrn ?? undefined)}analytics/ in your browser.`, 'Note Followers, Impressions, Clicks, Reactions, Comments, and Shares for the period.', 'Call company_analytics_sync with `snapshot` to store the benchmark in local SQLite state.'],
@@ -335,18 +373,42 @@ export async function companyAnalyticsSync(
 
   const session = openSession(config, transport);
   const warnings: { endpoint: string; status: number; message: string }[] = [];
-  const shareReply = await tryGet(session, '/rest/organizationalEntityShareStatistics', { method: 'GET', url: `${API}/rest/organizationalEntityShareStatistics?q=organizationalEntity&organizationalEntity=${encodeURIComponent(orgUrn)}${timeParam}`, headers: apiHeaders(false) }, warnings);
-  const followerReply = await tryGet(session, '/rest/organizationalEntityFollowerStatistics', { method: 'GET', url: `${API}/rest/organizationalEntityFollowerStatistics?q=organizationalEntity&organizationalEntity=${encodeURIComponent(orgUrn)}`, headers: apiHeaders(false) }, warnings);
+  const shareUrl = `${API}/rest/organizationalEntityShareStatistics?q=organizationalEntity&organizationalEntity=${encodeURIComponent(orgUrn)}${timeParam}`;
+  const followerUrl = `${API}/rest/organizationalEntityFollowerStatistics?q=organizationalEntity&organizationalEntity=${encodeURIComponent(orgUrn)}`;
+  const shareEls = timeParam
+    ? await fetchPaged(session, '/rest/organizationalEntityShareStatistics', shareUrl, warnings)
+    : await tryGet(session, '/rest/organizationalEntityShareStatistics', { method: 'GET', url: shareUrl, headers: apiHeaders(false) }, warnings)
+        .then((r) => (r && !session.planned ? ((r.json as { elements?: Record<string, unknown>[] } | null)?.elements ?? []) : null));
+  const followerEls = await tryGet(session, '/rest/organizationalEntityFollowerStatistics', { method: 'GET', url: followerUrl, headers: apiHeaders(false) }, warnings)
+    .then((r) => (r && !session.planned ? ((r.json as { elements?: Record<string, unknown>[] } | null)?.elements ?? []) : null));
   if (session.planned) return { dry_run: true, mode: 'api', company: companyMeta, requests: session.planned };
+  if (!shareEls && !followerEls) {
+    const current = readDoc<CompanyAnalyticsStore>(config, 'company-analytics', () => ({}))[companyKey];
+    return { mode: 'api', synced: false, stored: false, company: companyMeta, warnings, latest: current?.latest ?? null };
+  }
 
-  const shareEl = ((shareReply?.json as { elements?: Record<string, unknown>[] } | null)?.elements?.[0]?.totalShareStatistics ?? {}) as Record<string, unknown>;
-  const followerEl = (followerReply?.json as { elements?: Record<string, unknown>[] } | null)?.elements?.[0] as Record<string, unknown> | undefined;
-  const counts = followerEl?.followerCounts as Record<string, unknown> | undefined;
-  const totalFollowers = Number(followerEl?.followerCount) || (Number(counts?.organicFollowerCount) || 0) + (Number(counts?.paidFollowerCount) || 0);
+  let [impressions, clicks, reactions, comments, shares] = [0, 0, 0, 0, 0];
+  for (const raw of shareEls ?? []) {
+    const s = ((raw.totalShareStatistics ?? raw) as Record<string, unknown>);
+    impressions += Number(s.impressionCount) || 0;
+    clicks += Number(s.clickCount) || 0;
+    reactions += Number(s.likeCount) || 0;
+    comments += Number(s.commentCount) || 0;
+    shares += Number(s.shareCount) || 0;
+  }
+  const singleEngagement = shareEls?.length === 1 ? ((shareEls[0]?.totalShareStatistics ?? shareEls[0]) as Record<string, unknown>)?.engagement : undefined;
+  const engagementRate = typeof singleEngagement === 'number'
+    ? Number((singleEngagement * 100).toFixed(2))
+    : impressions > 0 ? Number((((clicks + reactions + comments + shares) / impressions) * 100).toFixed(2)) : undefined;
+  let totalFollowers = 0;
+  for (const f of followerEls ?? []) {
+    const counts = f.followerCounts as Record<string, unknown> | undefined;
+    totalFollowers += Number(f.followerCount) || (Number(counts?.organicFollowerCount) || 0) + (Number(counts?.paidFollowerCount) || 0);
+  }
   const entry: CompanyAnalyticsSnapshot = {
     recorded_at: now.toISOString(), source: 'api', urn: orgUrn, ...(input.start && input.end ? { period: `${input.start}..${input.end}` } : {}),
-    ...(followerReply ? { followers: totalFollowers } : {}),
-    ...(shareReply ? { impressions: Number(shareEl.impressionCount) || 0, clicks: Number(shareEl.clickCount) || 0, reactions: Number(shareEl.likeCount) || 0, comments: Number(shareEl.commentCount) || 0, shares: Number(shareEl.shareCount) || 0, ...(typeof shareEl.engagement === 'number' ? { engagement_rate: Number((shareEl.engagement * 100).toFixed(2)) } : {}) } : {}),
+    ...(followerEls ? { followers: totalFollowers } : {}),
+    ...(shareEls ? { impressions, clicks, reactions, comments, shares, ...(engagementRate !== undefined ? { engagement_rate: engagementRate } : {}) } : {}),
   };
   return { mode: 'api', synced: true, stored: true, company: companyMeta, snapshot: entry, history_count: saveSnapshot(entry), ...(warnings.length ? { warnings } : {}) };
 }
