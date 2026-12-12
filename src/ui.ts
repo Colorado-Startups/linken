@@ -313,7 +313,7 @@ function handleGameAct(body: Record<string, unknown>, config: Config): Record<st
 const LOCAL_ORIGIN = /^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/i;
 const LOCAL_HOST = /^(?:127\.0\.0\.1|localhost)(?::\d+)?$/i;
 const SNAP_INT = new Set(['followers', 'impressions', 'clicks', 'reactions', 'comments', 'shares']);
-const SNAP_STR = new Set(['period', 'note']);
+const SNAP_STR: Record<string, number> = { period: 80, note: 400 };
 
 const reqStr = (b: Record<string, unknown>, k: string, msg?: string): string => { if (typeof b[k] !== 'string' || !b[k].trim()) throw new LinkError(msg ?? `${k} is required.`, 400); return b[k].trim(); };
 const optStr = (b: Record<string, unknown>, k: string): string | undefined => typeof b[k] === 'string' && b[k].trim() ? b[k].trim() : undefined;
@@ -328,9 +328,9 @@ const parseSnapshot = (raw: unknown): Parameters<typeof companyAnalyticsSync>[0]
   for (const [k, v] of Object.entries(raw)) {
     if (SNAP_INT.has(k)) { if (typeof v !== 'number' || !Number.isInteger(v) || v < 0) throw new LinkError(`snapshot.${k} must be a non-negative integer.`, 400); }
     else if (k === 'engagement_rate') { if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 100) throw new LinkError('snapshot.engagement_rate must be 0 to 100.', 400); }
-    else if (SNAP_STR.has(k)) { if (typeof v !== 'string') throw new LinkError(`snapshot.${k} must be a string.`, 400); }
+    else if (Object.hasOwn(SNAP_STR, k)) { if (typeof v !== 'string' || v.length > SNAP_STR[k]) throw new LinkError(`snapshot.${k} must be a string up to ${SNAP_STR[k]} chars.`, 400); }
     else throw new LinkError(`Unknown snapshot field "${k}".`, 400);
-    out[k] = typeof v === 'string' ? v.slice(0, 200) : v;
+    out[k] = v;
   }
   return out as Parameters<typeof companyAnalyticsSync>[0]['snapshot'];
 };

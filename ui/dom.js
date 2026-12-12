@@ -6,7 +6,6 @@ import { getJson, postJson } from './api.js';
 export { getJson, postJson };
 
 export const byId = (id        )                     => document.getElementById(id);
-
 export function clearNode(node                         )       {
   if (!node) return;
   while (node.firstChild) node.removeChild(node.firstChild);

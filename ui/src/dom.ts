@@ -13,7 +13,6 @@ export interface InboxThreadRow { id: string; with?: string[]; title?: string; t
 export interface CommentGuidanceData { factCheck?: { signals?: string[] }; rebuttalStrategy?: { recommendedMove?: string; missionAngles?: string[] } }
 export interface CompassHudData { compass?: string[]; postLog?: { summary?: { posts: number; rareDrops: number }; entries?: Array<{ time: string; title: string; pillar: string; impressions: number; comments: number; reactions: number }> } }
 export const byId = (id: string): HTMLElement | null => document.getElementById(id);
-
 export function clearNode(node: Node | null | undefined): void {
   if (!node) return;
   while (node.firstChild) node.removeChild(node.firstChild);
