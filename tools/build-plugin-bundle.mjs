@@ -119,7 +119,7 @@ export function buildPluginBundle({ rootDir = DEFAULT_ROOT, outDir = join(DEFAUL
         command: '/bin/sh',
         args: ['${__dirname}/plugin/run.sh', '${__dirname}', '${__dirname}/.data'],
         env: {
-          LINKEN_HELPER_CMD: '["/bin/sh","-c","LINKEDIN_ACCESS_TOKEN=\\"$(/usr/bin/security find-generic-password -s linken-linkedin -w)\\" exec /usr/local/bin/linken-linkedin"]',
+          LINKEN_HELPER_CMD: '["/bin/sh","-c","LINKEDIN_ACCESS_TOKEN=\\"$(/usr/bin/security find-generic-password -s linken-linkedin -w)\\" exec \\"$([ -x /usr/local/bin/linken-linkedin ] && printf %s /usr/local/bin/linken-linkedin || ([ -x \\"$HOME/.local/bin/linken-linkedin\\" ] && printf %s \\"$HOME/.local/bin/linken-linkedin\\") || command -v linken-linkedin || printf %s /usr/local/bin/linken-linkedin)\\""]',
         },
       },
     },

@@ -36,15 +36,3 @@ No step. The first start moves Linken's own files into one database.
 | `connections.json`, `removals.json`, `inbox.json`, `inbox-marks.json`, `replies.json`, `grow-state.json`, `group-events.json`, `post-log.json`, `ledger.jsonl` | Moved into `linken.db` (600). Each file is renamed `<name>.imported`, so you can delete it once you trust the move |
 | `voice.md`, `mission.json`, `rater.json`, `groups.json`, the halt file | Unchanged: still files you edit |
 | A file that is not readable JSON | Nothing moves. The error names the file; fix or delete it and the next call moves everything |
-
-## ⬆️ From Link 0.2.0
-
-Linken reads only its new names, so each old one needs a step.
-
-| Link 0.2.0 | Linken | Step |
-| --- | --- | --- |
-| Plugin `link@link` | `linken@linken` | `/plugin marketplace remove link`, then the plugin row in [hosts](setup-hosts.md) |
-| `/usr/local/bin/link-linkedin`, `link-token`, `/usr/local/lib/link/` | `linken-linkedin`, `linken-token`, `/usr/local/lib/linken/` | Step 2. The old files stay until you delete them |
-| Keychain item `link-linkedin` | `linken-linkedin` | Steps 5 and 6, then delete the old item in Keychain Access |
-| Data folder `~/.link` | `~/.linken` | Move its files, or set `LINKEN_HOME` |
-| `LINK_` variables in a host config | `LINKEN_` | Rename each one |

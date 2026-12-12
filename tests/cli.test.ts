@@ -35,7 +35,12 @@ test('CLI supports --version and --help and rejects unknown subcommands', async 
 
 test('.agents/skills/ stays in byte-for-byte parity with skills/', () => {
   const skillDirs = readdirSync(join(ROOT, 'skills')).filter((n) => n.startsWith('linken-')).sort();
-  assert.deepEqual(skillDirs, ['linken-cleanup', 'linken-groups', 'linken-grow', 'linken-inbox', 'linken-play', 'linken-post', 'linken-replies']);
+  const agentDirs = readdirSync(join(ROOT, '.agents/skills')).filter((n) => n.startsWith('linken-')).sort();
+  assert.ok(skillDirs.length >= 7, `expected at least 7 core skills, got ${skillDirs.length}`);
+  for (const core of ['linken-cleanup', 'linken-groups', 'linken-grow', 'linken-inbox', 'linken-play', 'linken-post', 'linken-replies']) {
+    assert.equal(skillDirs.includes(core), true, `missing core skill: ${core}`);
+  }
+  assert.deepEqual(agentDirs, skillDirs);
   for (const name of skillDirs) {
     const srcSkill = readFileSync(join(ROOT, 'skills', name, 'SKILL.md'), 'utf8');
     const agentPath = join(ROOT, '.agents/skills', name, 'SKILL.md');
