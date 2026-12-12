@@ -46,6 +46,7 @@ const STATIC_UI_FILES = new Map<string, string>([
   ['/map.js', 'map.js'],
   ['/audio.js', 'audio.js'],
   ['/adventure1.js', 'adventure1.js'],
+  ['/adventures23.js', 'adventures23.js'],
   ['/game.js', 'game.js'],
 ]);
 

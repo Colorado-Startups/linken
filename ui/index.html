@@ -31,6 +31,13 @@
     </div>
   </header>
 
+  <nav class="adventure-hub" id="adventureHub" role="tablist" aria-label="Adventure Hub">
+    <button class="adv-btn active" id="advTab1" type="button" role="tab" aria-selected="true" aria-controls="advPanel1" tabindex="0" data-adv="adv1">Adventure 1: Personal Profile</button>
+    <button class="adv-btn" id="advTab2" type="button" role="tab" aria-selected="false" aria-controls="advPanel2" tabindex="-1" data-adv="adv2">Adventure 2: Company Page</button>
+    <button class="adv-btn" id="advTab3" type="button" role="tab" aria-selected="false" aria-controls="advPanel3" tabindex="-1" data-adv="adv3">Adventure 3: Group Citadel</button>
+  </nav>
+
+  <div class="adv-panel" id="advPanel1" role="tabpanel" aria-labelledby="advTab1" data-adv-panel="adv1">
   <nav class="nav-tabs" aria-label="Realm Views">
     <button class="tab-btn active" type="button" data-tab-target="all">All</button>
     <button class="tab-btn" type="button" data-tab-target="overworld">Overworld</button>
@@ -206,6 +213,79 @@ What did you delete this week?</textarea>
   <section class="panel" data-tab-panel="hosts">
     <div class="panel-head"><h2 class="panel-title">13-Host MCP Pairing</h2><span class="pill">Claude · OpenAI · xAI · Antigravity · Copilot · Devin · Cursor · Windsurf · Zed · OpenCode · Goose · Ollama · LM Studio</span></div>
     <div id="hostRecipesGrid" class="cols-2"></div>
+  </section>
+  </div>
+
+  <section class="adv-panel hidden" id="advPanel2" role="tabpanel" aria-labelledby="advTab2" data-adv-panel="adv2">
+    <div class="panel">
+      <div class="panel-head"><h2 class="panel-title">Adventure 2: Company Page Citadel</h2><div class="btn-row"><select id="coPageSelect" aria-label="Company Page"></select><span class="badge warn" id="coModeBadge">Guided</span><button class="btn-secondary" id="coRefreshBtn" type="button">Refresh</button></div></div>
+      <div class="muted" id="coScopeHint">Loading company.json configuration...</div>
+      <div id="coPillarsList" class="btn-row"></div>
+    </div>
+    <div class="cols-2">
+      <article class="panel">
+        <div class="panel-head"><h3 class="panel-title">Company Draft Studio &amp; Human Gate</h3><span class="badge" id="coVerdict">Ready</span></div>
+        <div class="btn-row"><input type="text" id="coGoal" aria-label="Post Goal" placeholder="Campaign goal or audience"><input type="text" id="coOrgUrn" aria-label="Optional Organization URN" placeholder="Optional org URN (if company.json empty)"></div>
+        <textarea id="coPostText" aria-label="Company Page Draft" placeholder="Write a grounded Company Page post (max 3,000 chars, zero em dashes)...">We trimmed setup latency from 18 ms to 4 ms with local-first checks.
+How does your shop verify changes before shipping?</textarea>
+        <div class="btn-row"><label class="check-item"><input type="checkbox" id="coHasMedia"><span>With image or PDF</span></label><input type="text" id="coMediaPath" aria-label="Media File Path" placeholder="Optional /path/to/slide.pdf or .png"><input type="text" id="coMediaTitle" aria-label="Document Title" placeholder="PDF title (required for PDF)"></div>
+        <div id="coLiveMeter" class="btn-row"></div>
+        <div class="btn-row"><button class="btn-primary" id="coAnalyzeBtn" type="button">Analyze Draft</button><label class="check-item"><input type="checkbox" id="coPublishGateCheck"><span>Human Publish Gate</span></label><button class="btn-primary" id="coPublishBtn" type="button" disabled>Publish / Prepare</button></div>
+        <div id="coAnalyzeBars"></div>
+        <div id="coAnalyzeTips" class="muted"></div>
+        <div id="coPublishStatus" class="muted"></div>
+        <div id="coPublishChecklist" class="stat"></div>
+      </article>
+      <div class="stack-col">
+        <article class="panel">
+          <div class="panel-head"><h3 class="panel-title">Company Comments Queue</h3><div class="btn-row"><span class="badge" id="coCommentsRemaining">0 waiting</span><button class="btn-secondary" id="coCommentsRefreshBtn" type="button">Refresh</button></div></div>
+          <div class="btn-row"><input type="text" id="coCommentAuthor" aria-label="Comment Author" placeholder="Author name (optional)"><input type="text" id="coCommentAddText" aria-label="Comment Text" placeholder="Add visible reader comment to queue..."><button class="btn-secondary" id="coCommentAddBtn" type="button">Add</button></div>
+          <div id="coCommentsStatus" class="muted"></div>
+          <div id="coCommentsList" class="queue-list"></div>
+        </article>
+        <article class="panel">
+          <div class="panel-head"><h3 class="panel-title">Company Page Analytics</h3><div class="btn-row"><span class="badge warn" id="coAnalyticsBadge">No snapshot</span><button class="btn-secondary" id="coAnalyticsSyncBtn" type="button">Sync / Check</button></div></div>
+          <div id="coAnalyticsKpis" class="stats-grid"></div>
+          <div class="snap-inputs">
+            <input type="text" inputmode="numeric" id="coSnapFollowers" aria-label="Followers" placeholder="Followers"><input type="text" inputmode="numeric" id="coSnapImpr" aria-label="Impressions" placeholder="Impressions"><input type="text" inputmode="numeric" id="coSnapClicks" aria-label="Clicks" placeholder="Clicks">
+            <input type="text" inputmode="numeric" id="coSnapReact" aria-label="Reactions" placeholder="Reactions"><input type="text" inputmode="numeric" id="coSnapComm" aria-label="Comments" placeholder="Comments"><input type="text" inputmode="numeric" id="coSnapShares" aria-label="Shares" placeholder="Shares">
+          </div>
+          <div class="btn-row"><input type="text" id="coSnapNote" aria-label="Snapshot Note" placeholder="Period or note (e.g. Week 49)"><button class="btn-primary" id="coSnapSaveBtn" type="button">Save Snapshot</button></div>
+          <div id="coAnalyticsStatus" class="muted"></div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="adv-panel hidden" id="advPanel3" role="tabpanel" aria-labelledby="advTab3" data-adv-panel="adv3">
+    <div class="panel">
+      <div class="panel-head"><h2 class="panel-title">Adventure 3: Group Citadel</h2><div class="btn-row"><select id="grpSelect" aria-label="LinkedIn Group"></select><button class="tab-btn active" id="grpModeReqBtn" type="button" aria-pressed="true">Join Requests</button><button class="tab-btn" id="grpModeMemBtn" type="button" aria-pressed="false">Member Hygiene</button><span class="badge" id="grpPaceBadge">Today: 0/25</span><span class="badge" id="grpSittingBadge">Sitting: 0/10</span><button class="btn-danger" id="grpHaltBtn" type="button">Halt</button></div></div>
+      <div class="muted" id="grpGapHint">Safe gap: 15-45s | Mutual trust >= 5</div>
+      <div id="grpRulesPills" class="btn-row"></div>
+    </div>
+    <div class="cols-2">
+      <article class="panel">
+        <div class="panel-head"><h3 class="panel-title">Elf / Troll Gate &amp; Hygiene</h3><div class="btn-row" id="grpDrillsBar"></div></div>
+        <div class="cand-inputs">
+          <input type="text" id="grpCandName" aria-label="Candidate Name" placeholder="Name (optional)"><input type="text" id="grpCandHeadline" aria-label="Candidate Headline" placeholder="Headline (required to check)"><input type="text" id="grpCandCompany" aria-label="Candidate Company" placeholder="Company">
+          <input type="text" id="grpCandLocation" aria-label="Candidate Location" placeholder="Location (e.g. Boulder, Colorado)"><input type="text" inputmode="numeric" id="grpCandMutuals" aria-label="Mutual Connections" placeholder="Mutuals (e.g. 5)"><input type="text" id="grpCandUrl" aria-label="Profile URL" placeholder="Profile URL (optional)">
+        </div>
+        <input type="text" id="grpCandNote" aria-label="Join Note" placeholder="Join answer or bio note">
+        <div class="btn-row"><button class="btn-primary" id="grpCheckBtn" type="button">Check Card</button><span id="grpStatus" class="muted"></span></div>
+        <div id="grpVerdictCard" class="stat"><div class="muted">Enter card details or click a sample drill, then Check Card.</div></div>
+        <div id="grpActionsRow" class="btn-row"></div>
+        <div id="grpHistoryList" class="queue-list"></div>
+      </article>
+      <article class="panel">
+        <div class="panel-head"><h3 class="panel-title">Weekly Threads Builder</h3><div class="btn-row" id="grpThreadTabs"><button class="tab-btn active" type="button" data-thread-day="mon" aria-pressed="true">Mon Welcome</button><button class="tab-btn" type="button" data-thread-day="wed" aria-pressed="false">Wed Asks &amp; Offers</button><button class="tab-btn" type="button" data-thread-day="fri" aria-pressed="false">Fri Colorado Wins</button></div></div>
+        <div class="muted" id="grpThreadGoal"></div>
+        <input type="text" id="grpThreadFocus" aria-label="Weekly Thread Spotlight" placeholder="Optional spotlight topic or callout...">
+        <div id="grpThreadPillars" class="btn-row"></div>
+        <textarea id="grpThreadPreview" aria-label="Weekly Thread Prompt"></textarea>
+        <div id="grpThreadChecklist" class="check-grid"></div>
+        <div class="btn-row"><button class="btn-primary" id="grpCopyThreadBtn" type="button">Copy Thread</button><button class="btn-secondary" id="grpResetThreadBtn" type="button">Reset Template</button></div>
+      </article>
+    </div>
   </section>
 </main>
 <script type="module" src="/game.js"></script>

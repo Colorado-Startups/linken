@@ -8,6 +8,7 @@ import {
   setupViewTabs, showUiError,
 } from './dom.js';
 import { createAdventure1 } from './adventure1.js';
+import { createAdventures23 } from './adventures23.js';
 import { createRealmMap } from './map.js';
 import { createAudioController } from './audio.js';
 
@@ -43,6 +44,8 @@ window.addEventListener('DOMContentLoaded', async () => {
   const audio = createAudioController();
   const adv1 = createAdventure1({ audio, showXpToast, refreshAll: () => refreshAll() });
   adv1.bind();
+  const adv23 = createAdventures23({ audio, showXpToast, tabs, refreshAll: () => refreshAll() });
+  adv23.bind();
 
   const muteBtn = byId('muteAudioBtn');
   if (muteBtn) {
@@ -106,7 +109,10 @@ window.addEventListener('DOMContentLoaded', async () => {
     if (radarR.status === 'fulfilled') renderRadar(radarR.value);
     if (guidesR.status === 'fulfilled') renderGuides(guidesR.value.guides || [], new Set(game?.guidesDone || []));
     if (guidesR.status === 'fulfilled') renderHosts(guidesR.value.hosts || []);
-    await adv1.render({ hud, game, radar: radarR.status === 'fulfilled' ? radarR.value : null });
+    await Promise.all([
+      adv1.render({ hud, game, radar: radarR.status === 'fulfilled' ? radarR.value : null }),
+      adv23.render({ halted: Boolean(hud?.summary?.halted) }),
+    ]);
   }
 
   function renderQuests(board) {
