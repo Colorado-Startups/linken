@@ -82,9 +82,7 @@ function loadCompanyConfig(config: Config): CompanyFileConfig {
 function hasOrgScopes(cfg: CompanyFileConfig, env: Env): boolean {
   const flag = env.LINKEN_ORG_SCOPES?.trim();
   if (flag === '0' || flag?.toLowerCase() === 'false') return false;
-  if (flag) return true;
-  if (cfg.orgScopesActive === true) return true;
-  return cfg.scopes?.some((s) => s.includes('organization')) ?? false;
+  return Boolean(flag || cfg.orgScopesActive === true || cfg.scopes?.some((s) => s.includes('organization')));
 }
 
 function resolveMode(active: boolean, page: CompanyPage | null, requested?: CompanyMode): CompanyMode {
@@ -110,16 +108,12 @@ function loadContext(config: Config, env: Env, company?: string, urn?: string, r
   return { cfg, active, page, mode: resolveMode(active, page, requestedMode) };
 }
 
-function adminUrlFor(page: CompanyPage | null, urn?: string): string {
-  if (page?.url) return page.url;
-  const target = urn ?? page?.urn;
-  return target && ORG_URN_RE.test(target) ? `https://www.linkedin.com/company/${target.split(':').pop()}/admin/` : 'https://www.linkedin.com/company/';
-}
+const adminUrlFor = (page: CompanyPage | null, urn?: string) =>
+  page?.url || ((urn ?? page?.urn) && ORG_URN_RE.test((urn ?? page?.urn)!) ? `https://www.linkedin.com/company/${(urn ?? page?.urn)!.split(':').pop()}/admin/` : 'https://www.linkedin.com/company/');
 
 function checkMediaSpec(media: string, title?: string): { kind: 'image' | 'document'; name: string } {
   if (!media.startsWith('/') && !/^[A-Za-z]:[\\/]/.test(media)) throw new LinkError(`media must be an absolute path. Got: ${media}`);
-  const slash = Math.max(media.lastIndexOf('/'), media.lastIndexOf('\\'));
-  const name = slash >= 0 ? media.slice(slash + 1) : media;
+  const name = media.slice(Math.max(media.lastIndexOf('/'), media.lastIndexOf('\\')) + 1);
   const dot = name.lastIndexOf('.');
   const kind = MEDIA_EXT[dot >= 0 ? name.slice(dot).toLowerCase() : ''];
   if (!kind) throw new LinkError(`media must be a .pdf, .png, .jpg, .jpeg or .gif file. Got: ${name}`);
@@ -177,11 +171,7 @@ export function companyList(config: Config, env: Env) {
   };
 }
 
-function analyzeDraftWithContext(
-  input: { text: string; pillars?: string[]; goal?: string; hasMedia?: boolean },
-  ctx: { active: boolean; page: CompanyPage | null; mode: CompanyMode },
-  config: Config,
-) {
+function analyzeDraftWithContext(input: { text: string; pillars?: string[]; goal?: string; hasMedia?: boolean }, ctx: { active: boolean; page: CompanyPage | null; mode: CompanyMode }, config: Config) {
   const { active, page, mode } = ctx;
   const mission = loadMissionProfile(filesOf(config));
   const base = analyzePostDraft({ text: input.text, profile: mission, goal: input.goal });
@@ -212,17 +202,12 @@ function analyzeDraftWithContext(
   };
 }
 
-export function companyDraftAnalyze(
-  input: { text: string; company?: string; pillars?: string[]; goal?: string; hasMedia?: boolean; mode?: CompanyMode },
-  config: Config, env: Env,
-) {
-  return analyzeDraftWithContext(input, loadContext(config, env, input.company, undefined, input.mode), config);
-}
+export const companyDraftAnalyze = (input: { text: string; company?: string; pillars?: string[]; goal?: string; hasMedia?: boolean; mode?: CompanyMode }, config: Config, env: Env) =>
+  analyzeDraftWithContext(input, loadContext(config, env, input.company, undefined, input.mode), config);
 
 export async function companyPostPublish(
   input: { text: string; company?: string; urn?: string; media?: string; mediaUrn?: string; title?: string; mode?: CompanyMode },
-  config: Config, transport: Transport, env: Env,
-  deps: { beforePublish?: CompanyDeps['beforePublish']; mediaStat?: Config['mediaStat'] } = {}, now: Date = new Date(),
+  config: Config, transport: Transport, env: Env, deps: { beforePublish?: CompanyDeps['beforePublish']; mediaStat?: Config['mediaStat'] } = {}, now: Date = new Date(),
 ): Promise<Record<string, unknown>> {
   const { active, page, mode } = loadContext(config, env, input.company, input.urn, input.mode);
   const orgUrn = input.urn?.trim() ?? page?.urn;
@@ -298,7 +283,6 @@ export async function companyCommentsNext(
       }
     }
   }
-
   const board = stateOf(config).sql.transaction(() => {
     const b = readDoc<CompanyCommentsBoard>(config, 'company-comments', () => ({ items: {}, marks: {} }));
     for (const item of fetched) b.items[item.id] = { ...item, added: b.items[item.id]?.added ?? item.added };
@@ -339,7 +323,6 @@ export async function companyAnalyticsSync(
     writeDoc(config, 'company-analytics', store);
     return history.length;
   });
-
   if (input.snapshot) {
     const entry: CompanyAnalyticsSnapshot = { recorded_at: now.toISOString(), source: 'guided', urn: orgUrn, ...(input.post ? { post: input.post } : {}), ...input.snapshot };
     return { mode: 'guided', synced: true, stored: true, company: companyMeta, snapshot: entry, history_count: saveSnapshot(entry) };
@@ -359,36 +342,25 @@ export async function companyAnalyticsSync(
     if (startMs >= endMs) throw new LinkError('start date must be earlier than end date.');
     timeParam = `&timeIntervals=(timeRange:(start:${startMs},end:${endMs}),timeGranularityType:DAY)`;
   }
-
   const session = openSession(config, transport);
   const warnings: { endpoint: string; status: number; message: string }[] = [];
   const shareUrl = `${API}/rest/organizationalEntityShareStatistics?q=organizationalEntity&organizationalEntity=${encodeURIComponent(orgUrn)}${timeParam}`;
   const followerUrl = `${API}/rest/organizationalEntityFollowerStatistics?q=organizationalEntity&organizationalEntity=${encodeURIComponent(orgUrn)}`;
   const shareEls = timeParam
     ? await fetchPaged(session, '/rest/organizationalEntityShareStatistics', shareUrl, warnings)
-    : await tryGet(session, '/rest/organizationalEntityShareStatistics', { method: 'GET', url: shareUrl, headers: apiHeaders(false) }, warnings)
-        .then((r) => (r && !session.planned ? ((r.json as { elements?: Record<string, unknown>[] } | null)?.elements ?? []) : null));
-  const followerEls = await tryGet(session, '/rest/organizationalEntityFollowerStatistics', { method: 'GET', url: followerUrl, headers: apiHeaders(false) }, warnings)
-    .then((r) => (r && !session.planned ? ((r.json as { elements?: Record<string, unknown>[] } | null)?.elements ?? []) : null));
+    : await tryGet(session, '/rest/organizationalEntityShareStatistics', { method: 'GET', url: shareUrl, headers: apiHeaders(false) }, warnings).then((r) => (r && !session.planned ? ((r.json as { elements?: Record<string, unknown>[] } | null)?.elements ?? []) : null));
+  const followerEls = await tryGet(session, '/rest/organizationalEntityFollowerStatistics', { method: 'GET', url: followerUrl, headers: apiHeaders(false) }, warnings).then((r) => (r && !session.planned ? ((r.json as { elements?: Record<string, unknown>[] } | null)?.elements ?? []) : null));
   if (session.planned) return { dry_run: true, mode: 'api', company: companyMeta, requests: session.planned };
   if (!shareEls && !followerEls) {
-    const current = readDoc<CompanyAnalyticsStore>(config, 'company-analytics', () => ({}))[companyKey];
-    return { mode: 'api', synced: false, stored: false, company: companyMeta, warnings, latest: current?.latest ?? null };
+    return { mode: 'api', synced: false, stored: false, company: companyMeta, warnings, latest: readDoc<CompanyAnalyticsStore>(config, 'company-analytics', () => ({}))[companyKey]?.latest ?? null };
   }
-
   let [impressions, clicks, reactions, comments, shares] = [0, 0, 0, 0, 0];
   for (const raw of shareEls ?? []) {
     const s = ((raw.totalShareStatistics ?? raw) as Record<string, unknown>);
-    impressions += Number(s.impressionCount) || 0;
-    clicks += Number(s.clickCount) || 0;
-    reactions += Number(s.likeCount) || 0;
-    comments += Number(s.commentCount) || 0;
-    shares += Number(s.shareCount) || 0;
+    impressions += Number(s.impressionCount) || 0; clicks += Number(s.clickCount) || 0; reactions += Number(s.likeCount) || 0; comments += Number(s.commentCount) || 0; shares += Number(s.shareCount) || 0;
   }
   const singleEngagement = shareEls?.length === 1 ? ((shareEls[0]?.totalShareStatistics ?? shareEls[0]) as Record<string, unknown>)?.engagement : undefined;
-  const engagementRate = typeof singleEngagement === 'number'
-    ? Number((singleEngagement * 100).toFixed(2))
-    : impressions > 0 ? Number((((clicks + reactions + comments + shares) / impressions) * 100).toFixed(2)) : undefined;
+  const engagementRate = typeof singleEngagement === 'number' ? Number((singleEngagement * 100).toFixed(2)) : impressions > 0 ? Number((((clicks + reactions + comments + shares) / impressions) * 100).toFixed(2)) : undefined;
   let totalFollowers = 0;
   for (const f of followerEls ?? []) {
     const counts = f.followerCounts as Record<string, unknown> | undefined;
@@ -412,10 +384,8 @@ export function registerCompanyTools(deps: CompanyDeps): void {
   const companyField = z.string().min(1).optional().describe('Company Page slug or name from company.json.');
   const urnField = z.string().min(1).optional().describe('Explicit organization URN (urn:li:organization:...) when not using company.json.');
   const modeField = z.enum(['guided', 'api']).optional().describe('Optional mode override.');
-  const add = <S extends z.ZodType>(
-    name: string, meta: { title: string; description: string; inputSchema: S | (() => S); annotations: Record<string, boolean> },
-    work: (input: z.infer<S>) => Record<string, unknown> | Promise<Record<string, unknown>>,
-  ) => server.registerTool(name, { ...meta, inputSchema: schemaOf(name, meta.inputSchema) }, (input: z.infer<S>) => run(env, async () => work(input)));
+  const add = <S extends z.ZodType>(name: string, meta: { title: string; description: string; inputSchema: S | (() => S); annotations: Record<string, boolean> }, work: (input: z.infer<S>) => Record<string, unknown> | Promise<Record<string, unknown>>) =>
+    server.registerTool(name, { ...meta, inputSchema: schemaOf(name, meta.inputSchema) }, (input: z.infer<S>) => run(env, async () => work(input)));
 
   add('company_list', {
     title: 'List configured Company Pages',
@@ -425,45 +395,25 @@ export function registerCompanyTools(deps: CompanyDeps): void {
   add('company_draft_analyze', {
     title: 'Analyze a Company Page post draft',
     description: 'Scores a Company Page post draft for pillar alignment, hook clarity, link and hashtag hygiene, zero em dashes, and brand rules across both guided and API-ready modes without touching LinkedIn.',
-    inputSchema: () => z.strictObject({
-      text: z.string().min(1).max(5000).describe('Company Page post draft text to analyze.'), company: companyField,
-      pillars: z.array(z.string().min(1)).max(12).optional().describe('Optional content pillars overriding company.json.'),
-      goal: z.string().max(200).optional().describe('Optional post goal or audience note.'),
-      hasMedia: z.boolean().optional().describe('Whether an image or PDF carousel will accompany the post.'), mode: modeField,
-    }), annotations: { readOnlyHint: true, ...local },
+    inputSchema: () => z.strictObject({ text: z.string().min(1).max(5000).describe('Company Page post draft text to analyze.'), company: companyField, pillars: z.array(z.string().min(1)).max(12).optional().describe('Optional content pillars overriding company.json.'), goal: z.string().max(200).optional().describe('Optional post goal or audience note.'), hasMedia: z.boolean().optional().describe('Whether an image or PDF carousel will accompany the post.'), mode: modeField }),
+    annotations: { readOnlyHint: true, ...local },
   }, (input) => companyDraftAnalyze(input, config, env));
   add('company_post_publish', {
     title: 'Publish or prepare a Company Page post',
     description: 'Publishes a Company Page post strictly through the human Publish gate transport when LinkedIn organization scopes are active, or prepares a Terms-safe guided copy and media handoff checklist when org scopes are not granted.',
-    inputSchema: () => z.strictObject({
-      text: z.string().min(1).max(3000).describe('Company Page post text (plain text; #word stays a hashtag).'), company: companyField, urn: urnField,
-      media: z.string().min(1).optional().describe('Optional absolute path to .pdf, .png, .jpg, .jpeg, or .gif file.'),
-      mediaUrn: z.string().min(1).optional().describe('Optional pre-uploaded urn:li:image:... or urn:li:document:... asset URN.'),
-      title: z.string().min(1).optional().describe('Document title when attaching a PDF.'), mode: modeField,
-    }), annotations: writes,
+    inputSchema: () => z.strictObject({ text: z.string().min(1).max(3000).describe('Company Page post text (plain text; #word stays a hashtag).'), company: companyField, urn: urnField, media: z.string().min(1).optional().describe('Optional absolute path to .pdf, .png, .jpg, .jpeg, or .gif file.'), mediaUrn: z.string().min(1).optional().describe('Optional pre-uploaded urn:li:image:... or urn:li:document:... asset URN.'), title: z.string().min(1).optional().describe('Document title when attaching a PDF.'), mode: modeField }),
+    annotations: writes,
   }, (input) => companyPostPublish(input, config, transport, env, { beforePublish, mediaStat }));
   add('company_comments_next', {
     title: 'Fetch or triage Company Page comments',
     description: 'Returns the next unaddressed Company Page comments queue from LinkedIn organization socialActions when org scopes are active, or surfaces and updates the local SQLite guided queue otherwise.',
-    inputSchema: () => z.strictObject({
-      company: companyField, post: z.string().min(1).optional().describe('Optional post URN or URL to filter or fetch comments for.'),
-      limit: z.number().int().min(1).max(50).default(10).describe('Maximum unaddressed comments to return.'), mode: modeField,
-      add: z.array(z.strictObject({ id: z.string().min(1).optional(), post: z.string().min(1).optional(), author_name: z.string().max(120).optional(), text: z.string().min(1).max(1500), link: z.string().max(400).optional(), created_at: z.string().max(80).optional() })).max(25).optional().describe('Optional visible comments to enqueue locally in guided mode.'),
-      mark_id: z.string().min(1).optional().describe('Optional queued comment id to mark addressed.'), mark_action: z.enum(['done', 'skip', 'hide']).optional().describe('Mark action for mark_id (default done).'),
-    }), annotations: writes,
+    inputSchema: () => z.strictObject({ company: companyField, post: z.string().min(1).optional().describe('Optional post URN or URL to filter or fetch comments for.'), limit: z.number().int().min(1).max(50).default(10).describe('Maximum unaddressed comments to return.'), mode: modeField, add: z.array(z.strictObject({ id: z.string().min(1).optional(), post: z.string().min(1).optional(), author_name: z.string().max(120).optional(), text: z.string().min(1).max(1500), link: z.string().max(400).optional(), created_at: z.string().max(80).optional() })).max(25).optional().describe('Optional visible comments to enqueue locally in guided mode.'), mark_id: z.string().min(1).optional().describe('Optional queued comment id to mark addressed.'), mark_action: z.enum(['done', 'skip', 'hide']).optional().describe('Mark action for mark_id (default done).') }),
+    annotations: writes,
   }, (input) => companyCommentsNext(input, config, transport, env));
   add('company_analytics_sync', {
     title: 'Sync or log Company Page analytics',
     description: 'Syncs LinkedIn Company Page share and follower statistics into local SQLite state when org scopes are active, or logs/reads manual Company Page metric snapshots in Terms-safe guided mode.',
-    inputSchema: () => z.strictObject({
-      company: companyField, urn: urnField, post: z.string().min(1).optional().describe('Optional post URN tag for the snapshot.'),
-      start: z.string().optional().describe('Optional inclusive start date (YYYY-MM-DD) for API sync.'),
-      end: z.string().optional().describe('Optional exclusive end date (YYYY-MM-DD) for API sync.'), mode: modeField,
-      snapshot: z.strictObject({
-        followers: z.number().int().min(0).optional(), impressions: z.number().int().min(0).optional(), clicks: z.number().int().min(0).optional(),
-        reactions: z.number().int().min(0).optional(), comments: z.number().int().min(0).optional(), shares: z.number().int().min(0).optional(),
-        engagement_rate: z.number().min(0).max(100).optional(), period: z.string().max(80).optional(), note: z.string().max(400).optional(),
-      }).optional().describe('Guided manual Company Page metrics snapshot to store in SQLite.'),
-    }), annotations: writes,
+    inputSchema: () => z.strictObject({ company: companyField, urn: urnField, post: z.string().min(1).optional().describe('Optional post URN tag for the snapshot.'), start: z.string().optional().describe('Optional inclusive start date (YYYY-MM-DD) for API sync.'), end: z.string().optional().describe('Optional exclusive end date (YYYY-MM-DD) for API sync.'), mode: modeField, snapshot: z.strictObject({ followers: z.number().int().min(0).optional(), impressions: z.number().int().min(0).optional(), clicks: z.number().int().min(0).optional(), reactions: z.number().int().min(0).optional(), comments: z.number().int().min(0).optional(), shares: z.number().int().min(0).optional(), engagement_rate: z.number().min(0).max(100).optional(), period: z.string().max(80).optional(), note: z.string().max(400).optional() }).optional().describe('Guided manual Company Page metrics snapshot to store in SQLite.') }),
+    annotations: writes,
   }, (input) => companyAnalyticsSync(input, config, transport, env));
 }
