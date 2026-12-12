@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// @ts-nocheck -- migrated to ui/src/map.ts in Step 2.4b.
 // Sunlit Overworld of Light Canvas Renderer with clickable regions, pointer tilt, and standalone boot fallback.
 import {
   badgeClass, byId, clearNode, el, getJson, parseCountInput, postJson, renderAlliesTable, renderCommentGuidance,

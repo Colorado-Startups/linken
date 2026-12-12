@@ -31,6 +31,7 @@
     "start": "node src/server.ts",
     "sample": "node tools/sample-export.mjs",
     "build:npm": "node tools/build-npm.ts",
+    "build:ui": "node tools/build-ui.ts",
     "prepare": "node tools/build-npm.ts",
     "prepack": "node tools/build-npm.ts",
     "bundle:plugin": "node tools/build-plugin-bundle.ts dist",
