@@ -153,7 +153,13 @@ export function notificationsAdd(input: { items: NotificationInput[] }, config: 
   const ts = now.toISOString();
   return stateOf(config).sql.transaction(() => {
     const board = readBoard(config);
-    const byKey = new Map(Object.values(board.items).map((i) => [i.key, i]));
+    const byKey = new Map<string, NotificationItem>();
+    for (const prev of Object.values(board.items)) {
+      const normUrl = prev.url ? (normalizeNotificationUrl(prev.url) ?? prev.url) : null;
+      const k = dedupeKeyFor(prev.kind, prev.actor, prev.text, normUrl, prev.date);
+      if (prev.key !== k || prev.url !== normUrl) board.items[prev.id] = { ...prev, url: normUrl, key: k };
+      byKey.set(k, board.items[prev.id]);
+    }
     let [added, deduplicated] = [0, 0];
     const touched: NotificationItem[] = [];
     for (const row of prepared) {

@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { durableSql, sqlFiles } from '../src/state.ts';
+import { durableSql, readDoc, sqlFiles, writeDoc } from '../src/state.ts';
 import { startUiServer } from '../src/ui.ts';
 import { inferNotificationKind, parseNotificationBatch, safeLinkedInUrl, signalBadgeFor } from '../ui/adventure1.js';
 import { fakeDurableStorage } from './fake-durable.ts';
@@ -118,6 +118,24 @@ test('notifications_mark rolls back triage atomically on game write failure and 
   const retried = json(await call(config, transport, 'notifications_mark', { id, action: 'done' }));
   assert.deepEqual([retried.xp_awarded, retried.remaining, retried.completed], [10, 0, 1]);
   assert.equal(json(await call(config, transport, 'game_state')).hero.xp, 10);
+});
+
+test('legacy v1.5.1 URL-keyed completed commentUrn alerts migrate in-place without re-opening or re-rewarding (#280)', async () => {
+  const [config, { transport }] = [liveConfig(), fakeLinkedIn()];
+  const legacyUrl = 'https://www.linkedin.com/feed/update/urn:li:share:555/?commentUrn=55';
+  writeDoc(config, 'notifications', {
+    seq: 1,
+    items: {
+      ntf_1: { id: 'ntf_1', key: `url:${legacyUrl}`, kind: 'comment', signal: 'elf', priority: 105, actor: 'Ada', text: 'Legacy comment', url: legacyUrl, date: null, status: 'done', note: 'Kept', rewarded: true, added_at: '2026-12-12T00:00:00.000Z', updated_at: '2026-12-12T00:00:00.000Z', marked_at: '2026-12-12T00:00:00.000Z' },
+    },
+  });
+  const migSame = json(await call(config, transport, 'notifications_add', { items: [{ kind: 'comment', actor: 'Ada', text: 'Legacy comment', url: legacyUrl }] }));
+  assert.deepEqual([migSame.added, migSame.deduplicated, migSame.items[0].id, migSame.items[0].status, migSame.items[0].note, migSame.items[0].rewarded], [0, 1, 'ntf_1', 'done', 'Kept', true]);
+  assert.equal((await call(config, transport, 'notifications_mark', { id: 'ntf_1', action: 'done' })).content[0].text.includes('"xp_awarded":0'), true);
+  const migOther = json(await call(config, transport, 'notifications_add', { items: [{ kind: 'comment', actor: 'Morgan', text: 'Morgan liked your comment', url: legacyUrl }] }));
+  assert.deepEqual([migOther.added, migOther.pending, migOther.items[0].id], [1, 1, 'ntf_2']);
+  const migrated = readDoc<{ items: Record<string, { key: string }> }>(config, 'notifications', () => ({ items: {} }));
+  assert.notEqual(migrated.items.ntf_1.key, `url:${legacyUrl}`);
 });
 
 test('HUD /api/notifications* endpoints enforce CSRF/Origin/Host gates and drive Adventure 1 helpers', async () => {
