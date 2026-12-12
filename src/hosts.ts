@@ -1,16 +1,21 @@
 // SPDX-License-Identifier: Apache-2.0
-// Verified December 2026 AI host catalog and MCP connection recipe builder.
-// Pure data with zero static node:* imports so Cloudflare Workers and browser bundles load it unchanged.
+// Verified December 2026 AI host catalog and MCP connection recipe builder across 13+ AI platforms.
+// Pure data with zero static or dynamic node:* imports so Cloudflare Workers and browser bundles load it unchanged.
 
 export type HostId =
-  | 'devin'
   | 'claude'
+  | 'openai'
+  | 'xai'
   | 'antigravity'
+  | 'copilot'
+  | 'devin'
+  | 'cursor'
+  | 'windsurf'
   | 'zed'
   | 'opencode'
   | 'goose'
   | 'ollama'
-  | 'copilot';
+  | 'lmstudio';
 
 export interface HostInfo {
   id: HostId;
@@ -37,9 +42,81 @@ export interface HostRecipe {
   deeplink?: string;
 }
 
+/**
+ * China-hosted AI platforms excluded per Linken security and privacy policy.
+ * Linken excludes dedicated integrations for these providers to keep member data and workflows isolated.
+ */
+export const EXCLUDED_AI_PLATFORMS = [
+  'DeepSeek',
+  'Qwen',
+  'Kimi / Moonshot',
+  'Zhipu / GLM',
+  'MiniMax',
+  'Baidu',
+  'Alibaba',
+  'Tencent',
+  'ByteDance',
+] as const;
+
 const DEFAULT_MCP_URL = 'https://linken.example.com/mcp';
+const NPX_PKG = '@colorado-startups/linken';
 
 export const AI_HOSTS: readonly HostInfo[] = [
+  {
+    id: 'claude',
+    name: 'Claude Desktop (Chat, Cowork, Code)',
+    category: 'desktop',
+    configPath: 'claude_desktop_config.json',
+    configKey: 'mcpServers.linken',
+    supportsRemoteOAuth: true,
+    supportsStdio: true,
+    skillsDiscovery: 'Marketplace plugin skills or MCP skills/list across Chat, Cowork, and Code',
+    notes: 'Connect remote OAuth via Customize -> Connectors -> Add custom connector, drag .mcpb, or install the plugin.',
+  },
+  {
+    id: 'openai',
+    name: 'OpenAI (ChatGPT Connectors & Codex CLI/Desktop)',
+    category: 'desktop_and_cli',
+    configPath: '~/.codex/config.toml',
+    configKey: 'mcp_servers.linken',
+    supportsRemoteOAuth: true,
+    supportsStdio: true,
+    skillsDiscovery: 'Auto-discovers .agents/skills/linken-*/SKILL.md + MCP skills/list',
+    notes: 'Pair ChatGPT Connectors via Streamable HTTP OAuth or register Codex CLI/Desktop in ~/.codex/config.toml.',
+  },
+  {
+    id: 'xai',
+    name: 'xAI (Grok Build)',
+    category: 'desktop_and_cli',
+    configPath: '~/.grok/mcp.json',
+    configKey: 'mcpServers.linken',
+    supportsRemoteOAuth: true,
+    supportsStdio: true,
+    skillsDiscovery: 'MCP skills/list + .agents/skills/linken-*/SKILL.md',
+    notes: 'Connect Grok Build via ~/.grok/mcp.json or remote Streamable HTTP MCP.',
+  },
+  {
+    id: 'antigravity',
+    name: 'Antigravity / Gemini',
+    category: 'desktop_and_cli',
+    configPath: '~/.gemini/config/mcp_config.json',
+    configKey: 'mcpServers.linken',
+    supportsRemoteOAuth: true,
+    supportsStdio: true,
+    skillsDiscovery: 'Auto-discovers .agents/skills/linken-*/SKILL.md',
+    notes: 'Register remote HTTP or local stdio directly with the agy CLI.',
+  },
+  {
+    id: 'copilot',
+    name: 'Microsoft 365 Copilot / GitHub Copilot',
+    category: 'enterprise',
+    configPath: 'Teams Dev Portal / .vscode/mcp.json',
+    configKey: 'mcpServers.linken',
+    supportsRemoteOAuth: true,
+    supportsStdio: true,
+    skillsDiscovery: 'MCP skills/list + manifest instructions',
+    notes: 'Pair M365 Copilot via Teams Dev Portal OAuth + .zip, or GitHub Copilot via .vscode/mcp.json.',
+  },
   {
     id: 'devin',
     name: 'Devin Desktop / CLI',
@@ -52,26 +129,26 @@ export const AI_HOSTS: readonly HostInfo[] = [
     notes: 'Supports user-scoped CLI registration for both remote HTTP and local stdio.',
   },
   {
-    id: 'claude',
-    name: 'Claude Desktop',
+    id: 'cursor',
+    name: 'Cursor',
     category: 'desktop',
-    configPath: 'claude_desktop_config.json',
+    configPath: '~/.cursor/mcp.json',
     configKey: 'mcpServers.linken',
     supportsRemoteOAuth: true,
     supportsStdio: true,
-    skillsDiscovery: 'Marketplace plugin skills or MCP skills/list across Chat, Cowork, and Code',
-    notes: 'Connect remote OAuth via Customize -> Connectors -> Add custom connector, or install the plugin.',
+    skillsDiscovery: '.cursor-plugin/plugin.json skills + .agents/skills/linken-*/SKILL.md',
+    notes: 'Install via ~/.cursor/mcp.json or load .cursor-plugin/plugin.json directly.',
   },
   {
-    id: 'antigravity',
-    name: 'Antigravity / Gemini',
-    category: 'desktop_and_cli',
-    configPath: '~/.gemini/config/mcp_config.json',
+    id: 'windsurf',
+    name: 'Windsurf',
+    category: 'desktop',
+    configPath: '~/.codeium/windsurf/mcp_config.json',
     configKey: 'mcpServers.linken',
     supportsRemoteOAuth: true,
     supportsStdio: true,
-    skillsDiscovery: 'Auto-discovers .agents/skills/linken-*/SKILL.md',
-    notes: 'Register remote HTTP or local stdio directly with the agy CLI.',
+    skillsDiscovery: 'MCP skills/list + .agents/skills/linken-*/SKILL.md',
+    notes: 'Supports local stdio and remote Streamable HTTP via serverUrl in mcp_config.json.',
   },
   {
     id: 'zed',
@@ -108,25 +185,25 @@ export const AI_HOSTS: readonly HostInfo[] = [
   },
   {
     id: 'ollama',
-    name: 'Ollama (ollmcp / OpenCode / Goose)',
+    name: 'Ollama / Open WebUI',
     category: 'open_weight',
     configPath: '~/.ollama/mcp_config.json',
     configKey: 'mcpServers.linken',
     supportsRemoteOAuth: true,
     supportsStdio: true,
     skillsDiscovery: '.agents/skills/linken-*/SKILL.md + MCP skills/list',
-    notes: 'Run open-weight local models via ollmcp, or route Ollama through OpenCode or Goose.',
+    notes: 'Run open-weight local models via ollmcp, Open WebUI External Tools (mcpo / HTTP), OpenCode, or Goose.',
   },
   {
-    id: 'copilot',
-    name: 'Microsoft 365 Copilot',
-    category: 'enterprise',
-    configPath: 'Teams Dev Portal / Copilot MCP settings',
+    id: 'lmstudio',
+    name: 'LM Studio / AnythingLLM',
+    category: 'open_weight',
+    configPath: '~/.lmstudio/mcp.json',
     configKey: 'mcpServers.linken',
     supportsRemoteOAuth: true,
     supportsStdio: true,
-    skillsDiscovery: 'MCP skills/list + manifest instructions',
-    notes: 'Pair remote OAuth via Teams Dev Portal + derived secret + app .zip, or local stdio.',
+    skillsDiscovery: 'MCP skills/list + local agent skills',
+    notes: 'Connect local models in LM Studio (~/.lmstudio/mcp.json) or AnythingLLM (anythingllm_mcp_servers.json).',
   },
 ];
 
@@ -139,14 +216,14 @@ function prettyJson(value: unknown): string {
   return JSON.stringify(value, null, 2);
 }
 
-/** Builds official-doc-verified MCP connection recipes for all eight supported hosts. */
+/** Builds official-doc-verified MCP connection recipes for all 13+ supported hosts. */
 export function buildHostRecipes(mcpUrl?: string): HostRecipe[] {
   const url = normalizeUrl(mcpUrl);
   const stdMcpJson = prettyJson({
     mcpServers: {
       linken: {
         command: 'npx',
-        args: ['-y', 'linken'],
+        args: ['-y', NPX_PKG],
       },
     },
   });
@@ -160,23 +237,34 @@ export function buildHostRecipes(mcpUrl?: string): HostRecipe[] {
 
   return [
     {
-      id: 'devin',
-      name: 'Devin Desktop / CLI',
-      configPath: '~/.config/devin/mcp_config.json',
-      remoteCli: `devin mcp add -s user linken ${url}`,
-      stdioCli: 'devin mcp add -s user linken -- npx -y linken',
-      remoteStep: `Run: devin mcp add -s user linken ${url}`,
-      stdioStep: 'Run: devin mcp add -s user linken -- npx -y linken',
+      id: 'claude',
+      name: 'Claude Desktop (Chat, Cowork, Code)',
+      configPath: 'claude_desktop_config.json',
+      stdioCli: '/plugin install linken --marketplace Colorado-Startups/linken',
+      remoteStep: `In Claude Desktop, open Customize -> Connectors -> Add custom connector and enter ${url}.`,
+      stdioStep: `Run /plugin install linken --marketplace Colorado-Startups/linken, drag linken-v*.mcpb into Extensions, or add mcpServers.linken (${NPX_PKG}) to claude_desktop_config.json.`,
       remoteConfig: remoteMcpJson,
       stdioConfig: stdMcpJson,
     },
     {
-      id: 'claude',
-      name: 'Claude Desktop',
-      configPath: 'claude_desktop_config.json',
-      stdioCli: '/plugin install linken --marketplace Colorado-Startups/linken',
-      remoteStep: `In Claude Desktop, open Customize -> Connectors -> Add custom connector and enter ${url}.`,
-      stdioStep: 'Run /plugin install linken --marketplace Colorado-Startups/linken, or add mcpServers.linken to claude_desktop_config.json.',
+      id: 'openai',
+      name: 'OpenAI (ChatGPT Connectors & Codex CLI/Desktop)',
+      configPath: '~/.codex/config.toml',
+      remoteCli: `codex mcp add linken --url ${url}`,
+      stdioCli: `codex mcp add linken -- npx -y ${NPX_PKG}`,
+      remoteStep: `In ChatGPT Settings -> Apps & Connectors add ${url} (OAuth), or run: codex mcp add linken --url ${url}`,
+      stdioStep: `Run: codex mcp add linken -- npx -y ${NPX_PKG} (or add mcp_servers.linken to ~/.codex/config.toml).`,
+      remoteConfig: `[mcp_servers.linken]\nurl = "${url}"`,
+      stdioConfig: `[mcp_servers.linken]\ncommand = "npx"\nargs = ["-y", "${NPX_PKG}"]`,
+    },
+    {
+      id: 'xai',
+      name: 'xAI (Grok Build)',
+      configPath: '~/.grok/mcp.json',
+      remoteCli: `grok mcp add linken --url ${url}`,
+      stdioCli: `grok mcp add linken -- npx -y ${NPX_PKG}`,
+      remoteStep: `In Grok Build MCP settings or ~/.grok/mcp.json, connect remote Streamable HTTP ${url}.`,
+      stdioStep: `Run: grok mcp add linken -- npx -y ${NPX_PKG} (or add mcpServers.linken to ~/.grok/mcp.json).`,
       remoteConfig: remoteMcpJson,
       stdioConfig: stdMcpJson,
     },
@@ -185,10 +273,54 @@ export function buildHostRecipes(mcpUrl?: string): HostRecipe[] {
       name: 'Antigravity / Gemini',
       configPath: '~/.gemini/config/mcp_config.json',
       remoteCli: `agy mcp add --type http linken ${url}`,
-      stdioCli: 'agy mcp add linken -- npx -y linken',
+      stdioCli: `agy mcp add linken -- npx -y ${NPX_PKG}`,
       remoteStep: `Run: agy mcp add --type http linken ${url}`,
-      stdioStep: 'Run: agy mcp add linken -- npx -y linken',
+      stdioStep: `Run: agy mcp add linken -- npx -y ${NPX_PKG}`,
       remoteConfig: remoteMcpJson,
+      stdioConfig: stdMcpJson,
+    },
+    {
+      id: 'copilot',
+      name: 'Microsoft 365 Copilot / GitHub Copilot',
+      configPath: 'Teams Dev Portal / .vscode/mcp.json',
+      remoteStep: `Register OAuth in Teams Dev Portal with a derived client secret, set server URL to ${url}, and upload the .zip package, or configure .vscode/mcp.json.`,
+      stdioStep: `Register local stdio MCP running npx -y ${NPX_PKG} (command "npx", args ["-y", "${NPX_PKG}"]) in Copilot / .vscode/mcp.json.`,
+      remoteConfig: remoteMcpJson,
+      stdioConfig: stdMcpJson,
+    },
+    {
+      id: 'devin',
+      name: 'Devin Desktop / CLI',
+      configPath: '~/.config/devin/mcp_config.json',
+      remoteCli: `devin mcp add -s user linken ${url}`,
+      stdioCli: `devin mcp add -s user linken -- npx -y ${NPX_PKG}`,
+      remoteStep: `Run: devin mcp add -s user linken ${url}`,
+      stdioStep: `Run: devin mcp add -s user linken -- npx -y ${NPX_PKG}`,
+      remoteConfig: remoteMcpJson,
+      stdioConfig: stdMcpJson,
+    },
+    {
+      id: 'cursor',
+      name: 'Cursor',
+      configPath: '~/.cursor/mcp.json',
+      remoteStep: `Add mcpServers.linken with { "url": "${url}" } in ~/.cursor/mcp.json (or Settings -> Tools & MCP).`,
+      stdioStep: `Add mcpServers.linken with npx -y ${NPX_PKG} in ~/.cursor/mcp.json, or load .cursor-plugin/plugin.json.`,
+      remoteConfig: remoteMcpJson,
+      stdioConfig: stdMcpJson,
+    },
+    {
+      id: 'windsurf',
+      name: 'Windsurf',
+      configPath: '~/.codeium/windsurf/mcp_config.json',
+      remoteStep: `Add mcpServers.linken with serverUrl "${url}" in ~/.codeium/windsurf/mcp_config.json.`,
+      stdioStep: `Add mcpServers.linken with command "npx" and args ["-y", "${NPX_PKG}"] in ~/.codeium/windsurf/mcp_config.json.`,
+      remoteConfig: prettyJson({
+        mcpServers: {
+          linken: {
+            serverUrl: url,
+          },
+        },
+      }),
       stdioConfig: stdMcpJson,
     },
     {
@@ -196,7 +328,7 @@ export function buildHostRecipes(mcpUrl?: string): HostRecipe[] {
       name: 'Zed Desktop',
       configPath: '~/.config/zed/settings.json',
       remoteStep: `Add context_servers.linken with { "url": "${url}" } in ~/.config/zed/settings.json (omit headers for OAuth).`,
-      stdioStep: 'Add context_servers.linken with command "npx" and args ["-y", "linken"] in ~/.config/zed/settings.json.',
+      stdioStep: `Add context_servers.linken with command "npx" and args ["-y", "${NPX_PKG}"] in ~/.config/zed/settings.json.`,
       remoteConfig: prettyJson({
         context_servers: {
           linken: {
@@ -208,7 +340,7 @@ export function buildHostRecipes(mcpUrl?: string): HostRecipe[] {
         context_servers: {
           linken: {
             command: 'npx',
-            args: ['-y', 'linken'],
+            args: ['-y', NPX_PKG],
           },
         },
       }),
@@ -218,9 +350,9 @@ export function buildHostRecipes(mcpUrl?: string): HostRecipe[] {
       name: 'OpenCode Desktop / CLI',
       configPath: '~/.config/opencode/opencode.json',
       remoteCli: `opencode mcp add --global --url ${url} linken`,
-      stdioCli: 'opencode mcp add --global linken -- npx -y linken',
+      stdioCli: `opencode mcp add --global linken -- npx -y ${NPX_PKG}`,
       remoteStep: `Run: opencode mcp add --global --url ${url} linken`,
-      stdioStep: 'Run: opencode mcp add --global linken -- npx -y linken',
+      stdioStep: `Run: opencode mcp add --global linken -- npx -y ${NPX_PKG}`,
       remoteConfig: prettyJson({
         mcp: {
           linken: {
@@ -233,7 +365,7 @@ export function buildHostRecipes(mcpUrl?: string): HostRecipe[] {
         mcp: {
           linken: {
             type: 'local',
-            command: ['npx', '-y', 'linken'],
+            command: ['npx', '-y', NPX_PKG],
             environment: {},
           },
         },
@@ -245,7 +377,7 @@ export function buildHostRecipes(mcpUrl?: string): HostRecipe[] {
       configPath: '~/.config/goose/config.yaml',
       deeplink: `goose://extension?url=${encodeURIComponent(url)}&type=streamable_http&id=linken&name=Linken`,
       remoteStep: `Open the goose://extension deeplink or configure extensions.linken in ~/.config/goose/config.yaml using uri: ${url}.`,
-      stdioStep: 'Add extensions.linken with type: stdio, cmd: npx, and args: ["-y", "linken"] in ~/.config/goose/config.yaml.',
+      stdioStep: `Add extensions.linken with type: stdio, cmd: npx, and args: ["-y", "${NPX_PKG}"] in ~/.config/goose/config.yaml.`,
       remoteConfig: [
         'extensions:',
         '  linken:',
@@ -262,27 +394,27 @@ export function buildHostRecipes(mcpUrl?: string): HostRecipe[] {
         '    cmd: npx',
         '    args:',
         '      - "-y"',
-        '      - linken',
+        `      - ${JSON.stringify(NPX_PKG)}`,
         '    enabled: true',
       ].join('\n'),
     },
     {
       id: 'ollama',
-      name: 'Ollama (ollmcp / OpenCode / Goose)',
+      name: 'Ollama / Open WebUI',
       configPath: '~/.ollama/mcp_config.json',
       remoteCli: `ollmcp mcp add --transport http linken ${url}`,
-      stdioCli: 'ollmcp mcp add linken -- npx -y linken',
-      remoteStep: `Run: ollmcp mcp add --transport http linken ${url} (or pair Ollama with OpenCode or Goose).`,
-      stdioStep: 'Run: ollmcp mcp add linken -- npx -y linken',
+      stdioCli: `ollmcp mcp add linken -- npx -y ${NPX_PKG}`,
+      remoteStep: `Run: ollmcp mcp add --transport http linken ${url} (or add ${url} in Open WebUI External Tools).`,
+      stdioStep: `Run: ollmcp mcp add linken -- npx -y ${NPX_PKG} (or pair via Open WebUI mcpo / OpenCode / Goose).`,
       remoteConfig: remoteMcpJson,
       stdioConfig: stdMcpJson,
     },
     {
-      id: 'copilot',
-      name: 'Microsoft 365 Copilot',
-      configPath: 'Teams Dev Portal / Copilot MCP settings',
-      remoteStep: `Register OAuth in Teams Dev Portal with a derived client secret, set server URL to ${url}, and upload the .zip package.`,
-      stdioStep: 'Register local stdio MCP running npx -y linken (command "npx", args ["-y", "linken"]).',
+      id: 'lmstudio',
+      name: 'LM Studio / AnythingLLM',
+      configPath: '~/.lmstudio/mcp.json',
+      remoteStep: `Add mcpServers.linken with { "url": "${url}" } in ~/.lmstudio/mcp.json or AnythingLLM Agent MCP settings.`,
+      stdioStep: `Add mcpServers.linken with command "npx" and args ["-y", "${NPX_PKG}"] in ~/.lmstudio/mcp.json or AnythingLLM anythingllm_mcp_servers.json.`,
       remoteConfig: remoteMcpJson,
       stdioConfig: stdMcpJson,
     },

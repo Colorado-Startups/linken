@@ -1,34 +1,47 @@
 // SPDX-License-Identifier: Apache-2.0
-// Validates docs/setup-hosts.md JSON/YAML recipes, all 8 supported hosts, and zero embedded tokens or em dashes.
+// Validates docs/setup-hosts.md JSON/YAML/TOML recipes, all 13+ supported hosts, registry metadata, and zero em dashes.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const HOSTS_DOC = new URL('../docs/setup-hosts.md', import.meta.url);
 
-test('docs/setup-hosts.md covers all 8 verified hosts with valid JSON and YAML blocks', () => {
+test('docs/setup-hosts.md covers all 13+ verified hosts with valid JSON and YAML blocks', () => {
   const md = readFileSync(HOSTS_DOC, 'utf8');
   assert.equal(/\bharvey\b/i.test(md), false, 'Linken host docs exclude legal-only Harvey');
   assert.equal(md.includes('\u2014'), false, 'docs/setup-hosts.md must avoid em dashes');
+  assert.equal(md.includes(' \u2013 '), false, 'docs/setup-hosts.md must avoid spaced en dashes');
   for (const host of [
-    'Devin',
     'Claude Desktop',
+    'OpenAI',
+    'ChatGPT',
+    'Codex',
+    'xAI',
+    'Grok Build',
     'Antigravity',
+    'Microsoft 365 Copilot',
+    'GitHub Copilot',
+    'Devin',
+    'Cursor',
+    'Windsurf',
     'Zed',
     'OpenCode',
     'Goose',
-    'Ollama Desktop',
     'Ollama',
-    'Microsoft 365 Copilot',
-    'Microsoft Copilot',
+    'Open WebUI',
+    'LM Studio',
+    'AnythingLLM',
+    '@colorado-startups/linken',
+    'server.json',
+    'io.github.Colorado-Startups/linken',
   ]) {
-    assert.ok(md.includes(host), `missing supported host: ${host}`);
+    assert.ok(md.includes(host), `missing supported host or registry item: ${host}`);
   }
   const blocks = [...md.matchAll(/```json\n([\s\S]*?)```/g)];
-  assert.ok(blocks.length >= 4, 'expected at least 4 JSON config blocks');
+  assert.ok(blocks.length >= 5, 'expected at least 5 JSON config blocks');
   for (const [, raw] of blocks) {
     const parsed = JSON.parse(raw) as {
-      mcpServers?: { linken?: { command?: string; url?: string } };
+      mcpServers?: { linken?: { command?: string; url?: string; serverUrl?: string } };
       context_servers?: { linken?: { command?: string; url?: string; headers?: unknown } };
       mcp?: { linken?: { command?: string | string[]; url?: string; environment?: unknown; env?: unknown } };
     };
@@ -36,7 +49,7 @@ test('docs/setup-hosts.md covers all 8 verified hosts with valid JSON and YAML b
     const zed = parsed.context_servers?.linken;
     const opencode = parsed.mcp?.linken;
     assert.ok(
-      Boolean(standard?.command || standard?.url || zed?.command || zed?.url || opencode?.command || opencode?.url),
+      Boolean(standard?.command || standard?.url || standard?.serverUrl || zed?.command || zed?.url || opencode?.command || opencode?.url),
       'every JSON example must configure mcpServers.linken, context_servers.linken, or mcp.linken',
     );
     if (zed?.url) {
@@ -48,6 +61,7 @@ test('docs/setup-hosts.md covers all 8 verified hosts with valid JSON and YAML b
     assert.doesNotMatch(raw, /AQ[A-Za-z0-9_-]{20,}/, 'docs must never embed tokens');
   }
   assert.match(md, /```yaml[\s\S]*?uri:\s+https:\/\//, 'Goose YAML recipe must use uri:');
+  assert.match(md, /```toml[\s\S]*?\[mcp_servers\.linken\]/, 'Codex TOML recipe must configure [mcp_servers.linken]');
 });
 
 test('OpenCode stdioConfig omits LINKEN_DRY_RUN override (#244)', async () => {

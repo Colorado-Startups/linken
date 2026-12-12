@@ -1,20 +1,39 @@
 {
-  "name": "linken",
+  "name": "@colorado-startups/linken",
+  "mcpName": "io.github.Colorado-Startups/linken",
   "version": "1.4.4",
   "description": "A local MCP server that publishes to LinkedIn as the signed-in member, through LinkedIn's official REST API.",
   "license": "Apache-2.0",
-  "private": true,
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "engines": {
     "node": ">=26"
   },
   "bin": {
-    "linken": "./src/cli.ts"
+    "linken": "./dist/cli.js"
   },
+  "files": [
+    "dist/*.js",
+    "dist/*.json",
+    "rules/rater.default.json",
+    "skills",
+    "templates",
+    "trusted",
+    "ui",
+    "SKILL.md",
+    "README.md",
+    "LICENSE",
+    "NOTICE"
+  ],
   "scripts": {
     "start": "node src/server.ts",
     "sample": "node tools/sample-export.mjs",
-    "bundle:plugin": "node tools/build-plugin-bundle.mjs dist",
+    "build:npm": "node tools/build-npm.ts",
+    "prepare": "node tools/build-npm.ts",
+    "prepack": "node tools/build-npm.ts",
+    "bundle:plugin": "node tools/build-plugin-bundle.ts dist",
     "test": "node --test \"tests/*.test.ts\" && node --test \"tests/solo/*.test.ts\""
   },
   "dependencies": {

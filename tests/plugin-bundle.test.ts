@@ -7,7 +7,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildPluginBundle } from '../tools/build-plugin-bundle.mjs';
+import { buildPluginBundle } from '../tools/build-plugin-bundle.ts';
 import { readZip, unpackZip } from '../src/zip.ts';
 
 const REPO = fileURLToPath(new URL('..', import.meta.url));
@@ -20,6 +20,13 @@ test('root Agent Plugins 1.0.0 and Cursor manifests declare Linken MCP server an
 
   assert.equal(existsSync(join(REPO, 'AGENTS.md')), false, 'repo root must omit AGENTS.md so plugin hosts do not load contributor rules into every session (#224)');
   assert.match(readFileSync(join(REPO, 'CLAUDE.md'), 'utf8'), /^@CONTRIBUTING\.md/);
+  assert.equal(pkg.name, '@colorado-startups/linken');
+  assert.equal(pkg.mcpName, 'io.github.Colorado-Startups/linken');
+  assert.equal(pkg.private, undefined, 'package.json must be publishable to npm');
+  assert.equal(pkg.publishConfig?.access, 'public');
+  assert.equal(pkg.version, '1.4.4');
+  assert.equal(pkg.engines.node, '>=26');
+  assert.equal(pkg.bin.linken, './dist/cli.js');
   assert.equal(plugin.$schema, 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json');
   assert.equal(plugin.name, 'linken');
   assert.equal(plugin.version, pkg.version);
@@ -39,6 +46,8 @@ test('buildPluginBundle produces self-contained cross-host folder and valid .mcp
     const res = buildPluginBundle({ rootDir: REPO, outDir });
     assert.equal(existsSync(join(res.pluginDir, 'plugin.json')), true);
     assert.equal(existsSync(join(res.pluginDir, 'mcp.json')), true);
+    assert.equal(existsSync(join(res.pluginDir, 'server.json')), true);
+    assert.equal(existsSync(join(res.pluginDir, 'SKILL.md')), true);
     assert.equal(existsSync(join(res.pluginDir, '.claude-plugin/plugin.json')), true);
     assert.equal(existsSync(join(res.pluginDir, '.cursor-plugin/plugin.json')), true);
     assert.equal(existsSync(join(res.pluginDir, 'src/server.ts')), true);
@@ -109,5 +118,37 @@ test('plugin/run.sh falls back cleanly when hosts leave PLUGIN_ROOT or PLUGIN_DA
   } finally {
     rmSync(fakeRoot, { recursive: true, force: true });
     rmSync(fakeHome, { recursive: true, force: true });
+  }
+});
+
+test('Official MCP Registry server.json and root SKILL.md match package.json and cover 13+ platforms', () => {
+  const pkg = JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8')) as {
+    name: string;
+    mcpName: string;
+    version: string;
+  };
+  const srv = JSON.parse(readFileSync(join(REPO, 'server.json'), 'utf8')) as {
+    $schema: string;
+    name: string;
+    version: string;
+    packages: Array<{ registryType: string; identifier: string; version: string; transport: { type: string } }>;
+    remotes?: unknown;
+  };
+
+  assert.equal(srv.$schema, 'https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json');
+  assert.equal(srv.name, pkg.mcpName);
+  assert.equal(srv.version, pkg.version);
+  assert.equal(srv.packages[0]?.registryType, 'npm');
+  assert.equal(srv.packages[0]?.identifier, pkg.name);
+  assert.equal(srv.packages[0]?.version, pkg.version);
+  assert.equal(srv.packages[0]?.transport?.type, 'stdio');
+  assert.equal(srv.remotes, undefined);
+
+  const rootSkill = readFileSync(join(REPO, 'SKILL.md'), 'utf8');
+  assert.match(rootSkill, /^---\nname: linken\ndescription: .{41,}\n---/s);
+  assert.equal(rootSkill.includes('\u2014'), false, 'root SKILL.md must not contain em dashes');
+  assert.equal(rootSkill.includes(' \u2013 '), false, 'root SKILL.md must not contain spaced en dashes');
+  for (const host of ['Claude Desktop', 'OpenAI', 'xAI', 'Antigravity', 'Copilot', 'Devin', 'Cursor', 'Windsurf', 'Zed', 'OpenCode', 'Goose', 'Ollama', 'LM Studio']) {
+    assert.ok(rootSkill.includes(host), `root SKILL.md missing ${host}`);
   }
 });

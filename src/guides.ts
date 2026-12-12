@@ -120,14 +120,14 @@ export const CODEX_GUIDES: readonly CodexGuide[] = [
     title: 'Pairing Your AI Companion',
     region: 'whispering_inbox',
     readSeconds: 60,
-    summary: 'Connect Antigravity, Claude, Devin, Zed, OpenCode, Goose, Ollama, or Microsoft 365 Copilot over standard MCP.',
+    summary: 'Connect Claude, OpenAI Codex, xAI Grok, Antigravity, Copilot, Devin, Cursor, Windsurf, Zed, OpenCode, Goose, Ollama, or LM Studio over standard MCP.',
     steps: [
       'Choose your host from AI_HOSTS and run its verified CLI, JSON, YAML, or deeplink recipe from buildHostRecipes.',
       'Run linken_status to confirm connection health and load your voice guide (voice.md) and mission context (mission.json).',
       'Rehearse one full flow with LINKEN_DRY_RUN=1 before your first live post so every gate is familiar.',
     ],
     checklist: [
-      'Host points to npx -y linken or your Linken MCP URL',
+      'Host points to npx -y @colorado-startups/linken or your Linken MCP URL',
       'Voice guide and mission file reviewed in LINKEN_HOME',
       'Dry-run rehearsal completed with zero live network writes',
     ],

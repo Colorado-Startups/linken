@@ -181,7 +181,7 @@ test('UI HUD serves HTML under strict CSP, enforces asset traversal boundaries, 
     assert.equal(gGuidesRes.status, 200);
     const gGuides = (await gGuidesRes.json()) as { guides: unknown[]; hosts: unknown[] };
     assert.equal(gGuides.guides.length, 6);
-    assert.equal(gGuides.hosts.length, 8);
+    assert.equal(gGuides.hosts.length, 13);
 
     const gRadarRes = await fetch(`${srv.url}/api/game/radar`);
     assert.equal(gRadarRes.status, 200);
