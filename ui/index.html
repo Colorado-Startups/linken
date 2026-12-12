@@ -47,6 +47,7 @@
     <button class="tab-btn" type="button" data-tab-target="arena">Arena</button>
     <button class="tab-btn" type="button" data-tab-target="allies">Allies</button>
     <button class="tab-btn" type="button" data-tab-target="dungeon">Dungeon</button>
+    <button class="tab-btn" type="button" data-tab-target="watch">Watch</button>
     <button class="tab-btn" type="button" data-tab-target="codex">Codex</button>
     <button class="tab-btn" type="button" data-tab-target="hosts">13 Hosts</button>
   </nav>
@@ -179,6 +180,36 @@ What did you delete this week?</textarea>
       <div class="btn-row"><span class="pill">[R] Reply</span><span class="pill">[S] Skip</span><span class="pill">[X] Troll</span><span class="pill">[D] Done</span></div>
       <table><thead><tr><th>From</th><th>Class</th><th>Risk</th><th>Move</th></tr></thead><tbody id="inboxRows"></tbody></table>
     </article>
+  </section>
+
+  <section class="panel" data-tab-panel="watch" id="notificationsWatchPanel">
+    <div class="panel-head">
+      <h2 class="panel-title">Notifications Watch Quest</h2>
+      <div class="btn-row">
+        <span class="badge" id="notifRemainingBadge">0 remaining</span>
+        <span class="pill" id="notifCompletedPill">0 done</span>
+        <button class="btn-secondary" id="notifRefreshBtn" type="button">Refresh</button>
+      </div>
+    </div>
+    <div class="muted">Paste LinkedIn notifications locally (never scrapes). Mentions, comments, connections, company, and group alerts sort first.</div>
+    <textarea id="notifPasteInput" aria-label="Paste LinkedIn notifications" placeholder="Paste one or more notifications (one per line for Add Batch)..."></textarea>
+    <div class="notif-inputs">
+      <select id="notifKindSelect" aria-label="Notification Kind"><option value="auto">Auto Kind</option><option value="mention">Mention</option><option value="comment">Comment</option><option value="connection">Connection</option><option value="company">Company</option><option value="group">Group</option><option value="repost">Repost</option><option value="milestone">Milestone</option><option value="reaction">Reaction</option><option value="other">Other</option></select>
+      <input type="text" id="notifActorInput" aria-label="Notification Actor" placeholder="Actor (optional)">
+      <input type="text" id="notifUrlInput" aria-label="Notification URL" placeholder="https://www.linkedin.com/... (optional)">
+    </div>
+    <div class="btn-row">
+      <button class="btn-primary" id="notifAddBtn" type="button">Add</button>
+      <button class="btn-secondary" id="notifBatchBtn" type="button">Add Batch</button>
+      <div class="btn-row" id="notifFilterRow" role="group" aria-label="Notification Status Filter">
+        <button class="tab-btn active" type="button" data-notif-status="pending" aria-pressed="true">Pending</button>
+        <button class="tab-btn" type="button" data-notif-status="done" aria-pressed="false">Done</button>
+        <button class="tab-btn" type="button" data-notif-status="skipped" aria-pressed="false">Skipped</button>
+      </div>
+      <select id="notifFilterKind" aria-label="Filter Notifications by Kind"><option value="">All Kinds</option><option value="mention">Mention</option><option value="comment">Comment</option><option value="connection">Connection</option><option value="company">Company</option><option value="group">Group</option><option value="repost">Repost</option><option value="milestone">Milestone</option><option value="reaction">Reaction</option><option value="other">Other</option></select>
+    </div>
+    <div id="notifStatus" class="muted"></div>
+    <div id="notifQueueList" class="queue-list"></div>
   </section>
 
   <section class="cols-2">

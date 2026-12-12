@@ -44,6 +44,7 @@ export type GameEventKind =
   | 'reply_done'
   | 'ally_marked'
   | 'inbox_cleared'
+  | 'notification_cleared'
   | 'connection_steward'
   | 'group_steward'
   | 'guide_completed'
@@ -161,6 +162,7 @@ const EVENT_RULES: Record<GameEventKind, { xp: number; stat: GameStat; region: R
   reply_done: { xp: 25, stat: 'wit', region: 'trolls_ravine', quest: 'daily_engage' },
   ally_marked: { xp: 30, stat: 'fellowship', region: 'bridge_of_allies', quest: 'daily_ally' },
   inbox_cleared: { xp: 15, stat: 'fellowship', region: 'whispering_inbox', quest: 'daily_engage' },
+  notification_cleared: { xp: 10, stat: 'fellowship', region: 'whispering_inbox', quest: 'daily_engage' },
   connection_steward: { xp: 10, stat: 'renown', region: 'guild_citadel', quest: 'daily_ally' },
   group_steward: { xp: 10, stat: 'renown', region: 'guild_citadel', quest: 'daily_ally' },
   guide_completed: { xp: 25, stat: 'renown', region: 'top_voice_lighthouse' },
@@ -211,7 +213,7 @@ function advanceQuest(sql: Sql, day: string, questId: string, now: Date): void {
 }
 
 /** The mutation half of recordGameEvent, inside a transaction the caller opened. */
-function applyGameEvent(sql: Sql, input: GameEventInput, now: Date): GameEventResult {
+export function applyGameEvent(sql: Sql, input: GameEventInput, now: Date): GameEventResult {
   const rule = EVENT_RULES[input.kind];
   {
     const before = ensureProfile(sql, now);

@@ -26,6 +26,7 @@ import { inboxMark, inboxNext } from './inbox.ts';
 import { hostStoredAt, hostTransport } from './host.ts';
 import { helperTransport, osStoredAt, refuseToken, tokenExpiry, type StoredAt } from './linkedin.ts';
 import { publishPost } from './publish.ts';
+import { NOTIFICATION_KINDS, NOTIFICATION_STATUSES, notificationsAdd, notificationsMark, notificationsNext } from './notifications.ts';
 import { repliesMark, repliesNext } from './replies.ts';
 import { API_VERSION } from './session.ts';
 import { filesOf, readDoc, type Files } from './state.ts';
@@ -355,6 +356,17 @@ async function handlePostApi(pathname: string, req: IncomingMessage, res: Server
     '/api/practice-dispatch': () => runPracticeRehearsal(b, config),
     '/api/game/act': () => handleGameAct(b, config),
     '/api/replies/mark': () => repliesMark({ id: reqStr(b, 'id'), action: reqEnum(b.action, ['done', 'skip', 'hide'], 'action') }, config),
+    '/api/notifications/add': () => {
+      const rawItems = Array.isArray(b.items) ? b.items : b.text !== undefined ? [b] : null;
+      if (!rawItems || rawItems.length === 0) throw new LinkError('Provide 1 to 25 notifications in items.', 400);
+      const items = rawItems.map((x) => {
+        if (!x || typeof x !== 'object' || Array.isArray(x)) throw new LinkError('Each notification item must be an object.', 400);
+        const row = x as Record<string, unknown>;
+        return { kind: row.kind !== undefined ? reqEnum(row.kind, NOTIFICATION_KINDS, 'kind') : 'other', actor: optStr(row, 'actor'), text: reqStr(row, 'text', 'Notification text is required.'), url: optStr(row, 'url'), date: optStr(row, 'date') };
+      });
+      return notificationsAdd({ items }, config);
+    },
+    '/api/notifications/mark': () => notificationsMark({ id: reqStr(b, 'id'), action: reqEnum(b.action ?? b.status, ['done', 'skipped', 'snoozed'], 'action'), note: optStr(b, 'note') }, config),
     '/api/inbox/mark': () => inboxMark({ thread: reqStr(b, 'thread'), action: reqEnum(b.action, ['done', 'skip', 'spam'], 'action') }, config),
     '/api/connections/rate': () => {
       const action = reqEnum(b.action, ['keep', 'remove', 'removed', 'skipped', 'warning'], 'action');
@@ -417,6 +429,11 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse, ctx: UiC
     if (pathname === '/api/game/guides') return sendJson(res, 200, { guides: listGuides(), hosts: buildHostRecipes() });
     if (pathname === '/api/game/radar') return sendJson(res, 200, computeTopVoiceRadar(config));
     if (pathname === '/api/replies') return sendJson(res, 200, safeRead(() => repliesNext({ limit: clampInt(searchParams.get('limit'), 1, 100, 20) }, config), { waiting: 0, untrusted: '', items: [] }));
+    if (pathname === '/api/notifications') {
+      const kind = searchParams.get('kind') ? reqEnum(searchParams.get('kind'), NOTIFICATION_KINDS, 'kind') : undefined;
+      const status = searchParams.get('status') ? reqEnum(searchParams.get('status'), NOTIFICATION_STATUSES, 'status') : 'pending';
+      return sendJson(res, 200, notificationsNext({ kind, status, limit: clampInt(searchParams.get('limit'), 1, 100, 20) }, config));
+    }
     if (pathname === '/api/inbox') return sendJson(res, 200, safeRead(() => inboxNext({ limit: clampInt(searchParams.get('limit'), 1, 100, 20) }, config), { waiting: 0, untrusted: '', threads: [] }));
     if (pathname === '/api/connections') {
       const halted = isHalted(env, config);

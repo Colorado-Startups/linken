@@ -12,6 +12,8 @@ export interface ReplyQueueItem { id: string; link: string; comment: { author_na
 export interface InboxQueueThread { id: string; title?: string; with?: string[]; link?: string; messages?: Array<{ text?: string }>; triage?: { cat?: string; risk?: string; move?: string } }
 export interface ConnRow { name: string; position?: string; company?: string; tier?: string; reason?: string; url: string }
 export interface RadarSnapshot { overall: number; tier: string; topAction?: string }
+export type NotificationKindView = 'comment' | 'mention' | 'reaction' | 'repost' | 'connection' | 'milestone' | 'company' | 'group' | 'other';
+export interface NotificationCardView { id: string; kind: NotificationKindView; signal: 'elf' | 'signal' | 'troll' | 'noise'; priority: number; actor: string | null; text: string; url: string | null; date: string | null; status: 'pending' | 'done' | 'skipped' | 'snoozed' }
 export interface Adventure1Deps { audio: AudioController; showXpToast: (label: string) => void; refreshAll: () => Promise<void> }
 
 const GOLDEN_MS = 90 * 60_000;
@@ -75,6 +77,49 @@ export function formatPublishOutcome(res: HudWriteResult<{ urn?: string; url?: s
   return { tone: 'ok', text: `Published via Human Gate${res.urn ? ` (${res.urn})` : ''}`, url: typeof res.url === 'string' ? res.url : undefined };
 }
 
+/** Infers a notification category from pasted line text when Auto Kind is selected. */
+export function inferNotificationKind(text: string): NotificationKindView {
+  if (/\b(mentioned you|tagged you)\b|@\w+/i.test(text)) return 'mention';
+  if (/\b(commented|replied|comment on)\b/i.test(text)) return 'comment';
+  if (/\b(accepted your invitation|wants to connect|invitation to connect|followed you)\b/i.test(text)) return 'connection';
+  if (/\b(company page|followers)\b/i.test(text)) return 'company';
+  if (/\b(group|join request)\b/i.test(text)) return 'group';
+  if (/\b(reposted|shared your)\b/i.test(text)) return 'repost';
+  if (/\b(work anniversary|new position|new role|birthday|milestone|promoted)\b/i.test(text)) return 'milestone';
+  if (/\b(liked|reacted|celebrated|supported|loved|insightful|funny)\b/i.test(text)) return 'reaction';
+  return 'other';
+}
+
+/** Parses pasted multi-line notification text (max 25 lines) into structured inputs; per-line URLs take precedence. */
+export function parseNotificationBatch(raw: string, selectedKind = 'auto', actor = '', url = ''): Array<{ kind: NotificationKindView; actor?: string; text: string; url?: string }> {
+  const cleanActor = actor.trim() || undefined;
+  const cleanUrl = url.trim() || undefined;
+  const explicitKind = selectedKind && selectedKind !== 'auto' ? (selectedKind as NotificationKindView) : null;
+  const lines = raw.split('\n').map((l) => l.trim()).filter(Boolean);
+  if (lines.length > 25) throw new Error(`At most 25 notifications per batch (got ${lines.length}). Split into smaller batches.`);
+  return lines.map((line) => {
+    const inlineUrl = line.match(/https:\/\/[^\s<>()]+/i)?.[0];
+    const text = inlineUrl ? line.replace(inlineUrl, '').replace(/\s{2,}/g, ' ').trim() || line : line;
+    const pickedUrl = inlineUrl ?? cleanUrl;
+    return { kind: explicitKind ?? inferNotificationKind(line), ...(cleanActor ? { actor: cleanActor } : {}), text, ...(pickedUrl ? { url: pickedUrl } : {}) };
+  });
+}
+
+/** Restricts Watch Open links strictly to https://*.linkedin.com hosts so untrusted text cannot redirect off-site. */
+export function safeLinkedInUrl(raw?: string | null): string {
+  if (raw) {
+    try {
+      const u = new URL(raw);
+      if (u.protocol === 'https:' && (u.hostname === 'linkedin.com' || u.hostname.endsWith('.linkedin.com'))) return u.toString();
+    } catch { /* fallback below */ }
+  }
+  return 'https://www.linkedin.com/notifications/';
+}
+
+/** Maps a notification signal tier to badge label and tone. */
+export const signalBadgeFor = (signal: string): { label: string; level: BadgeLevel } =>
+  signal === 'troll' ? { label: 'Troll', level: 'danger' } : signal === 'noise' ? { label: 'Noise', level: 'warn' } : signal === 'elf' ? { label: 'Elf', level: 'ok' } : { label: 'Signal', level: 'ok' };
+
 function buildRadarGauge(score: number, tier: string): SVGSVGElement {
   const [ns, pct, r] = ['http://www.w3.org/2000/svg', Math.max(0, Math.min(100, Math.round(score))), 28];
   const c = Math.PI * 2 * r;
@@ -96,6 +141,7 @@ const renderQueueCard = (title: string, badgeText: string, level: BadgeLevel, bo
 export function createAdventure1(deps: Adventure1Deps): { bind: () => void; render: (snap: { hud?: HudStateView | null; game?: GameHeaderState | null; radar?: RadarSnapshot | null }) => Promise<void> } {
   let inboxQueue: InboxQueueThread[] = [];
   let [inboxIdx, halted, combo, publishing, inboxBusy, connOffset] = [0, false, 1, false, false, 0];
+  let [notifStatusFilter, notifKindFilter, notifBusy] = ['pending' as 'pending' | 'done' | 'skipped', '', false];
   let goldenData: { active?: boolean; until?: string | null; minutesLeft?: number } = {};
   let goldenTick: ReturnType<typeof setInterval> | null = null;
 
@@ -186,6 +232,48 @@ export function createAdventure1(deps: Adventure1Deps): { bind: () => void; rend
 
   const loadInboxQueue = async (): Promise<void> => { try { inboxQueue = (await getJson<{ threads?: InboxQueueThread[] }>('/api/inbox?limit=12')).threads ?? []; renderInboxQueue(); } catch { /* noop */ } };
 
+  const renderNotificationsQueue = async (): Promise<void> => {
+    const [list, remBadge, donePill, statusEl] = [byId('notifQueueList'), byId('notifRemainingBadge'), byId('notifCompletedPill'), byId('notifStatus')];
+    if (!list) return;
+    try {
+      const qs = new URLSearchParams({ status: notifStatusFilter, limit: '20', ...(notifKindFilter ? { kind: notifKindFilter } : {}) });
+      const res = await getJson<{ items?: NotificationCardView[]; summary?: { pending?: number; done?: number; streak_days?: number; badge?: string } }>(`/api/notifications?${qs}`);
+      const [pending, done, streak, badge] = [res.summary?.pending ?? 0, res.summary?.done ?? 0, res.summary?.streak_days ?? 0, res.summary?.badge ?? 'Ready'];
+      if (remBadge) { remBadge.textContent = `${pending} remaining`; remBadge.className = badgeClass(pending > 0 ? 'warn' : 'ok'); }
+      if (donePill) donePill.textContent = `${done} done | ${streak}d streak | ${badge}`;
+      clearNode(list);
+      const items = res.items ?? [];
+      if (items.length === 0) { list.appendChild(el('div', { className: 'muted', textContent: notifStatusFilter === 'pending' ? 'Notifications queue clear. Paste alerts above to start your Watch quest.' : `No ${notifStatusFilter} notifications yet.` })); return; }
+      for (const item of items) {
+        const sig = signalBadgeFor(item.signal);
+        const safeUrl = safeLinkedInUrl(item.url);
+        const markBtn = (lbl: string, action: 'done' | 'skipped', cls: string) => el('button', { className: cls, type: 'button', textContent: lbl, onClick: () => void act('/api/notifications/mark', { id: item.id, action }, 'notifStatus', action === 'done' ? 'chest' : 'chime', action === 'done' ? '+10 XP Watch!' : undefined, renderNotificationsQueue) });
+        list.appendChild(renderQueueCard(`${item.actor || 'LinkedIn'} (${item.kind.toUpperCase()} · P${item.priority})`, sig.label, sig.level, `${item.text}${item.date ? ` (${item.date})` : ''}`, [
+          el('a', { className: 'btn-secondary', href: safeUrl, target: '_blank', rel: 'noopener noreferrer', textContent: 'Open' }),
+          item.status !== 'done' ? markBtn('Mark Done (+10 XP)', 'done', 'btn-primary') : null,
+          item.status === 'pending' ? markBtn('Skip', 'skipped', 'btn-secondary') : null,
+        ]));
+      }
+      if (statusEl && statusEl.textContent?.startsWith('Request failed')) statusEl.textContent = '';
+    } catch (err) { showUiError('notifStatus', err); }
+  };
+
+  const addNotifications = async (batch: boolean): Promise<void> => {
+    const [pasteEl, kindEl, actorEl, urlEl, statusEl] = [byId('notifPasteInput') as HTMLTextAreaElement | null, byId('notifKindSelect') as HTMLSelectElement | null, byId('notifActorInput') as HTMLInputElement | null, byId('notifUrlInput') as HTMLInputElement | null, byId('notifStatus')];
+    const raw = pasteEl?.value ?? '';
+    if (notifBusy || !raw.trim()) { if (!raw.trim()) showUiError('notifStatus', new Error('Paste at least one notification first.')); return; }
+    const [kindVal, actorVal, urlVal] = [kindEl?.value ?? 'auto', actorEl?.value ?? '', urlEl?.value ?? ''];
+    notifBusy = true;
+    try {
+      const items = batch ? parseNotificationBatch(raw, kindVal, actorVal, urlVal) : [{ kind: (kindVal !== 'auto' ? kindVal : inferNotificationKind(raw)) as NotificationKindView, ...(actorVal.trim() ? { actor: actorVal.trim() } : {}), text: raw.trim(), ...(urlVal.trim() ? { url: urlVal.trim() } : {}) }];
+      const out = await postJson<{ added?: number; deduplicated?: number; pending?: number }>('/api/notifications/add', { items });
+      if (pasteEl) pasteEl.value = ''; if (actorEl) actorEl.value = ''; if (urlEl) urlEl.value = '';
+      if (statusEl) statusEl.textContent = `Added ${out.added ?? 0}, skipped ${out.deduplicated ?? 0} duplicate(s). ${out.pending ?? 0} remaining.`;
+      deps.audio.playChime('chime');
+      await renderNotificationsQueue();
+    } catch (err) { showUiError('notifStatus', err); } finally { notifBusy = false; }
+  };
+
   const renderConnectionsQueue = async (): Promise<void> => {
     const [box, guard] = [byId('connRateList'), byId('connGuardBadge')];
     if (!box) return;
@@ -243,6 +331,23 @@ export function createAdventure1(deps: Adventure1Deps): { bind: () => void; rend
       finally { publishing = false; updateDraftPreview(); }
     });
     byId('repliesRefreshBtn')?.addEventListener('click', () => void renderRepliesQueue());
+    byId('notifAddBtn')?.addEventListener('click', () => void addNotifications(false));
+    byId('notifBatchBtn')?.addEventListener('click', () => void addNotifications(true));
+    byId('notifRefreshBtn')?.addEventListener('click', () => void renderNotificationsQueue());
+    byId('notifFilterKind')?.addEventListener('change', (e) => { notifKindFilter = (e.target as HTMLSelectElement).value; void renderNotificationsQueue(); });
+    for (const btn of document.querySelectorAll('[data-notif-status]')) {
+      btn.addEventListener('click', () => {
+        const next = btn.getAttribute('data-notif-status');
+        if (next !== 'pending' && next !== 'done' && next !== 'skipped') return;
+        notifStatusFilter = next;
+        for (const b of document.querySelectorAll('[data-notif-status]')) {
+          const active = b.getAttribute('data-notif-status') === next;
+          b.classList.toggle('active', active);
+          b.setAttribute('aria-pressed', active ? 'true' : 'false');
+        }
+        void renderNotificationsQueue();
+      });
+    }
     byId('connHaltBtn')?.addEventListener('click', () => void act('/api/connections/rate', { action: 'warning', note: 'Manual Halt Guard activated in HUD' }, 'connStatus', 'warn', 'HALT ACTIVE', renderConnectionsQueue));
     byId('analyticsSyncBtn')?.addEventListener('click', async () => {
       const btn = byId('analyticsSyncBtn') as HTMLButtonElement | null;
@@ -278,7 +383,7 @@ export function createAdventure1(deps: Adventure1Deps): { bind: () => void; rend
     paintGoldenHour();
     if (goldenTick) clearInterval(goldenTick);
     if (goldenData.active) goldenTick = setInterval(paintGoldenHour, 1000);
-    await Promise.all([renderRepliesQueue(), loadInboxQueue(), renderConnectionsQueue(), renderAnalyticsAndAudit(snap.radar)]);
+    await Promise.all([renderRepliesQueue(), loadInboxQueue(), renderNotificationsQueue(), renderConnectionsQueue(), renderAnalyticsAndAudit(snap.radar)]);
     updateDraftPreview();
   };
   return { bind, render };
