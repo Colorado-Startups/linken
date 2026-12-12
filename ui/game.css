@@ -284,6 +284,17 @@ th, td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--bord
 th { color: var(--muted); font-weight: 800; text-transform: uppercase; font-size: 10px; letter-spacing: 0.05em; }
 
 .log-inputs { display: grid; grid-template-columns: 2fr 1.2fr 0.8fr 0.8fr 0.8fr; gap: 6px; }
+.queue-list { display: grid; gap: 8px; max-height: 260px; overflow-y: auto; }
+.check-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.check-item { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; cursor: pointer; }
+.row-active { background: var(--emerald-soft); }
+#postVisibility { width: auto; min-width: 130px; }
+.radar-gauge { display: flex; align-items: center; gap: 12px; }
+.beacon-svg { width: 72px; height: 72px; flex-shrink: 0; }
+.beacon-track { fill: none; stroke: rgba(23, 35, 48, 0.12); stroke-width: 7; }
+.beacon-arc { fill: none; stroke: var(--emerald); stroke-width: 7; stroke-linecap: round; transform: rotate(-90deg); transform-origin: 36px 36px; }
+.beacon-val { font-size: 16px; font-weight: 800; fill: var(--ink); }
+.beacon-tier { font-size: 8px; font-weight: 700; text-transform: uppercase; fill: var(--muted); }
 
 @media (max-width: 900px) {
   .wrap { padding: 10px 10px 24px; }
@@ -291,5 +302,8 @@ th { color: var(--muted); font-weight: 800; text-transform: uppercase; font-size
   .hero-grid, .cols-2 { grid-template-columns: minmax(0, 1fr); }
   #realmMap { height: 220px; }
   .gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .log-inputs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .log-inputs, .check-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 480px) {
+  .check-grid { grid-template-columns: minmax(0, 1fr); }
 }

@@ -4,9 +4,10 @@
 // Strictly uses DOM APIs (zero HTML sinks, zero inline style strings, zero SVG, zero em dashes).
 import {
   badgeClass, byId, clearNode, el, getJson, parseCountInput, postJson, renderAlliesTable, renderCommentGuidance,
-  renderCompassAndLog, renderHealthSummary, renderHeroHeader, renderInboxTable, renderScoreRow, riskBadgeLevel,
+  renderCompassAndLog, renderHealthSummary, renderHeroHeader, renderScoreRow, riskBadgeLevel,
   setupViewTabs, showUiError,
 } from './dom.js';
+import { createAdventure1 } from './adventure1.js';
 import { createRealmMap } from './map.js';
 import { createAudioController } from './audio.js';
 
@@ -40,8 +41,8 @@ function showXpToast(label) {
 window.addEventListener('DOMContentLoaded', async () => {
   const tabs = setupViewTabs();
   const audio = createAudioController();
-  let combo = 1;
-  let currentInbox = [];
+  const adv1 = createAdventure1({ audio, showXpToast, refreshAll: () => refreshAll() });
+  adv1.bind();
 
   const muteBtn = byId('muteAudioBtn');
   if (muteBtn) {
@@ -76,13 +77,6 @@ window.addEventListener('DOMContentLoaded', async () => {
     if (hud) {
       renderHealthSummary(hud);
       renderAlliesTable(hud.allies?.suggestions || []);
-      currentInbox = hud.inbox?.threads || [];
-      renderInboxTable(currentInbox, (_thr, _idx) => {
-        combo = Math.min(5, combo + 1);
-        const cb = byId('comboBadge');
-        if (cb) cb.textContent = `Combo ${combo}x`;
-        audio.playChime();
-      });
       renderCompassAndLog(hud);
     } else {
       getJson('/api/post-log').then((p) => {
@@ -112,6 +106,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     if (radarR.status === 'fulfilled') renderRadar(radarR.value);
     if (guidesR.status === 'fulfilled') renderGuides(guidesR.value.guides || [], new Set(game?.guidesDone || []));
     if (guidesR.status === 'fulfilled') renderHosts(guidesR.value.hosts || []);
+    await adv1.render({ hud, game, radar: radarR.status === 'fulfilled' ? radarR.value : null });
   }
 
   function renderQuests(board) {
@@ -436,22 +431,6 @@ window.addEventListener('DOMContentLoaded', async () => {
       showUiError('postLogSummary', err);
     } finally {
       if (logBtn) logBtn.disabled = false;
-    }
-  });
-
-  window.addEventListener('keydown', (e) => {
-    if (e.metaKey || e.ctrlKey || e.altKey) return;
-    const dungeonPanel = document.querySelector('[data-tab-panel="dungeon"]');
-    if (!dungeonPanel || dungeonPanel.classList.contains('hidden')) return;
-    const target = e.target;
-    const tag = (target && target.tagName) || '';
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable || currentInbox.length === 0) return;
-    const key = e.key.toLowerCase();
-    if (key === 'r' || key === 's' || key === 'x' || key === 'd') {
-      combo = key === 's' ? 1 : Math.min(5, combo + 1);
-      const cb = byId('comboBadge');
-      if (cb) cb.textContent = `Combo ${combo}x`;
-      audio.playChime();
     }
   });
 

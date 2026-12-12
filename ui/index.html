@@ -106,6 +106,14 @@ What did you delete this week?</textarea>
         <button class="btn-secondary" id="rehearsalBtn" type="button">Dry-Run</button>
         <span class="badge" id="postVerdict">Ready</span>
       </div>
+      <div id="forgeLiveMeter"></div>
+      <div id="forgePreviewCard" class="stat"></div>
+      <div class="btn-row">
+        <select id="postVisibility" aria-label="Post Visibility"><option value="PUBLIC">PUBLIC</option><option value="CONNECTIONS">CONNECTIONS</option></select>
+        <label class="check-item"><input type="checkbox" id="publishGateCheck"><span>Human Publish Gate</span></label>
+        <button class="btn-primary" id="publishPostBtn" type="button" disabled>Publish</button>
+      </div>
+      <div id="publishStatus" class="muted"></div>
       <div id="postBars"></div>
       <div id="postHighlights" class="hl-strip"></div>
       <div class="muted" id="postTips"></div>
@@ -121,6 +129,11 @@ What did you delete this week?</textarea>
           <img id="bossPortraitImg" class="boss-portrait" src="/assets/art/boss-goblin.png" alt="Boss Figurine">
         </div>
       </div>
+      <div class="stat">
+        <div class="panel-head"><span class="badge warn" id="goldenHourLabel">Golden Hour idle</span><button class="btn-secondary" id="repliesRefreshBtn" type="button">Refresh Queue</button></div>
+        <div class="bar-wrap"><div class="bar-fill" id="goldenHourBar"></div></div>
+      </div>
+      <div id="repliesQueueList" class="queue-list"></div>
       <div class="btn-row" id="sparEncounterBar"></div>
       <input type="text" id="knownFacts" placeholder="Facts (comma-separated)">
       <textarea id="commentText" placeholder="Paste comment or pick a boss drill...">Local workflows never work in real teams and 90% always fail week one.</textarea>
@@ -142,23 +155,36 @@ What did you delete this week?</textarea>
 
   <section class="cols-2">
     <article class="panel" data-tab-panel="allies">
-      <div class="panel-head"><h2 class="panel-title">Bridge of Allies</h2><span class="pill">Export CSV</span></div>
+      <div class="panel-head"><h2 class="panel-title">Bridge of Allies</h2><div class="btn-row"><span class="badge" id="connGuardBadge">Halt Guard: Safe</span><button class="btn-danger" id="connHaltBtn" type="button">Halt</button></div></div>
+      <div id="connStatus" class="muted"></div>
+      <div id="connRateList" class="queue-list"></div>
       <div id="questCardsRow" class="cols-2"></div>
       <table><thead><tr><th>Ally</th><th>Role</th><th>Score</th><th>Hook</th></tr></thead><tbody id="allyRows"></tbody></table>
     </article>
 
     <article class="panel" data-tab-panel="dungeon">
       <div class="panel-head"><h2 class="panel-title">Inbox Dungeon</h2><span class="badge" id="comboBadge">Combo 1x</span></div>
-      <div class="btn-row"><span class="pill">[R] Reply</span><span class="pill">[S] Skip</span><span class="pill">[X] Spam</span><span class="pill">[D] Done</span></div>
-      <table><thead><tr><th>From</th><th>Type</th><th>Risk</th><th>Move</th></tr></thead><tbody id="inboxRows"></tbody></table>
+      <div id="inboxFocusCard" class="stat"></div>
+      <input type="text" id="inboxReplyInput" placeholder="Draft calm reply (R/S/X/D pause while typing)...">
+      <div id="inboxStatus" class="muted"></div>
+      <div class="btn-row"><span class="pill">[R] Reply</span><span class="pill">[S] Skip</span><span class="pill">[X] Troll</span><span class="pill">[D] Done</span></div>
+      <table><thead><tr><th>From</th><th>Class</th><th>Risk</th><th>Move</th></tr></thead><tbody id="inboxRows"></tbody></table>
     </article>
   </section>
 
   <section class="cols-2">
     <article class="panel" data-tab-panel="codex">
-      <div class="panel-head"><h2 class="panel-title">Codex &amp; Radar</h2><span class="badge" id="radarTierBadge">Spark</span></div>
+      <div class="panel-head"><h2 class="panel-title">Codex &amp; Radar</h2><div class="btn-row"><span class="badge" id="radarTierBadge">Spark</span><button class="btn-secondary" id="analyticsSyncBtn" type="button">Sync Analytics</button></div></div>
+      <div id="radarGaugeBox" class="radar-gauge"></div>
+      <div id="analyticsStatsBox" class="muted"></div>
       <div id="dailyQuestsList"></div>
       <div id="topVoiceBars"></div>
+      <div class="stat">
+        <div class="stat-k">Profile Audit Checklist</div>
+        <div class="btn-row"><input type="text" id="auditHeadline" placeholder="Headline"><input type="text" id="auditSummary" placeholder="About summary"></div>
+        <div id="auditChecklist" class="check-grid"></div>
+        <div class="btn-row"><button class="btn-secondary" id="runAuditBtn" type="button">Run Profile Audit (+30 XP)</button><span id="auditResult" class="muted"></span></div>
+      </div>
       <div id="codexGuidesList"></div>
       <div id="compassList" class="btn-row"></div>
     </article>
