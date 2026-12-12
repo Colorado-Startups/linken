@@ -1,0 +1,53 @@
+---
+name: linken
+description: Publish, reply, triage inbox, clean up connections, grow allies, steward groups, and play Lightbringer's Codex on LinkedIn across 13+ MCP hosts behind your human Publish gate.
+---
+
+# Linken: LinkedIn MCP Entrypoint
+
+Linken exposes 30 MCP tools, 7 workflow skills, and the Lightbringer's Realm HUD (`npx linken ui`) over standard stdio (`npx -y @colorado-startups/linken`) and remote Streamable HTTP (`server.json` -> `io.github.Colorado-Startups/linken`). Every post, comment, and media upload waits for your explicit click in the approval dialog.
+
+```mermaid
+flowchart LR
+  S["linken_status"] --> K["Pick a Workflow Skill"]
+  K --> G["LINKEN_GATES + Pace Caps + Halt Check"]
+  G --> H{"Human Publish Click"}
+  H -->|Approved| L["LinkedIn REST API"]
+  H -->|Cancelled| X["Nothing Sent"]
+```
+
+## Seven Workflow Skills (`skills/` & `.agents/skills/`)
+
+| Skill | Focus | Key Tools |
+| --- | --- | --- |
+| `linken-post` | Draft, score (`post_analyze`), and publish text, image, or PDF carousels | `linken_status`, `post_analyze`, `post_publish`, `comment_create` |
+| `linken-inbox` | Triage waiting messages from your export and open approved replies | `archive_load`, `inbox_next`, `reply_open`, `inbox_mark` |
+| `linken-replies` | Answer thread comments as a queued board with Golden Hour bonuses | `replies_sync`, `replies_add`, `replies_next`, `comment_create`, `replies_mark` |
+| `linken-cleanup` | Prune off-mission connections safely from your export with live checks | `connections_next`, `connections_check`, `connections_mark`, `connections_summary` |
+| `linken-grow` | Surface warm, mission-aligned allies from `Connections.csv` and `messages.csv` | `people_suggest`, `people_mark` |
+| `linken-groups` | Review group join requests and members locally within pace caps | `groups_list`, `groups_check`, `groups_mark` |
+| `linken-play` | Play Lightbringer's Codex RPG quests, Top Voice radar, and 60s guides | `game_state`, `game_act`, `game_guide`, `game_topvoice`, `game_quests` |
+
+## 13+ Supported AI Platforms (`src/hosts.ts` & `docs/setup-hosts.md`)
+
+| Platform | Transport / Config | Notes |
+| --- | --- | --- |
+| **Claude Desktop** (Chat, Cowork, Code) | `claude_desktop_config.json`, `.mcpb`, or `/plugin install` | Streamable HTTP OAuth or stdio |
+| **OpenAI** (ChatGPT Connectors & Codex CLI/Desktop) | `~/.codex/config.toml` (`mcp_servers.linken`) or ChatGPT Connectors | `codex mcp add linken -- npx -y @colorado-startups/linken` |
+| **xAI** (Grok Build) | `~/.grok/mcp.json` (`mcpServers.linken`) | `grok mcp add linken -- npx -y @colorado-startups/linken` |
+| **Antigravity / Gemini** | `~/.gemini/config/mcp_config.json` (`mcpServers.linken`) | `agy mcp add linken -- npx -y @colorado-startups/linken` |
+| **Microsoft 365 Copilot / GitHub Copilot** | Teams Dev Portal `.zip` or `.vscode/mcp.json` | OAuth + derived secret or stdio |
+| **Devin Desktop / CLI** | `~/.config/devin/mcp_config.json` (`mcpServers.linken`) | `devin mcp add -s user linken -- npx -y @colorado-startups/linken` |
+| **Cursor** | `~/.cursor/mcp.json` or `.cursor-plugin/plugin.json` | Streamable HTTP or stdio |
+| **Windsurf** | `~/.codeium/windsurf/mcp_config.json` (`mcpServers.linken`) | `serverUrl` remote or stdio |
+| **Zed Desktop** | `~/.config/zed/settings.json` (`context_servers.linken`) | Omit `headers` for remote OAuth |
+| **OpenCode Desktop / CLI** | `~/.config/opencode/opencode.json` (`mcp.linken`) | Uses `environment`, never `env` |
+| **Goose Desktop / CLI** | `~/.config/goose/config.yaml` (`extensions.linken`) | `goose://extension` deeplink + `uri:` |
+| **Ollama / Open WebUI** | `~/.ollama/mcp_config.json` (`ollmcp`) or Open WebUI External Tools | Local open-weight models |
+| **LM Studio / AnythingLLM** | `~/.lmstudio/mcp.json` or `anythingllm_mcp_servers.json` | Local open-weight models |
+
+## Security & Platform Policy
+
+- Keep `LINKEDIN_ACCESS_TOKEN` out of the MCP server environment; supply it only via `LINKEN_HELPER_CMD` or `LINKEN_HOST`.
+- Rehearse any workflow first with `LINKEN_DRY_RUN=1` before making live calls.
+- Per project privacy policy, Linken excludes China-hosted AI platforms (`DeepSeek`, `Qwen`, `Kimi / Moonshot`, `Zhipu / GLM`, `MiniMax`, `Baidu`, `Alibaba`, `Tencent`, `ByteDance`).

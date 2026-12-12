@@ -1,0 +1,50 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.Colorado-Startups/linken",
+  "title": "Linken",
+  "description": "Local-first LinkedIn MCP server with 7 workflow skills behind your human Publish gate.",
+  "version": "1.4.4",
+  "repository": {
+    "url": "https://github.com/Colorado-Startups/linken",
+    "source": "github"
+  },
+  "websiteUrl": "https://github.com/Colorado-Startups/linken",
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "@colorado-startups/linken",
+      "version": "1.4.4",
+      "runtimeHint": "npx",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "LINKEN_HELPER_CMD",
+          "description": "JSON command array that starts the trusted helper with your Keychain or Secret Service token.",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "LINKEN_HOME",
+          "description": "Local data directory for SQLite state, voice.md, and mission.json (default ~/.linken).",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "LINKEN_DRY_RUN",
+          "description": "Set to 1 to rehearse workflows with zero network requests and zero ledger writes.",
+          "isRequired": false,
+          "isSecret": false
+        }
+      ]
+    }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://linken.example.com/mcp"
+    }
+  ]
+}

@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
-// Validates src/guides.ts (CODEX_GUIDES, listGuides, getGuide), src/hosts.ts (AI_HOSTS, buildHostRecipes),
-// Worker-safe zero static node:* imports, zero em dashes, and linken-play skill parity.
+// Validates src/guides.ts (CODEX_GUIDES, listGuides, getGuide), src/hosts.ts (AI_HOSTS, EXCLUDED_AI_PLATFORMS, buildHostRecipes),
+// Worker-safe zero static/dynamic node:* imports, zero em dashes, and linken-play skill parity.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { LinkError } from '../src/errors.ts';
 import { REGIONS } from '../src/game.ts';
 import { CODEX_GUIDES, getGuide, listGuides } from '../src/guides.ts';
-import { AI_HOSTS, buildHostRecipes } from '../src/hosts.ts';
+import { AI_HOSTS, EXCLUDED_AI_PLATFORMS, buildHostRecipes } from '../src/hosts.ts';
 
 const EXPECTED_GUIDE_IDS = [
   'lightbringers_code',
@@ -18,8 +18,23 @@ const EXPECTED_GUIDE_IDS = [
   'pairing_ai_companion',
 ];
 
-const EXPECTED_HOST_IDS = ['devin', 'claude', 'antigravity', 'zed', 'opencode', 'goose', 'ollama', 'copilot'];
-const BANNED_VENDORS_RE = /\bopenai\b|\bchatgpt\b|\bxai\b|\bgrok\b/i;
+const EXPECTED_HOST_IDS = [
+  'claude',
+  'openai',
+  'xai',
+  'antigravity',
+  'copilot',
+  'devin',
+  'cursor',
+  'windsurf',
+  'zed',
+  'opencode',
+  'goose',
+  'ollama',
+  'lmstudio',
+];
+
+const EXCLUDED_CHINA_RE = /\b(deepseek|qwen|kimi|moonshot|zhipu|glm|minimax|baidu|alibaba|tencent|bytedance)\b/i;
 
 test('CODEX_GUIDES provides all six 60-second playbooks mapped to valid regions', () => {
   assert.equal(CODEX_GUIDES.length, 6);
@@ -45,35 +60,65 @@ test('CODEX_GUIDES provides all six 60-second playbooks mapped to valid regions'
   assert.throws(() => getGuide('unknown_guide'), LinkError);
 });
 
-test('AI_HOSTS covers all 8 verified Dec 2026 hosts and excludes OpenAI/ChatGPT and xAI/Grok', () => {
-  assert.equal(AI_HOSTS.length, 8);
+test('AI_HOSTS covers all 13+ verified platforms and excludes China-hosted AI platforms', () => {
+  assert.ok(AI_HOSTS.length >= 13, `expected at least 13 hosts, got ${AI_HOSTS.length}`);
   assert.deepEqual(
     AI_HOSTS.map((h) => h.id),
     EXPECTED_HOST_IDS,
   );
   const serialized = JSON.stringify(AI_HOSTS);
-  assert.equal(BANNED_VENDORS_RE.test(serialized), false, 'AI_HOSTS must exclude OpenAI/ChatGPT and xAI/Grok');
+  assert.equal(EXCLUDED_CHINA_RE.test(serialized), false, 'AI_HOSTS must exclude China-hosted AI platforms');
+  const excludedText = EXCLUDED_AI_PLATFORMS.join(' ');
+  for (const vendor of ['DeepSeek', 'Qwen', 'Kimi', 'Moonshot', 'Zhipu', 'GLM', 'MiniMax', 'Baidu', 'Alibaba', 'Tencent', 'ByteDance']) {
+    assert.ok(excludedText.includes(vendor), `EXCLUDED_AI_PLATFORMS must document ${vendor}`);
+  }
 });
 
-test('buildHostRecipes emits official-doc-verified recipes for all 8 hosts', () => {
+test('buildHostRecipes emits official-doc-verified recipes for all 13+ hosts', () => {
   const url = 'https://worker.example.dev/mcp';
   const recipes = buildHostRecipes(url);
-  assert.equal(recipes.length, 8);
+  assert.ok(recipes.length >= 13);
+  assert.equal(EXCLUDED_CHINA_RE.test(JSON.stringify(recipes)), false);
   const byId = new Map(recipes.map((r) => [r.id, r]));
-
-  const devin = byId.get('devin')!;
-  assert.equal(devin.remoteCli, `devin mcp add -s user linken ${url}`);
-  assert.equal(devin.stdioCli, 'devin mcp add -s user linken -- npx -y linken');
-  assert.equal(devin.configPath, '~/.config/devin/mcp_config.json');
 
   const claude = byId.get('claude')!;
   assert.match(claude.remoteStep, /Customize -> Connectors -> Add custom connector/);
   assert.equal(claude.stdioCli, '/plugin install linken --marketplace Colorado-Startups/linken');
+  assert.match(claude.stdioConfig, /@colorado-startups\/linken/);
+
+  const openai = byId.get('openai')!;
+  assert.equal(openai.configPath, '~/.codex/config.toml');
+  assert.equal(openai.remoteCli, `codex mcp add linken --url ${url}`);
+  assert.equal(openai.stdioCli, 'codex mcp add linken -- npx -y @colorado-startups/linken');
+  assert.match(openai.stdioConfig, /\[mcp_servers\.linken\]/);
+
+  const xai = byId.get('xai')!;
+  assert.equal(xai.configPath, '~/.grok/mcp.json');
+  assert.equal(xai.stdioCli, 'grok mcp add linken -- npx -y @colorado-startups/linken');
 
   const antigravity = byId.get('antigravity')!;
   assert.equal(antigravity.remoteCli, `agy mcp add --type http linken ${url}`);
-  assert.equal(antigravity.stdioCli, 'agy mcp add linken -- npx -y linken');
+  assert.equal(antigravity.stdioCli, 'agy mcp add linken -- npx -y @colorado-startups/linken');
   assert.equal(antigravity.configPath, '~/.gemini/config/mcp_config.json');
+
+  const copilot = byId.get('copilot')!;
+  assert.match(copilot.remoteStep, /Teams Dev Portal/);
+  assert.match(copilot.remoteStep, /\.zip/);
+  assert.match(copilot.stdioStep, /npx -y @colorado-startups\/linken/);
+
+  const devin = byId.get('devin')!;
+  assert.equal(devin.remoteCli, `devin mcp add -s user linken ${url}`);
+  assert.equal(devin.stdioCli, 'devin mcp add -s user linken -- npx -y @colorado-startups/linken');
+  assert.equal(devin.configPath, '~/.config/devin/mcp_config.json');
+
+  const cursor = byId.get('cursor')!;
+  assert.equal(cursor.configPath, '~/.cursor/mcp.json');
+  assert.match(cursor.stdioStep, /\.cursor-plugin\/plugin\.json/);
+
+  const windsurf = byId.get('windsurf')!;
+  assert.equal(windsurf.configPath, '~/.codeium/windsurf/mcp_config.json');
+  const windsurfRemote = JSON.parse(windsurf.remoteConfig!) as { mcpServers: { linken: { serverUrl: string } } };
+  assert.equal(windsurfRemote.mcpServers.linken.serverUrl, url);
 
   const zed = byId.get('zed')!;
   assert.equal(zed.configPath, '~/.config/zed/settings.json');
@@ -82,11 +127,11 @@ test('buildHostRecipes emits official-doc-verified recipes for all 8 hosts', () 
   assert.equal(zedRemote.context_servers.linken.headers, undefined);
   const zedStdio = JSON.parse(zed.stdioConfig) as { context_servers: { linken: { command: string; args: string[] } } };
   assert.equal(zedStdio.context_servers.linken.command, 'npx');
-  assert.deepEqual(zedStdio.context_servers.linken.args, ['-y', 'linken']);
+  assert.deepEqual(zedStdio.context_servers.linken.args, ['-y', '@colorado-startups/linken']);
 
   const opencode = byId.get('opencode')!;
   assert.equal(opencode.remoteCli, `opencode mcp add --global --url ${url} linken`);
-  assert.equal(opencode.stdioCli, 'opencode mcp add --global linken -- npx -y linken');
+  assert.equal(opencode.stdioCli, 'opencode mcp add --global linken -- npx -y @colorado-startups/linken');
   assert.equal(opencode.configPath, '~/.config/opencode/opencode.json');
   const openCodeStdio = JSON.parse(opencode.stdioConfig) as { mcp: { linken: { environment?: Record<string, string>; env?: unknown } } };
   assert.ok(openCodeStdio.mcp.linken.environment);
@@ -103,15 +148,15 @@ test('buildHostRecipes emits official-doc-verified recipes for all 8 hosts', () 
 
   const ollama = byId.get('ollama')!;
   assert.equal(ollama.remoteCli, `ollmcp mcp add --transport http linken ${url}`);
-  assert.equal(ollama.stdioCli, 'ollmcp mcp add linken -- npx -y linken');
+  assert.equal(ollama.stdioCli, 'ollmcp mcp add linken -- npx -y @colorado-startups/linken');
+  assert.match(ollama.remoteStep, /Open WebUI/);
 
-  const copilot = byId.get('copilot')!;
-  assert.match(copilot.remoteStep, /Teams Dev Portal/);
-  assert.match(copilot.remoteStep, /\.zip/);
-  assert.match(copilot.stdioStep, /npx -y linken/);
+  const lmstudio = byId.get('lmstudio')!;
+  assert.equal(lmstudio.configPath, '~/.lmstudio/mcp.json');
+  assert.match(lmstudio.stdioStep, /AnythingLLM/);
 });
 
-test('src/guides.ts and src/hosts.ts have zero static node:* imports and zero em dashes', () => {
+test('src/guides.ts and src/hosts.ts have zero static/dynamic node:* imports and zero em dashes', () => {
   for (const rel of ['../src/guides.ts', '../src/hosts.ts']) {
     const source = readFileSync(new URL(rel, import.meta.url), 'utf8');
     assert.equal(/from 'node:/.test(source), false, `${rel} must not statically import node:*`);
@@ -127,5 +172,6 @@ test('skills/linken-play/SKILL.md and .agents/skills/linken-play/SKILL.md are cl
   assert.equal(skill, agentSkill);
   assert.match(skill, /^---\nname: linken-play\ndescription: .{41,}\n---/s);
   assert.equal(skill.includes('\u2014'), false, 'SKILL.md must not contain em dashes');
+  assert.equal(skill.includes(' \u2013 '), false, 'SKILL.md must not contain spaced en dashes');
   assert.equal(/templates\//.test(skill), false, 'SKILL.md must not reference nonexistent templates/ paths');
 });

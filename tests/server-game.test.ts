@@ -77,11 +77,11 @@ test('5 game MCP tools work end-to-end across Node and Worker durableSql with st
 
     const allGuides = JSON.parse((await call(config, linkedin.transport, 'game_guide')).content[0].text);
     assert.equal(allGuides.guides.length, 6);
-    assert.equal(allGuides.hosts.length, 8);
+    assert.equal(allGuides.hosts.length, 13);
 
     const g1 = JSON.parse((await call(config, linkedin.transport, 'game_guide', { id: 'pairing_ai_companion', mcpUrl: 'https://linken.example/mcp' })).content[0].text);
     assert.equal(g1.guide.id, 'pairing_ai_companion');
-    assert.equal(g1.hosts.length, 8);
+    assert.equal(g1.hosts.length, 13);
 
     const doneGuide = JSON.parse((await call(config, linkedin.transport, 'game_act', { action: 'complete_guide', guideId: 'lightbringers_code' })).content[0].text);
     assert.equal(doneGuide.alreadyDone, false);

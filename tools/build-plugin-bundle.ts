@@ -9,12 +9,30 @@ import { crc32, deflateRawSync } from 'node:zlib';
 const DEFAULT_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const EXCLUDED_BASENAMES = new Set(['AGENTS.md', 'CLAUDE.md', 'node_modules', '.git', '.DS_Store']);
 const COPY_ITEMS = [
-  'plugin.json', 'mcp.json', '.claude-plugin', '.cursor-plugin',
+  'plugin.json', 'mcp.json', 'server.json', 'SKILL.md', '.claude-plugin', '.cursor-plugin',
   'skills', 'plugin', 'rules', 'src', 'trusted', 'templates', 'ui', 'hooks',
   'package.json', 'package-lock.json', 'LICENSE', 'NOTICE', 'README.md',
 ];
 
-function stripExcluded(dir) {
+interface ZipFileEntry {
+  rel: string;
+  data: Buffer | string;
+  mode?: number;
+}
+
+export interface BuildPluginBundleOptions {
+  rootDir?: string;
+  outDir?: string;
+}
+
+export interface BuildPluginBundleResult {
+  pluginDir: string;
+  mcpbPath: string;
+  version: string;
+  fileCount: number;
+}
+
+function stripExcluded(dir: string): void {
   for (const ent of readdirSync(dir, { withFileTypes: true })) {
     const p = join(dir, ent.name);
     if (EXCLUDED_BASENAMES.has(ent.name)) rmSync(p, { recursive: true, force: true });
@@ -22,7 +40,7 @@ function stripExcluded(dir) {
   }
 }
 
-function collectFiles(root, base = root, out = []) {
+function collectFiles(root: string, base: string = root, out: ZipFileEntry[] = []): ZipFileEntry[] {
   for (const name of readdirSync(root).sort()) {
     if (EXCLUDED_BASENAMES.has(name)) continue;
     const abs = join(root, name);
@@ -36,9 +54,9 @@ function collectFiles(root, base = root, out = []) {
   return out;
 }
 
-function writeZipFile(outPath, files) {
-  const localParts = [];
-  const centralParts = [];
+function writeZipFile(outPath: string, files: ZipFileEntry[]): void {
+  const localParts: Buffer[] = [];
+  const centralParts: Buffer[] = [];
   let offset = 0;
   for (const { rel, data, mode = 0o644 } of files) {
     const nameBuf = Buffer.from(rel, 'utf8');
@@ -84,10 +102,12 @@ function writeZipFile(outPath, files) {
   writeFileSync(outPath, Buffer.concat([...localParts, cd, eo]));
 }
 
-export function buildPluginBundle({ rootDir = DEFAULT_ROOT, outDir = join(DEFAULT_ROOT, 'dist') } = {}) {
+export function buildPluginBundle(
+  { rootDir = DEFAULT_ROOT, outDir = join(DEFAULT_ROOT, 'dist') }: BuildPluginBundleOptions = {},
+): BuildPluginBundleResult {
   const root = resolve(rootDir);
   const out = resolve(outDir);
-  const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+  const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { version: string };
   const pluginDir = join(out, 'linken-plugin');
   const mcpbPath = join(out, `linken-v${pkg.version}.mcpb`);
 

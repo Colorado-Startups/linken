@@ -1,11 +1,12 @@
 # Add Linken to your AI host
 
-Step 7 of [Set up Linken](setup.md). Linken speaks standard MCP over stdio (`npx -y linken` or `node src/cli.ts`) and remote Streamable HTTP (`<URL>`), exposes `.agents/skills/` plus MCP `skills/list`, and runs cleanly across eight verified December 2026 hosts (`src/hosts.ts`).
+Step 7 of [Set up Linken](setup.md). Linken (`@colorado-startups/linken`) speaks standard MCP over stdio (`npx -y @colorado-startups/linken` or `node src/cli.ts`) and remote Streamable HTTP (`<URL>`), exposes `SKILL.md` plus `.agents/skills/` and MCP `skills/list`, and supports 13+ AI platforms (`src/hosts.ts`) with Official MCP Registry verification (`server.json` + `package.json` `mcpName: "io.github.Colorado-Startups/linken"`).
 
 ```mermaid
 flowchart LR
-  H["Devin / Claude / Antigravity / Zed / OpenCode / Goose / Ollama / M365 Copilot"] -->|stdio MCP| S["npx -y linken (src/cli.ts)"]
-  H -->|HTTPS MCP + OAuth| W["Remote Linken MCP URL"]
+  H["13+ AI Hosts (Claude, OpenAI, xAI, Antigravity, Copilot, Devin, Cursor, Windsurf, Zed, OpenCode, Goose, Ollama/Open WebUI, LM Studio/AnythingLLM)"] -->|stdio MCP| S["npx -y @colorado-startups/linken (src/cli.ts)"]
+  H -->|HTTPS MCP + OAuth| W["Remote Linken MCP URL (streamable-http)"]
+  R["Official MCP Registry (server.json + mcpName)"] -.->|verifies| S
   S -->|LINKEN_HELPER_CMD| T["Trusted helper + Keychain"]
   S -->|LINKEN_HOST socket| A["Desktop app: token + Publish window"]
   T --> L["LinkedIn API (human Publish gate)"]
@@ -13,53 +14,77 @@ flowchart LR
   W --> L
 ```
 
-## 8 Verified Hosts (December 2026)
+## 13+ Verified AI Platforms (`src/hosts.ts`)
 
-| Host | Config file / mechanism | Remote OAuth / HTTP | Local stdio (`npx -y linken`) | Skills discovery |
+| Host | Config file / mechanism | Remote OAuth / HTTP | Local stdio (`npx -y @colorado-startups/linken`) | Skills discovery |
 | --- | --- | --- | --- | --- |
-| **Devin Desktop / CLI** | `~/.config/devin/mcp_config.json` (`mcpServers.linken`) | `devin mcp add -s user linken <URL>` | `devin mcp add -s user linken -- npx -y linken` | MCP `skills/list` + `.agents/skills/` |
 | **Claude Desktop** (Chat, Cowork, Code) | `claude_desktop_config.json` / `.mcp.json` | Customize -> Connectors -> Add custom connector | `/plugin install linken --marketplace Colorado-Startups/linken` | Plugin skills or MCP `skills/list` |
-| **Antigravity / Gemini** | `~/.gemini/config/mcp_config.json` (`mcpServers.linken`) | `agy mcp add --type http linken <URL>` | `agy mcp add linken -- npx -y linken` | Auto-discovers `.agents/skills/linken-*/SKILL.md` |
-| **Zed Desktop** | `~/.config/zed/settings.json` (`context_servers.linken`) | `{ "url": "<URL>" }` (omit `headers` for OAuth) | `{ "command": "npx", "args": ["-y", "linken"] }` | MCP `skills/list` + `.agents/skills/` |
-| **OpenCode Desktop / CLI** | `~/.config/opencode/opencode.json` (`mcp.linken` + `environment`) | `opencode mcp add --global --url <URL> linken` | `opencode mcp add --global linken -- npx -y linken` | Auto-discovers `.agents/skills/linken-*/SKILL.md` |
-| **Goose Desktop / CLI** | `~/.config/goose/config.yaml` (`extensions.linken`) | `goose://extension?url=...&type=streamable_http&id=linken&name=Linken` + `uri:` | `type: stdio`, `cmd: npx`, `args: ["-y", "linken"]` | `.agents/skills/` + MCP `skills/list` |
-| **Ollama Desktop / Ollama** (`ollmcp`, OpenCode, Goose) | `~/.ollama/mcp_config.json` (`mcpServers.linken`) | `ollmcp mcp add --transport http linken <URL>` | `ollmcp mcp add linken -- npx -y linken` | `.agents/skills/` + MCP `skills/list` |
-| **Microsoft 365 Copilot** (Microsoft Copilot) | Teams Dev Portal / Copilot MCP settings | Teams Dev Portal OAuth + derived secret + `.zip` | Standard MCP stdio (`npx -y linken`) | MCP `skills/list` + instructions |
+| **OpenAI** (ChatGPT Connectors & Codex CLI/Desktop) | `~/.codex/config.toml` (`mcp_servers.linken`) | ChatGPT Apps & Connectors or `codex mcp add linken --url <URL>` | `codex mcp add linken -- npx -y @colorado-startups/linken` | `.agents/skills/` + MCP `skills/list` |
+| **xAI** (Grok Build) | `~/.grok/mcp.json` (`mcpServers.linken`) | `grok mcp add linken --url <URL>` | `grok mcp add linken -- npx -y @colorado-startups/linken` | MCP `skills/list` + `.agents/skills/` |
+| **Antigravity / Gemini** | `~/.gemini/config/mcp_config.json` (`mcpServers.linken`) | `agy mcp add --type http linken <URL>` | `agy mcp add linken -- npx -y @colorado-startups/linken` | Auto-discovers `.agents/skills/linken-*/SKILL.md` |
+| **Microsoft 365 Copilot / GitHub Copilot** | Teams Dev Portal / `.vscode/mcp.json` | Teams Dev Portal OAuth + derived secret + `.zip` | Standard MCP stdio (`npx -y @colorado-startups/linken`) | MCP `skills/list` + instructions |
+| **Devin Desktop / CLI** | `~/.config/devin/mcp_config.json` (`mcpServers.linken`) | `devin mcp add -s user linken <URL>` | `devin mcp add -s user linken -- npx -y @colorado-startups/linken` | MCP `skills/list` + `.agents/skills/` |
+| **Cursor** | `~/.cursor/mcp.json` / `.cursor-plugin/plugin.json` | `{ "url": "<URL>" }` in `~/.cursor/mcp.json` | `mcpServers.linken` (`npx -y @colorado-startups/linken`) | `.cursor-plugin/plugin.json` + `.agents/skills/` |
+| **Windsurf** | `~/.codeium/windsurf/mcp_config.json` (`mcpServers.linken`) | `{ "serverUrl": "<URL>" }` | `mcpServers.linken` (`npx -y @colorado-startups/linken`) | MCP `skills/list` + `.agents/skills/` |
+| **Zed Desktop** | `~/.config/zed/settings.json` (`context_servers.linken`) | `{ "url": "<URL>" }` (omit `headers` for OAuth) | `{ "command": "npx", "args": ["-y", "@colorado-startups/linken"] }` | MCP `skills/list` + `.agents/skills/` |
+| **OpenCode Desktop / CLI** | `~/.config/opencode/opencode.json` (`mcp.linken` + `environment`) | `opencode mcp add --global --url <URL> linken` | `opencode mcp add --global linken -- npx -y @colorado-startups/linken` | Auto-discovers `.agents/skills/linken-*/SKILL.md` |
+| **Goose Desktop / CLI** | `~/.config/goose/config.yaml` (`extensions.linken`) | `goose://extension?url=...&type=streamable_http&id=linken&name=Linken` + `uri:` | `type: stdio`, `cmd: npx`, `args: ["-y", "@colorado-startups/linken"]` | `.agents/skills/` + MCP `skills/list` |
+| **Ollama / Open WebUI** (`ollmcp`, `mcpo`, OpenCode, Goose) | `~/.ollama/mcp_config.json` (`mcpServers.linken`) | `ollmcp mcp add --transport http linken <URL>` or Open WebUI HTTP | `ollmcp mcp add linken -- npx -y @colorado-startups/linken` | `.agents/skills/` + MCP `skills/list` |
+| **LM Studio / AnythingLLM** | `~/.lmstudio/mcp.json` / `anythingllm_mcp_servers.json` | `{ "url": "<URL>" }` | `mcpServers.linken` (`npx -y @colorado-startups/linken`) | MCP `skills/list` + local agent skills |
 
-Linken focuses on these eight desktop, CLI, enterprise, and open-weight MCP hosts and skips dedicated integrations for other proprietary chat silos.
+### Platform Exclusion Policy
 
-## Quick CLI Registration (Devin, Antigravity, OpenCode, Ollama)
+Per project security and privacy policy (`EXCLUDED_AI_PLATFORMS` in `src/hosts.ts`), Linken excludes integrations for China-hosted AI platforms: `DeepSeek`, `Qwen`, `Kimi / Moonshot`, `Zhipu / GLM`, `MiniMax`, `Baidu`, `Alibaba`, `Tencent`, and `ByteDance`.
+
+## Official MCP Registry (`server.json` & `@colorado-startups/linken`)
+
+| Artifact | Value | Purpose |
+| --- | --- | --- |
+| `package.json` `name` | `@colorado-startups/linken` | Scoped npm package and `npx` entrypoint |
+| `package.json` `mcpName` | `io.github.Colorado-Startups/linken` | Proves npm package ownership to the Official MCP Registry |
+| `server.json` `$schema` | `https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json` | Declares npm `stdio` package + remote `streamable-http` endpoint |
+| Root `SKILL.md` | `linken` | Canonical entrypoint linking all 7 workflow skills and 13+ hosts |
+
+## Quick CLI Registration (Codex, Grok, Antigravity, Devin, OpenCode, Ollama)
 
 ```sh
-# Devin Desktop / CLI
-devin mcp add -s user linken https://linken.example.com/mcp
-devin mcp add -s user linken -- npx -y linken
+# OpenAI Codex CLI / Desktop
+codex mcp add linken --url https://linken.example.com/mcp
+codex mcp add linken -- npx -y @colorado-startups/linken
+
+# xAI Grok Build
+grok mcp add linken --url https://linken.example.com/mcp
+grok mcp add linken -- npx -y @colorado-startups/linken
 
 # Antigravity / Gemini
 agy mcp add --type http linken https://linken.example.com/mcp
-agy mcp add linken -- npx -y linken
+agy mcp add linken -- npx -y @colorado-startups/linken
+
+# Devin Desktop / CLI
+devin mcp add -s user linken https://linken.example.com/mcp
+devin mcp add -s user linken -- npx -y @colorado-startups/linken
 
 # OpenCode Desktop / CLI
 opencode mcp add --global --url https://linken.example.com/mcp linken
-opencode mcp add --global linken -- npx -y linken
+opencode mcp add --global linken -- npx -y @colorado-startups/linken
 
 # Ollama (ollmcp)
 ollmcp mcp add --transport http linken https://linken.example.com/mcp
-ollmcp mcp add linken -- npx -y linken
+ollmcp mcp add linken -- npx -y @colorado-startups/linken
 ```
 
 For Claude Desktop, open **Customize -> Connectors -> Add custom connector** for remote OAuth, drag `linken-v*.mcpb` into **Settings -> Extensions**, or run `/plugin install linken --marketplace Colorado-Startups/linken` in Claude Code / Cowork. Open the local Linken 3D Studio HUD anytime with `npx linken ui` (`http://127.0.0.1:4173`).
 
 ## Universal Bundle (`.mcpb` + Agent Plugins 1.0.0)
 
-Run `npm run bundle:plugin` to emit a self-contained universal bundle under `dist/` that packages MCP server, 7 workflow skills, HUD, and connectors together while stripping contributor `AGENTS.md` / `CLAUDE.md` rules:
+Run `npm run bundle:plugin` (`node tools/build-plugin-bundle.ts dist`) to emit a self-contained universal bundle under `dist/` that packages the MCP server, 7 workflow skills, HUD, and connectors while stripping contributor `AGENTS.md` / `CLAUDE.md` rules:
 
 | Artifact | Target Clients | Contents |
 | --- | --- | --- |
 | `dist/linken-v<ver>.mcpb` | Claude Desktop (one-click Extension) | `manifest.json` (v0.3), `icon.png`, `plugin/run.sh`, `src/`, `skills/` |
-| `dist/linken-plugin/` | Agent Plugins 1.0.0 (`plugin.json` + `mcp.json`), Claude, Cursor, Devin, Antigravity, Zed, OpenCode, Goose, Ollama, Microsoft Copilot | `plugin.json`, `mcp.json`, `.claude-plugin/`, `.cursor-plugin/`, all 7 `skills/` |
+| `dist/linken-plugin/` | Agent Plugins 1.0.0 (`plugin.json` + `mcp.json`), Claude, Cursor, Windsurf, Devin, Antigravity, Zed, OpenCode, Goose, Ollama, LM Studio, AnythingLLM, Copilot | `plugin.json`, `mcp.json`, `server.json`, `SKILL.md`, `.claude-plugin/`, `.cursor-plugin/`, all 7 `skills/` |
 
-## Standard `mcpServers.linken` JSON (Devin, Claude, Antigravity, Ollama, Microsoft Copilot)
+## Standard `mcpServers.linken` JSON (Claude, Grok, Antigravity, Devin, Cursor, Ollama, LM Studio, AnythingLLM, Copilot)
 
 Use the installed `linken-linkedin` path (`~/.local/bin/linken-linkedin` for default `./install.sh`, or `/usr/local/bin/linken-linkedin` for `--hardened`).
 
@@ -68,7 +93,7 @@ Use the installed `linken-linkedin` path (`~/.local/bin/linken-linkedin` for def
   "mcpServers": {
     "linken": {
       "command": "npx",
-      "args": ["-y", "linken"],
+      "args": ["-y", "@colorado-startups/linken"],
       "env": {
         "LINKEN_HELPER_CMD": "[\"/bin/sh\",\"-c\",\"LINKEDIN_ACCESS_TOKEN=\\\"$(/usr/bin/security find-generic-password -s linken-linkedin -w)\\\" exec $HOME/.local/bin/linken-linkedin\"]"
       }
@@ -93,6 +118,28 @@ Or invoke directly from a local clone without `npx`:
 }
 ```
 
+## Windsurf (`~/.codeium/windsurf/mcp_config.json`)
+
+Windsurf uses `serverUrl` for remote Streamable HTTP or standard `command` and `args` for local stdio.
+
+```json
+{
+  "mcpServers": {
+    "linken": {
+      "serverUrl": "https://linken.example.com/mcp"
+    }
+  }
+}
+```
+
+## OpenAI Codex (`~/.codex/config.toml`)
+
+```toml
+[mcp_servers.linken]
+command = "npx"
+args = ["-y", "@colorado-startups/linken"]
+```
+
 ## Zed Desktop (`~/.config/zed/settings.json`)
 
 Zed reads `context_servers.linken`. Omit `headers` on remote entries so Zed runs OAuth cleanly.
@@ -112,7 +159,7 @@ Zed reads `context_servers.linken`. Omit `headers` on remote entries so Zed runs
   "context_servers": {
     "linken": {
       "command": "npx",
-      "args": ["-y", "linken"]
+      "args": ["-y", "@colorado-startups/linken"]
     }
   }
 }
@@ -138,7 +185,7 @@ OpenCode reads `mcp.linken` and `environment` (never `env`).
   "mcp": {
     "linken": {
       "type": "local",
-      "command": ["npx", "-y", "linken"],
+      "command": ["npx", "-y", "@colorado-startups/linken"],
       "environment": {
         "LINKEN_HELPER_CMD": "[\"/bin/sh\",\"-c\",\"LINKEDIN_ACCESS_TOKEN=\\\"$(/usr/bin/security find-generic-password -s linken-linkedin -w)\\\" exec $HOME/.local/bin/linken-linkedin\"]"
       }
@@ -166,12 +213,13 @@ extensions:
     enabled: true
 ```
 
-## Microsoft 365 Copilot & Ollama Notes
+## Open WebUI, LM Studio, AnythingLLM & Copilot Notes
 
 | Client / Workflow | How to Connect Linken | Notes |
 | --- | --- | --- |
-| **Ollama Desktop** (`ollmcp` / OpenCode / Goose) | Run `ollmcp mcp add linken -- npx -y linken`, configure `~/.ollama/mcp_config.json`, or pair Ollama models via OpenCode or Goose. | Keeps open-weight inference 100% local with zero cloud LLM keys. |
-| **Microsoft 365 Copilot** (Microsoft Copilot) | Register OAuth + derived client secret in Teams Dev Portal and upload the `.zip` manifest, or register stdio `npx -y linken`. | Keeps Keychain tokens isolated in `linken-linkedin`. |
+| **Ollama Desktop / Open WebUI** | Run `ollmcp mcp add linken -- npx -y @colorado-startups/linken`, configure `~/.ollama/mcp_config.json`, or register HTTP / `mcpo` in Open WebUI External Tools. | Keeps open-weight inference 100% local with zero cloud LLM keys. |
+| **LM Studio / AnythingLLM** | Add `mcpServers.linken` in `~/.lmstudio/mcp.json` or AnythingLLM `anythingllm_mcp_servers.json`. | Runs local GGUF / MLX models with zero external LLM API keys. |
+| **Microsoft 365 Copilot / GitHub Copilot** | Register OAuth + derived client secret in Teams Dev Portal and upload the `.zip` manifest, or configure `.vscode/mcp.json`. | Keeps Keychain tokens isolated in `linken-linkedin`. |
 
 ## Environment & Optional Files
 

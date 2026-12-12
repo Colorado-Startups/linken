@@ -1,6 +1,6 @@
 ---
 name: linken-play
-description: Guide members through Lightbringer's Codex RPG progression, 60-second LinkedIn playbooks, Top Voice beacon scoring, and verified 8-host MCP pairing. Use when asked to play the LinkedIn game, read a Codex guide, check quests or Golden Hour, or pair Linken with an AI host.
+description: Guide members through Lightbringer's Codex RPG progression, 60-second LinkedIn playbooks, Top Voice beacon scoring, and verified 13-host MCP pairing. Use when asked to play the LinkedIn game, read a Codex guide, check quests or Golden Hour, or pair Linken with an AI host.
 ---
 
 # Lightbringer's Codex: Play LinkedIn as an RPG
@@ -37,7 +37,7 @@ flowchart LR
 | `slaying_trolls` | `trolls_ravine` | 3-step `comment_analyze`, spotting bait traps, calm wit for onlookers |
 | `warm_allies` | `bridge_of_allies` | Own-export ally discovery via `Connections.csv`, zero cold scraping |
 | `safe_pace_terms` | `guild_citadel` | Daily pace caps (25/50/80), Keychain isolation, warning halt file |
-| `pairing_ai_companion` | `whispering_inbox` | Connecting any of the 8 verified MCP hosts (`src/hosts.ts`) |
+| `pairing_ai_companion` | `whispering_inbox` | Connecting any of the 13+ verified MCP hosts (`src/hosts.ts`) |
 
 ## Core Rules
 
@@ -46,7 +46,7 @@ flowchart LR
 | Rest days never break the Weekly Cadence Flame | Healthy pace is 2 to 4 beacons per ISO week, never daily burnout |
 | Hearts recover on Golden Hour replies (max 5) | Rewards fast, thoughtful conversation right after publishing |
 | Warnings and bait traps cost 1 heart and halt automation | Protects account standing before any pace violation occurs |
-| All 8 hosts require explicit human Publish approval | Devin, Claude, Antigravity, Zed, OpenCode, Goose, Ollama, Microsoft 365 Copilot |
+| All 13+ hosts require explicit human Publish approval | Claude, OpenAI, xAI, Antigravity, Copilot, Devin, Cursor, Windsurf, Zed, OpenCode, Goose, Ollama/Open WebUI, LM Studio/AnythingLLM |
 
 ## Full Playbook Reference
 
@@ -125,7 +125,7 @@ Respect daily pace caps, isolate Keychain credentials, and halt immediately on a
 
 ### 6. Pairing Your AI Companion (`pairing_ai_companion` · `whispering_inbox`)
 
-Connect Antigravity, Claude, Devin, Zed, OpenCode, Goose, Ollama, or Microsoft 365 Copilot over standard MCP.
+Connect Claude, OpenAI Codex, xAI Grok, Antigravity, Copilot, Devin, Cursor, Windsurf, Zed, OpenCode, Goose, Ollama, or LM Studio over standard MCP.
 
 **Steps**
 1. Choose your host from AI_HOSTS and run its verified CLI, JSON, YAML, or deeplink recipe from buildHostRecipes.
@@ -133,6 +133,6 @@ Connect Antigravity, Claude, Devin, Zed, OpenCode, Goose, Ollama, or Microsoft 3
 3. Rehearse one full flow with LINKEN_DRY_RUN=1 before your first live post so every gate is familiar.
 
 **Checklist**
-- Host points to npx -y linken or your Linken MCP URL
+- Host points to npx -y @colorado-startups/linken or your Linken MCP URL
 - Voice guide and mission file reviewed in LINKEN_HOME
 - Dry-run rehearsal completed with zero live network writes

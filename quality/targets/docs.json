@@ -197,6 +197,14 @@
           "area": []
         },
         {
+          "doc": "SKILL.md",
+          "area": [
+            "src/server.ts",
+            "src/hosts.ts",
+            "server.json"
+          ]
+        },
+        {
           "doc": "**",
           "area": [
             "{dir}/"
