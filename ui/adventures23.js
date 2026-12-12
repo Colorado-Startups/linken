@@ -269,9 +269,7 @@ export function createAdventures23(deps                  )                      
       if (!Object.keys(snapshot).length) throw new Error('Enter at least one metric or note.');
       renderAnalyticsCard((await postJson                                       ('/api/analytics/sync', { ...coTarget(), snapshot })).snapshot); setStatus('coAnalyticsStatus', 'Snapshot saved to SQLite.', 'ok'); deps.audio.playChime('chest');
     }));
-    on('grpSelect', 'change', () => { renderGroupHeader(); renderWeeklyThread(); });
-    on('grpModeReqBtn', 'click', () => setGroupMode('request'));
-    on('grpModeMemBtn', 'click', () => setGroupMode('member'));
+    on('grpSelect', 'change', () => { renderGroupHeader(); renderWeeklyThread(); }); on('grpModeReqBtn', 'click', () => setGroupMode('request')); on('grpModeMemBtn', 'click', () => setGroupMode('member'));
     const drills = byId('grpDrillsBar');
     if (drills) { clearNode(drills); for (const d of GROUP_DRILLS) drills.appendChild(el('button', { className: 'btn-secondary', type: 'button', textContent: d.label, onClick: () => { setGroupMode(d.mode); lastCheck = null; const vc = byId('grpVerdictCard'); if (vc) { clearNode(vc); vc.appendChild(el('div', { className: 'muted', textContent: 'Sample loaded. Click Check Card.' })); } ['grpCandName', 'grpCandHeadline', 'grpCandCompany', 'grpCandLocation', 'grpCandMutuals', 'grpCandNote', 'grpCandUrl'].forEach((id, i) => { const n = byId(id)                           ; if (n) n.value = d.vals[i]; }); } })); }
     on('grpCheckBtn', 'click', () => safeAct('grpStatus', async () => {
@@ -284,8 +282,7 @@ export function createAdventures23(deps                  )                      
     }));
     on('grpHaltBtn', 'click', () => safeAct('grpStatus', async () => { await postJson('/api/groups/mark', { group: curGroup()?.slug || 'default', mode: groupMode, action: 'warning', note: 'Manual Group Halt Guard activated in HUD' }); deps.audio.playChime('warn'); deps.showXpToast('HALT ACTIVE'); await deps.refreshAll(); }));
     for (const btn of document.querySelectorAll('[data-thread-day]')) btn.addEventListener('click', () => { const d = btn.getAttribute('data-thread-day')             ; if (d in WEEKLY_THREADS) { activeDay = d; renderWeeklyThread(); } });
-    on('grpThreadPreview', 'input', () => { drafts.get(curSlug(), activeDay).text = valOf('grpThreadPreview'); });
-    on('grpThreadFocus', 'input', () => { drafts.get(curSlug(), activeDay).focus = valOf('grpThreadFocus'); renderWeeklyThread(); });
+    on('grpThreadPreview', 'input', () => { drafts.get(curSlug(), activeDay).text = valOf('grpThreadPreview'); }); on('grpThreadFocus', 'input', () => { drafts.get(curSlug(), activeDay).focus = valOf('grpThreadFocus'); renderWeeklyThread(); });
     on('grpCopyThreadBtn', 'click', () => { const b = byId('grpCopyThreadBtn')                            ; if (b) void copyWithFeedback(b, valOf('grpThreadPreview'), 'Copy Thread'); });
     on('grpResetThreadBtn', 'click', () => { drafts.reset(curSlug(), activeDay); renderWeeklyThread(); });
     renderWeeklyThread();

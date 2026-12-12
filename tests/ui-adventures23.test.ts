@@ -7,6 +7,7 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { startUiServer } from '../src/ui.ts';
 import { WEEKLY_THREADS, badgeForGroupVerdict, buildWeeklyThread, canPublishCompany, canRunGroupAction, computeAdventureSwitch, computeCompanyDraftStats, createThreadDraftStore, formatCompanyPublishOutcome, nextAdventureByKey } from '../ui/adventures23.js';
+import { renderHeroHeader } from '../ui/dom.js';
 import { POST_URN, fakeLinkedIn, liveConfig } from './fake-linkedin.ts';
 
 test('Adventure Hub switching, Company draft/gate helpers, Group triage, and Weekly Threads work cleanly', () => {
@@ -18,25 +19,22 @@ test('Adventure Hub switching, Company draft/gate helpers, Group triage, and Wee
   assert.equal(computeCompanyDraftStats('Bad \u2014 dash').zeroEmDash, false);
   for (const bad of [{ gateChecked: false, text: 'Hi', publishing: false, halted: false }, { gateChecked: true, text: ' ', publishing: false, halted: false }, { gateChecked: true, text: 'Hi', publishing: true, halted: false }, { gateChecked: true, text: 'Hi', publishing: false, halted: true }]) assert.equal(canPublishCompany(bad), false);
   assert.equal(canPublishCompany({ gateChecked: true, text: 'Hi', publishing: false, halted: false }), true);
-
   assert.match(formatCompanyPublishOutcome({ queued: true, id: 'c-202', message: 'Pending review' }).text, /Queued \(202\): Pending review \[c-202\]/);
   const guided = formatCompanyPublishOutcome({ mode: 'guided', published: false, checklist: ['Check hook'], handoff: { admin_url: 'javascript:alert(1)', copy_text: 'Draft' } });
   assert.deepEqual([guided.tone, guided.url, guided.copyText, guided.checklist.length], ['warn', undefined, 'Draft', 1]);
   assert.equal(formatCompanyPublishOutcome({ published: true, urn: 'urn:local:2', url: 'https://www.linkedin.com/feed/update/test/' }).tone, 'ok');
   assert.deepEqual([badgeForGroupVerdict('APPROVE').level, badgeForGroupVerdict('REVIEW').level, badgeForGroupVerdict('REMOVE').level], ['ok', 'warn', 'danger']);
-
   const fullPace = { today: { done: 25, cap: 25 }, sitting: { done: 2, cap: 10 }, gap_seconds: [15, 45] as [number, number], halted: false };
   assert.deepEqual([canRunGroupAction('declined', fullPace, false), canRunGroupAction('approved', fullPace, false), canRunGroupAction('approved', { ...fullPace, halted: true }, false), canRunGroupAction('skipped', fullPace, true)], [false, true, false, false]);
-
   for (const day of ['mon', 'wed', 'fri'] as const) {
     assert.ok(WEEKLY_THREADS[day].tabLabel.length > 0);
     const built = buildWeeklyThread(day, { groupName: 'Colorado Builders', pillars: ['Robotics', 'Robotics', 'Open Proof'], focus: 'Demo Night' });
     assert.match(built.text, /Colorado Builders/); assert.match(built.text, /Spotlight: Demo Night/);
     assert.deepEqual([built.tags, /\u2014| \u2013 /.test(built.text), built.checklist.length >= 3], [['Robotics', 'Open Proof'], false, true]);
   }
-  const ds = createThreadDraftStore();
-  const m1 = ds.get('b', 'mon'); m1.focus = 'Demo Night'; m1.pillars.add('Open Proof'); m1.text = 'Custom Mon opener\nSpotlight: Demo Night\nTopics: Local Builders | Warm Intros | Open Proof';
-  const w1 = ds.get('b', 'wed'); w1.focus = 'Pilot asks'; w1.pillars.delete('Hiring & Roles');
+  const ds = createThreadDraftStore(), m1 = ds.get('b', 'mon'), w1 = ds.get('b', 'wed');
+  m1.focus = 'Demo Night'; m1.pillars.add('Open Proof'); m1.text = 'Custom Mon opener\nSpotlight: Demo Night\nTopics: Local Builders | Warm Intros | Open Proof';
+  w1.focus = 'Pilot asks'; w1.pillars.delete('Hiring & Roles');
   assert.match(ds.render('b', 'Builders', 'wed').text, /Spotlight: Pilot asks/); assert.match(ds.render('f', 'Founders', 'mon').text, /Monday Welcome & Introductions \| Founders/);
   const back = ds.render('b', 'Builders', 'mon');
   assert.deepEqual([back.draft.focus, back.text.includes('Custom Mon opener'), back.text.includes('Demo Night'), back.text.includes('Open Proof')], ['Demo Night', true, true, true]);
@@ -49,26 +47,24 @@ test('Adventures 2 & 3 UI hygiene, build-ui --check, and DOM a11y bindings pass 
   for (const f of readdirSync(new URL('../ui/src/', import.meta.url)).filter((n) => n.endsWith('.ts'))) assert.equal(/from\s+['"]node:|import\s*\(\s*['"]node:/.test(readFileSync(new URL(`../ui/src/${f}`, import.meta.url), 'utf8')), false);
   const html = readFileSync(new URL('../ui/index.html', import.meta.url), 'utf8');
   assert.match(html, /<meta name="description" content="[^"]+">/); assert.match(html, /<link rel="icon" href="\/assets\/art\/lighthouse-crest\.png"/);
-  assert.match(html, /class="xp-meter" role="progressbar" aria-label="XP Progress"/);
-  assert.match(html, /role="tablist"[^>]*aria-label="Adventure Hub"/);
-  assert.match(html, /id="advTab1"[^>]*aria-selected="true"[^>]*aria-controls="advPanel1"/);
-  assert.match(html, /id="advTab2"[^>]*aria-selected="false"[^>]*aria-controls="advPanel2"/);
+  assert.match(html, /class="xp-meter" role="progressbar" aria-label="XP Progress"/); assert.match(html, /role="tablist"[^>]*aria-label="Adventure Hub"/);
+  assert.match(html, /id="advTab1"[^>]*aria-selected="true"[^>]*aria-controls="advPanel1"/); assert.match(html, /id="advTab2"[^>]*aria-selected="false"[^>]*aria-controls="advPanel2"/);
   for (const id of ['adventureHub', 'advPanel1', 'advPanel2', 'advPanel3', 'coPageSelect', 'coAnalyzeBtn', 'coPublishGateCheck', 'coPublishBtn', 'coCommentsList', 'coAnalyticsKpis', 'coSnapSaveBtn', 'grpSelect', 'grpCheckBtn', 'grpActionsRow', 'grpThreadTabs', 'grpThreadPreview', 'grpCopyThreadBtn']) assert.ok(html.includes(`id="${id}"`), id);
+  const [origDoc, attrs] = [globalThis.document, new Map<string, string>()]; const bar = { style: { width: '' }, parentElement: { setAttribute: (k: string, v: string) => attrs.set(k, v) } };
+  (globalThis as unknown as { document: unknown }).document = { getElementById: (id: string) => (id === 'heroXpBar' ? bar : null) };
+  try { renderHeroHeader({ hero: { levelProgressPct: 42 } }); assert.deepEqual([bar.style.width, attrs.get('aria-valuenow')], ['42%', '42']); renderHeroHeader({ hero: { levelProgressPct: 0 } }); assert.deepEqual([bar.style.width, attrs.get('aria-valuenow')], ['4%', '0']); } finally { (globalThis as unknown as { document: unknown }).document = origDoc; }
 });
 
 test('Adventures 2 & 3 HUD endpoints serve /adventures23.js and drive Company + Group routes', async () => {
-  const config = liveConfig();
-  mkdirSync(config.home, { recursive: true });
+  const config = liveConfig(); mkdirSync(config.home, { recursive: true });
   writeFileSync(join(config.home, 'company.json'), JSON.stringify({ orgScopesActive: true, pages: [{ slug: 'northstar', name: 'Northstar', urn: 'urn:li:organization:99001', pillars: ['local autonomy'] }, { slug: 'beta', name: 'Beta', urn: 'urn:li:organization:99002' }] }));
   writeFileSync(join(config.home, 'groups.json'), JSON.stringify([{ slug: 'builders', name: 'Builders', places: ['Colorado'], mission: ['robotics'] }]));
-
   const srv = await startUiServer({ config, env: { PATH: process.env.PATH, HOME: process.env.HOME }, port: 0, storedAt: async () => null, transport: fakeLinkedIn().transport });
   try {
     assert.equal((await fetch(`${srv.url}/adventures23.js`)).status, 200);
     const csrf = (await (await fetch(`${srv.url}/`)).text()).match(/<meta\s+name="linken-csrf"\s+content="([^"]+)"/i)?.[1] ?? '';
     const hdr = { 'content-type': 'application/json', 'x-linken-csrf': csrf };
     const post = (p: string, b: unknown) => fetch(`${srv.url}${p}`, { method: 'POST', headers: hdr, body: JSON.stringify(b) }).then((r) => r.json() as Promise<Record<string, unknown>>);
-
     assert.equal(((await (await fetch(`${srv.url}/api/company`)).json()) as { configured: boolean }).configured, true);
     assert.equal((await post('/api/company/analyze', { company: 'northstar', text: 'Shipped local autonomy v2 across 4 cells. How does your team test?' })).verdict, 'ready');
     assert.equal((await post('/api/company/comments', { company: 'northstar', mode: 'guided', add: [{ id: 'c1', text: 'Latency?' }] })).remaining, 1);
