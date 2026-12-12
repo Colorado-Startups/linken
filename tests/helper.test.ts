@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { APPROVE_MS, EXIT, Refused, approvalPrompt, askHuman, dialogArgs, needsApproval, run, shapeResult, validateSpec } from '../trusted/linken-linkedin.mjs';
 
@@ -277,9 +278,52 @@ test('askHuman runs /usr/bin/osascript without a shell or the token, and only "P
       calls.push([file, args, options]);
       done(error, stdout);
     };
-    assert.equal(await askHuman(['-e', 'script', 'message', 'title'], fake as never), expected, JSON.stringify(stdout));
+    assert.equal(await askHuman(['-e', 'script', 'message', 'title'], fake as never, { platform: 'darwin' }), expected, JSON.stringify(stdout));
     assert.deepEqual(calls, [['/usr/bin/osascript', ['-e', 'script', 'message', 'title'], { env: {}, timeout: 130_000 }]]);
   }
+});
+
+test('askHuman on Linux uses zenity --question --default-cancel or kdialog, never leaks token in env', async () => {
+  const calls: unknown[][] = [];
+  const fake = (out: string, err: Error | null = null) => (f: string, a: string[], o: unknown, cb: (e: Error | null, s: string) => void) => {
+    calls.push([f, a, o]);
+    cb(err, out);
+  };
+  const env = { DISPLAY: ':0', XAUTHORITY: '/tmp/.Xauth', HOME: '/home/u', LINKEDIN_ACCESS_TOKEN: TOKEN, SECRET: 'nope' };
+  assert.equal(await askHuman(['-e', 's', 'Café 🚀', 'Title'], fake('') as never, { platform: 'linux', env, hasFile: (p: string) => p === '/usr/bin/zenity' }), true);
+  assert.deepEqual(calls[0], [
+    '/usr/bin/zenity',
+    ['--question', '--default-cancel', '--no-markup', '--title', 'Title', '--text', 'Café 🚀', '--ok-label=Publish', '--cancel-label=Cancel', '--timeout=120'],
+    { env: { DISPLAY: ':0', XAUTHORITY: '/tmp/.Xauth', HOME: '/home/u', LC_ALL: 'C.UTF-8' }, timeout: 130_000 },
+  ]);
+  assert.equal(await askHuman(['-e', 's', 'Body', 'Title'], fake('', new Error('cancel')) as never, { platform: 'linux', env, hasFile: (p: string) => p === '/usr/bin/zenity' }), false);
+
+  const kOpt = { platform: 'linux', env: { WAYLAND_DISPLAY: 'wayland-0', LINKEDIN_ACCESS_TOKEN: TOKEN }, hasFile: (p: string) => p === '/usr/bin/kdialog' };
+  assert.equal(await askHuman(['-e', 's', 'Body', 'Title'], fake('PUBLISH\n') as never, kOpt), true);
+  assert.equal((calls[2][1] as string[])[2], '--inputbox');
+  assert.deepEqual((calls[2][2] as { env: Record<string, string> }).env, { WAYLAND_DISPLAY: 'wayland-0', LC_ALL: 'C.UTF-8', XDG_SESSION_TYPE: 'wayland' });
+  assert.equal(await askHuman(['-e', 's', 'Body', 'Title'], fake('\n') as never, kOpt), false, 'Enter alone aborts');
+});
+
+test('askHuman on Linux falls back to /dev/tty PUBLISH confirmation without GUI display', async () => {
+  const args = ['-e', 's', 'Body', 'Title'];
+  const askStream = async (chunks: string[], timeoutMs = 500) => {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    let shown = '';
+    output.on('data', (c: Buffer) => (shown += c.toString('utf8')));
+    const p = askHuman(args, undefined, { platform: 'linux', env: {}, ttyIo: { input, output }, timeoutMs });
+    for (const chunk of chunks) input.write(chunk);
+    return { ok: await p, shown };
+  };
+  const yes = await askStream(['PUB', 'LISH\r\n']);
+  assert.equal(yes.ok, true);
+  assert.ok(yes.shown.includes('Title\nBody\n'));
+  for (const bad of [['publish\n'], ['\n'], ['x'.repeat(70)]]) {
+    assert.equal((await askStream(bad)).ok, false, JSON.stringify(bad));
+  }
+  assert.equal((await askStream([], 20)).ok, false, 'timeout rejects');
+  assert.equal(await askHuman(args, undefined, { platform: 'linux', env: {}, ttyPath: '/nonexistent/linken-tty-test' }), false);
 });
 
 test('not approved: exit 3, {"error":"not approved"}, and nothing is sent', async () => {

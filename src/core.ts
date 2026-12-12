@@ -7,7 +7,10 @@ import { join } from 'node:path';
 import type { State } from './state.ts';
 
 /** The only variables a process the server starts gets from it. Never the token, NODE_OPTIONS, BASH_ENV or ENV. */
-const CHILD_ENV = ['HOME', 'USER', 'LOGNAME', 'PATH', 'TMPDIR'];
+const CHILD_ENV = [
+  'HOME', 'USER', 'LOGNAME', 'PATH', 'TMPDIR',
+  'DISPLAY', 'WAYLAND_DISPLAY', 'XAUTHORITY', 'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS', 'XDG_CONFIG_HOME',
+];
 
 export { LinkError, type LinkErrorCode } from './errors.ts';
 

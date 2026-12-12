@@ -12,7 +12,7 @@ Host-agnostic LinkedIn MCP server (`30` tools, `7` skills) and local sunlit game
 flowchart LR
   H["8 AI Hosts (Devin, Claude, Antigravity, Zed, OpenCode, Goose, Ollama, M365 Copilot)"] -->|stdio or /mcp OAuth| S["Linken v1.4.4 (30 MCP tools + 3D Diorama HUD)"]
   S -->|LINKEN_GATES + auto-XP| G["Gates + Lightbringer's Realm Engine"]
-  G -->|LINKEN_HELPER_CMD| K["Trusted Helper + Keychain Token"]
+  G -->|LINKEN_HELPER_CMD| K["Trusted Helper + Keychain / Secret Service"]
   K -->|Publish dialog = yes| L["LinkedIn REST API"]
 ```
 
@@ -26,7 +26,7 @@ flowchart LR
 
 ## Install
 
-macOS with Node 26 or newer (`./install.sh` supports Homebrew, nvm, and Volta by default without `sudo`; add `sudo ./install.sh --hardened` for root-owned `/usr/local`).
+macOS or Linux with Node 26 or newer (`./install.sh` installs to `~/.local` without `sudo` and supports Homebrew, nvm, and Volta; add `sudo ./install.sh --hardened` for root-owned `/usr/local`).
 
 | Step | Do |
 | --- | --- |
@@ -46,7 +46,7 @@ macOS with Node 26 or newer (`./install.sh` supports Homebrew, nvm, and Volta by
 | Approval | Every post, comment, and file upload waits for your dialog click |
 | Halt | `~/.linken/halt` stops writes and queues immediately |
 | Pace | Local-date daily caps, sitting caps, and random delays |
-| Local | Token stays in macOS Keychain; data and `.agents/skills/` stay local |
+| Local | Token stays in macOS Keychain, Linux `secret-tool`, or `~/.config/linken/token` (`600`); data and `.agents/skills/` stay local |
 | Proof | Nobody is removed on stale CSV rows; the live profile decides |
 
 ## Links

@@ -191,3 +191,37 @@ test('--hardened without root refuses immediately', { skip: NO_SH }, () => {
   assert.equal(result.status, 1);
   assert.match(result.stderr, /Run hardened mode with sudo/);
 });
+
+test('Linux user mode installs into user dirs without sudo', { skip: NO_SH || (process.getuid?.() === 0 ? 'requires non-root uid' : false) }, () => {
+  const staged = stage();
+  const userBin = join(staged.dir, 'u-bin');
+  const userLib = join(staged.dir, 'u-lib');
+  const toolBin = join(staged.dir, 'tools');
+  mkdirSync(toolBin);
+  script(join(toolBin, 'uname'), 'echo Linux');
+  script(join(toolBin, 'id'), 'echo 1000');
+  const result = spawnSync('/bin/sh', [SCRIPT, staged.open], {
+    env: { PATH: `${toolBin}:/usr/bin:/bin`, HOME: staged.dir, LINKEN_BIN_DIR: userBin, LINKEN_LIB_DIR: userLib },
+    encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(existsSync(join(userLib, 'linken-linkedin.mjs')), true);
+  assert.equal(existsSync(join(userBin, 'linken-token')), true);
+  const launcher = readFileSync(join(userBin, 'linken-linkedin'), 'utf8');
+  assert.ok(launcher.includes(staged.open), 'launcher uses the Linux Node');
+  assert.ok(launcher.includes(join(userLib, 'linken-linkedin.mjs')), 'launcher points to user lib dir');
+});
+
+test('Linux hardened mode uses root group and rejects unsupported OS', { skip: AS_ROOT }, () => {
+  const staged = stage();
+  script(join(staged.bin, 'uname'), 'echo Linux');
+  script(join(staged.bin, 'install'), `echo "$@" > ${staged.dir}/install-args\nexit ${REACHED_INSTALL}`);
+  const ok = run(staged, staged.shut);
+  assert.equal(ok.status, REACHED_INSTALL, ok.stderr);
+  assert.match(readFileSync(join(staged.dir, 'install-args'), 'utf8'), /-o root -g root -m 755/);
+
+  script(join(staged.bin, 'uname'), 'echo FreeBSD');
+  const badOs = run(staged, staged.shut);
+  assert.equal(badOs.status, 1);
+  assert.match(badOs.stderr, /Linken supports macOS and Linux only/);
+});

@@ -1,12 +1,71 @@
 #!/bin/sh
-# Stores a LinkedIn access token in your Keychain (service linken-linkedin), from a hidden macOS dialog. Run it once,
-# then again every 60 days when LinkedIn's token expires. The token goes dialog -> this shell -> security's stdin:
-# never a command line, a file or the screen. LINKEN_OSASCRIPT and LINKEN_SECURITY exist for the tests only.
+# Stores or reads a LinkedIn access token on macOS (Keychain) or Linux (secret-tool or XDG config file).
+# Run with no args to store, or --read for helper command substitution. Never prints on store or passes token in args.
 set -eu
-[ "$(uname)" = Darwin ] || { echo "Linken supports macOS only." >&2; exit 1; }
-ASK='display dialog "Paste your LinkedIn access token. Linken keeps it in your Keychain as linken-linkedin." default answer "" with hidden answer with title "Linken" buttons {"Cancel", "Save"} default button "Save"'
-TOKEN="$("${LINKEN_OSASCRIPT:-/usr/bin/osascript}" -e "$ASK" -e 'text returned of result' 2>/dev/null)" || { echo "Cancelled: nothing stored." >&2; exit 1; }
-case "$TOKEN" in ''|*[!A-Za-z0-9._:+/=-]*) echo "That is not a LinkedIn token: nothing stored." >&2; exit 4 ;; esac
-case "$USER" in ''|*[!A-Za-z0-9._-]*) echo "Unsupported user name: nothing stored." >&2; exit 1 ;; esac
-printf 'add-generic-password -U -s linken-linkedin -a %s -w %s\n' "$USER" "$TOKEN" | "${LINKEN_SECURITY:-/usr/bin/security}" -i >/dev/null
+MODE="store"
+if [ "${1:-}" = "--read" ] && [ "$#" = 1 ]; then MODE="read"
+elif [ "$#" -ne 0 ]; then echo "Usage: linken-token [--read]" >&2; exit 2; fi
+
+OS="$(uname -s)"
+case "$OS" in Darwin|Linux) ;; *) echo "Linken supports macOS and Linux only." >&2; exit 1 ;; esac
+valid() { case "$1" in ''|*[!A-Za-z0-9._:+/=-]*) return 1 ;; esac; }
+
+if [ "$OS" = Darwin ]; then
+  SEC="${LINKEN_SECURITY:-/usr/bin/security}"
+  if [ "$MODE" = read ]; then
+    TOKEN="$("$SEC" find-generic-password -s linken-linkedin -w 2>/dev/null || true)"
+    valid "$TOKEN" || exit 4; printf '%s\n' "$TOKEN"; exit 0
+  fi
+  ASK='display dialog "Paste your LinkedIn access token. Linken keeps it in your Keychain as linken-linkedin." default answer "" with hidden answer with title "Linken" buttons {"Cancel", "Save"} default button "Save"'
+  TOKEN="$("${LINKEN_OSASCRIPT:-/usr/bin/osascript}" -e "$ASK" -e 'text returned of result' 2>/dev/null)" || { echo "Cancelled: nothing stored." >&2; exit 1; }
+  valid "$TOKEN" || { echo "That is not a LinkedIn token: nothing stored." >&2; exit 4; }
+  case "${USER:-}" in ''|*[!A-Za-z0-9._-]*) echo "Unsupported user name: nothing stored." >&2; exit 1 ;; esac
+  printf 'add-generic-password -U -s linken-linkedin -a %s -w %s\n' "$USER" "$TOKEN" | "$SEC" -i >/dev/null
+  echo "Stored. Ask Claude to call linken_status."; exit 0
+fi
+
+if [ -n "${XDG_CONFIG_HOME:-}" ]; then CFG="$XDG_CONFIG_HOME"
+elif [ -n "${HOME:-}" ]; then CFG="$HOME/.config"
+else CFG=""; fi
+DIR="$CFG/linken"; FILE="$DIR/token"
+no_links() { [ ! -L "$CFG" ] && [ ! -L "$DIR" ] && [ ! -L "$FILE" ]; }
+
+if [ "$MODE" = read ]; then
+  TOKEN=""
+  ST="${LINKEN_SECRET_TOOL:-$(command -v secret-tool 2>/dev/null || true)}"
+  [ -n "$ST" ] && TOKEN="$("$ST" lookup service linken-linkedin 2>/dev/null || true)"
+  if ! valid "$TOKEN" && [ -z "${LINKEN_SECRET_TOOL:-}" ]; then
+    TOKEN=""
+    case "$CFG" in /*) no_links && [ -d "$DIR" ] && [ -f "$FILE" ] && IFS= read -r TOKEN < "$FILE" || true ;; esac
+  fi
+  valid "$TOKEN" || exit 4; printf '%s\n' "$TOKEN"; exit 0
+fi
+
+if [ -n "${LINKEN_ZENITY:-}" ] || { [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && command -v zenity >/dev/null 2>&1; }; then
+  TOKEN="$("${LINKEN_ZENITY:-$(command -v zenity)}" --entry --hide-text --title="Linken" --text="Paste your LinkedIn access token. Linken keeps it locally as linken-linkedin." 2>/dev/null)" || { echo "Cancelled: nothing stored." >&2; exit 1; }
+elif [ -n "${LINKEN_KDIALOG:-}" ] || { [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && command -v kdialog >/dev/null 2>&1; }; then
+  TOKEN="$("${LINKEN_KDIALOG:-$(command -v kdialog)}" --title "Linken" --password "Paste your LinkedIn access token. Linken keeps it locally as linken-linkedin." 2>/dev/null)" || { echo "Cancelled: nothing stored." >&2; exit 1; }
+else
+  TTY="${LINKEN_TTY:-/dev/tty}"
+  [ -r "$TTY" ] || { echo "No GUI dialog or terminal available: nothing stored." >&2; exit 1; }
+  [ -c "$TTY" ] && printf 'Paste your LinkedIn access token (hidden): ' >"$TTY" 2>/dev/null || true
+  STTY="$(stty -g <"$TTY" 2>/dev/null || true)"
+  [ -n "$STTY" ] && { trap 'stty "$STTY" <"$TTY" 2>/dev/null || true' EXIT INT TERM; stty -echo <"$TTY" 2>/dev/null || true; }
+  IFS= read -r TOKEN <"$TTY" || { [ -n "$STTY" ] && printf '\n' >"$TTY" 2>/dev/null || true; echo "Cancelled: nothing stored." >&2; exit 1; }
+  [ -n "$STTY" ] && { stty "$STTY" <"$TTY" 2>/dev/null || true; trap - EXIT INT TERM; printf '\n' >"$TTY" 2>/dev/null || true; }
+fi
+
+valid "$TOKEN" || { echo "That is not a LinkedIn token: nothing stored." >&2; exit 4; }
+if [ -n "${LINKEN_SECRET_TOOL:-}" ]; then
+  printf '%s' "$TOKEN" | "$LINKEN_SECRET_TOOL" store --label=Linken service linken-linkedin >/dev/null
+elif ST="$(command -v secret-tool 2>/dev/null || true)" && [ -n "$ST" ] && printf '%s' "$TOKEN" | "$ST" store --label=Linken service linken-linkedin >/dev/null 2>&1; then
+  :
+else
+  case "$CFG" in /*) ;; *) echo "Unsupported config path: nothing stored." >&2; exit 1 ;; esac
+  no_links || { echo "Refusing symlink token path: nothing stored." >&2; exit 1; }
+  { [ ! -e "$DIR" ] || [ -d "$DIR" ]; } && { [ ! -e "$FILE" ] || [ -f "$FILE" ]; } || { echo "Invalid token path: nothing stored." >&2; exit 1; }
+  umask 077; mkdir -p "$DIR"; chmod 700 "$DIR"
+  TMP="$DIR/.token.tmp.$$"; [ ! -L "$TMP" ] || { echo "Refusing symlink temp file: nothing stored." >&2; exit 1; }
+  rm -f "$TMP"; printf '%s\n' "$TOKEN" > "$TMP"; chmod 600 "$TMP"; mv -f "$TMP" "$FILE"
+fi
 echo "Stored. Ask Claude to call linken_status."
