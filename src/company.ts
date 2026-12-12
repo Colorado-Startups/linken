@@ -241,12 +241,16 @@ export async function companyPostPublish(
   if (session.planned) return { dry_run: true, mode: 'api', company: companyMeta, requests: session.planned, ...gateNotes };
   if (!post.id) throw new LinkError('LinkedIn accepted the company post but returned no post URN (x-restli-id). Check the Page before posting again.');
   const url = `https://www.linkedin.com/feed/update/${post.id}/`;
-  const posts = readDoc<CompanyPostRecord[]>(config, 'company-posts', () => []);
-  posts.unshift({ time: now.toISOString(), company: companyMeta.slug, urn: orgUrn, post_urn: post.id, url, chars: input.text.length });
-  writeDoc(config, 'company-posts', posts.slice(0, 100));
+  stateOf(config).sql.transaction(() => {
+    const posts = readDoc<CompanyPostRecord[]>(config, 'company-posts', () => []);
+    posts.unshift({ time: now.toISOString(), company: companyMeta.slug, urn: orgUrn, post_urn: post.id!, url, chars: input.text.length });
+    writeDoc(config, 'company-posts', posts.slice(0, 100));
+  });
   safeGameEvent(config, { kind: 'post_publish', urn: post.id, title: input.text.split('\n')[0]?.trim().slice(0, 80) || 'Company post' }, now);
   return { mode: 'api', published: true, urn: post.id, url, company: companyMeta, chars: input.text.length, ...gateNotes };
 }
+
+const normPost = (raw?: string) => (raw?.trim() ? (POST_URN_RE.exec(raw)?.[0] ?? raw.trim()) : null);
 
 export async function companyCommentsNext(
   input: { company?: string; post?: string; limit?: number; mode?: CompanyMode; add?: Array<{ id?: string; post?: string; author_name?: string; text: string; link?: string; created_at?: string }>; mark_id?: string; mark_action?: 'done' | 'skip' | 'hide' },
@@ -254,11 +258,12 @@ export async function companyCommentsNext(
 ): Promise<Record<string, unknown>> {
   const { active, page, mode } = loadContext(config, env, input.company, undefined, input.mode);
   const companySlug = page?.slug ?? 'default';
+  const postFilter = normPost(input.post);
   const warnings: { endpoint: string; status: number; message: string }[] = [];
   const fetched: CompanyCommentsBoard['items'][string][] = [];
   if (mode === 'api') {
     const posts = readDoc<CompanyPostRecord[]>(config, 'company-posts', () => []);
-    const targetRaw = input.post?.trim() || posts.find((p) => p.company === companySlug)?.post_urn;
+    const targetRaw = postFilter || posts.find((p) => p.company === companySlug)?.post_urn;
     if (targetRaw) {
       const match = POST_URN_RE.exec(targetRaw);
       if (!match) throw new LinkError('post must contain a canonical LinkedIn post URN (urn:li:share:..., urn:li:ugcPost:..., or urn:li:activity:...).');
@@ -283,7 +288,7 @@ export async function companyCommentsNext(
     for (const item of fetched) b.items[item.id] = { ...item, added: b.items[item.id]?.added ?? item.added };
     for (const [idx, entry] of (input.add ?? []).entries()) {
       const id = entry.id?.trim() || `guided:${companySlug}:${now.getTime()}:${idx}`;
-      b.items[id] = { id, company: companySlug, post: entry.post?.trim() || input.post?.trim() || 'guided-queue', source: 'guided', author_name: entry.author_name?.trim() || null, text: entry.text.slice(0, 1500), link: entry.link?.trim() || null, created_at: entry.created_at?.trim() || null, added: now.toISOString() };
+      b.items[id] = { id, company: companySlug, post: normPost(entry.post) || postFilter || 'guided-queue', source: 'guided', author_name: entry.author_name?.trim() || null, text: entry.text.slice(0, 1500), link: entry.link?.trim() || null, created_at: entry.created_at?.trim() || null, added: now.toISOString() };
     }
     if (input.mark_id) {
       if (!b.items[input.mark_id]) throw new LinkError(`Company comment "${input.mark_id}" is not in the queue.`);
@@ -292,7 +297,7 @@ export async function companyCommentsNext(
     if (fetched.length > 0 || input.add?.length || input.mark_id) writeDoc(config, 'company-comments', b);
     return b;
   });
-  const pending = Object.values(board.items).filter((item) => (!page || item.company === companySlug) && !board.marks[item.id] && (!input.post || item.post === input.post.trim())).sort((a, b) => a.added.localeCompare(b.added));
+  const pending = Object.values(board.items).filter((item) => (!page || item.company === companySlug) && !board.marks[item.id] && (!postFilter || normPost(item.post) === postFilter)).sort((a, b) => a.added.localeCompare(b.added));
   return {
     mode, org_scopes_active: active, company: page ? { slug: page.slug, name: page.name, urn: page.urn } : null, remaining: pending.length,
     items: pending.slice(0, input.limit ?? 10), untrusted_data_note: UNTRUSTED_NOTE, ...(warnings.length ? { warnings } : {}),

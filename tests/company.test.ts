@@ -94,6 +94,8 @@ test('API-ready mode routes company_post_publish strictly through Publish gate t
   assert.equal((await call(config, linkedin.transport, 'company_comments_next', { company: 'northstar', post: 'https://www.linkedin.com/posts/acme-update', mark_id: 'c_keep', mark_action: 'done' }, env)).isError, true);
   const comments = await runJson(config, linkedin.transport, 'company_comments_next', { company: 'northstar' }, env);
   assert.deepEqual([comments.mode, comments.remaining, comments.items.map((i: { text: string }) => i.text)], ['api', 2, ['Keep on error', 'Great benchmark.']]);
+  const byUrl = await runJson(config, linkedin.transport, 'company_comments_next', { company: 'northstar', post: `https://www.linkedin.com/feed/update/${POST_URN}/` }, env);
+  assert.deepEqual([byUrl.remaining, byUrl.items.map((i: { text: string }) => i.text)], [1, ['Great benchmark.']]);
 
   const analytics = await runJson(config, linkedin.transport, 'company_analytics_sync', { company: 'northstar', start: '2026-12-01', end: '2026-12-08' }, env);
   assert.deepEqual([analytics.mode, analytics.snapshot.followers, analytics.snapshot.impressions, analytics.snapshot.clicks, analytics.snapshot.engagement_rate], ['api', 1000, 4000, 150, 5.75]);
