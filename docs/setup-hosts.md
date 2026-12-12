@@ -43,7 +43,7 @@ Per project security and privacy policy (`EXCLUDED_AI_PLATFORMS` in `src/hosts.t
 | `package.json` `name` | `@colorado-startups/linken` | Scoped npm package and `npx` entrypoint |
 | `package.json` `mcpName` | `io.github.Colorado-Startups/linken` | Proves npm package ownership to the Official MCP Registry |
 | `server.json` `$schema` | `https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json` | Declares npm `stdio` package (`@colorado-startups/linken`); deploy your own Worker for remote HTTP |
-| Root `SKILL.md` | `linken` | Canonical entrypoint linking all 7 workflow skills and 13+ hosts |
+| Root `SKILL.md` | `linken` | Canonical entrypoint linking all 8 workflow skills and 13+ hosts |
 
 ## Quick CLI Registration (Codex, Grok, Antigravity, Devin, OpenCode, Ollama)
 
@@ -77,12 +77,12 @@ For Claude Desktop, open **Customize -> Connectors -> Add custom connector** for
 
 ## Universal Bundle (`.mcpb` + Agent Plugins 1.0.0)
 
-Run `npm run bundle:plugin` (`node tools/build-plugin-bundle.ts dist`) to emit a self-contained universal bundle under `dist/` that packages the MCP server, 7 workflow skills, HUD, and connectors while stripping contributor `AGENTS.md` / `CLAUDE.md` rules:
+Run `npm run bundle:plugin` (`node tools/build-plugin-bundle.ts dist`) to emit a self-contained universal bundle under `dist/` that packages the MCP server, 8 workflow skills, HUD, and connectors while stripping contributor `AGENTS.md` / `CLAUDE.md` rules:
 
 | Artifact | Target Clients | Contents |
 | --- | --- | --- |
 | `dist/linken-v<ver>.mcpb` | Claude Desktop (one-click Extension) | `manifest.json` (v0.3), `icon.png`, `plugin/run.sh`, `src/`, `skills/` |
-| `dist/linken-plugin/` | Agent Plugins 1.0.0 (`plugin.json` + `mcp.json`), Claude, Cursor, Windsurf, Devin, Antigravity, Zed, OpenCode, Goose, Ollama, LM Studio, AnythingLLM, Copilot | `plugin.json`, `mcp.json`, `server.json`, `SKILL.md`, `.claude-plugin/`, `.cursor-plugin/`, all 7 `skills/` |
+| `dist/linken-plugin/` | Agent Plugins 1.0.0 (`plugin.json` + `mcp.json`), Claude, Cursor, Windsurf, Devin, Antigravity, Zed, OpenCode, Goose, Ollama, LM Studio, AnythingLLM, Copilot | `plugin.json`, `mcp.json`, `server.json`, `SKILL.md`, `.claude-plugin/`, `.cursor-plugin/`, all 8 `skills/` |
 
 ## Standard `mcpServers.linken` JSON (Claude, Grok, Antigravity, Devin, Cursor, Ollama, LM Studio, AnythingLLM, Copilot)
 

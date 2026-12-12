@@ -126,7 +126,7 @@ export function buildPluginBundle(
     name: 'linken',
     display_name: 'Linken',
     version: pkg.version,
-    description: 'LinkedIn MCP server, 7 workflow skills, and Lightbringer HUD behind your approval gate.',
+    description: 'LinkedIn MCP server, 8 workflow skills, and Lightbringer HUD behind your approval gate.',
     author: { name: 'Colorado Startups', url: 'https://github.com/Colorado-Startups' },
     repository: { type: 'git', url: 'https://github.com/Colorado-Startups/linken' },
     homepage: 'https://github.com/Colorado-Startups/linken',
