@@ -212,6 +212,8 @@ function linuxDisplayEnv(env) {
   for (const key of DISPLAY_ENV) {
     if (typeof env?.[key] === 'string' && env[key] !== '') out[key] = env[key];
   }
+  if (!out.LC_ALL && !out.LANG) out.LC_ALL = 'C.UTF-8';
+  if (out.WAYLAND_DISPLAY && !out.DISPLAY) out.XDG_SESSION_TYPE = 'wayland';
   return out;
 }
 

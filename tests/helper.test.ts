@@ -290,17 +290,18 @@ test('askHuman on Linux uses zenity --question --default-cancel or kdialog, neve
     cb(err, out);
   };
   const env = { DISPLAY: ':0', XAUTHORITY: '/tmp/.Xauth', HOME: '/home/u', LINKEDIN_ACCESS_TOKEN: TOKEN, SECRET: 'nope' };
-  assert.equal(await askHuman(['-e', 's', 'Body', 'Title'], fake('') as never, { platform: 'linux', env, hasFile: (p: string) => p === '/usr/bin/zenity' }), true);
+  assert.equal(await askHuman(['-e', 's', 'Café 🚀', 'Title'], fake('') as never, { platform: 'linux', env, hasFile: (p: string) => p === '/usr/bin/zenity' }), true);
   assert.deepEqual(calls[0], [
     '/usr/bin/zenity',
-    ['--question', '--default-cancel', '--no-markup', '--title', 'Title', '--text', 'Body', '--ok-label=Publish', '--cancel-label=Cancel', '--timeout=120'],
-    { env: { DISPLAY: ':0', XAUTHORITY: '/tmp/.Xauth', HOME: '/home/u' }, timeout: 130_000 },
+    ['--question', '--default-cancel', '--no-markup', '--title', 'Title', '--text', 'Café 🚀', '--ok-label=Publish', '--cancel-label=Cancel', '--timeout=120'],
+    { env: { DISPLAY: ':0', XAUTHORITY: '/tmp/.Xauth', HOME: '/home/u', LC_ALL: 'C.UTF-8' }, timeout: 130_000 },
   ]);
   assert.equal(await askHuman(['-e', 's', 'Body', 'Title'], fake('', new Error('cancel')) as never, { platform: 'linux', env, hasFile: (p: string) => p === '/usr/bin/zenity' }), false);
 
   const kOpt = { platform: 'linux', env: { WAYLAND_DISPLAY: 'wayland-0', LINKEDIN_ACCESS_TOKEN: TOKEN }, hasFile: (p: string) => p === '/usr/bin/kdialog' };
   assert.equal(await askHuman(['-e', 's', 'Body', 'Title'], fake('PUBLISH\n') as never, kOpt), true);
   assert.equal((calls[2][1] as string[])[2], '--inputbox');
+  assert.deepEqual((calls[2][2] as { env: Record<string, string> }).env, { WAYLAND_DISPLAY: 'wayland-0', LC_ALL: 'C.UTF-8', XDG_SESSION_TYPE: 'wayland' });
   assert.equal(await askHuman(['-e', 's', 'Body', 'Title'], fake('\n') as never, kOpt), false, 'Enter alone aborts');
 });
 
