@@ -12,7 +12,6 @@ export interface AllyRow { name?: string; position?: string; company?: string; s
 export interface InboxThreadRow { id: string; with?: string[]; title?: string; triage?: { risk?: string; cat?: string; move?: string } }
 export interface CommentGuidanceData { factCheck?: { signals?: string[] }; rebuttalStrategy?: { recommendedMove?: string; missionAngles?: string[] } }
 export interface CompassHudData { compass?: string[]; postLog?: { summary?: { posts: number; rareDrops: number }; entries?: Array<{ time: string; title: string; pillar: string; impressions: number; comments: number; reactions: number }> } }
-
 export const byId = (id: string): HTMLElement | null => document.getElementById(id);
 
 export function clearNode(node: Node | null | undefined): void {
@@ -84,13 +83,9 @@ export function setupViewTabs(): { activate: (target: string | null) => void } {
 }
 
 export function renderHeroHeader(game: GameHeaderState): void {
-  const hero = game.hero || {};
-  const hearts = game.hearts || { current: 5, max: 5 };
-  const golden = game.goldenHour || { active: false, minutesLeft: 0 };
-  const cadence = game.cadence || { beacons: 0, targetMin: 2, targetMax: 4, weeklyStreak: 0 };
+  const [hero, hearts, golden, cadence] = [game.hero || {}, game.hearts || { current: 5, max: 5 }, game.goldenHour || { active: false, minutesLeft: 0 }, game.cadence || { beacons: 0, targetMin: 2, targetMax: 4, weeklyStreak: 0 }];
 
-  const maxH = Math.max(1, Number(hearts.max ?? 5));
-  const curH = Math.max(0, Math.min(maxH, Number(hearts.current ?? 5)));
+  const maxH = Math.max(1, Number(hearts.max ?? 5)), curH = Math.max(0, Math.min(maxH, Number(hearts.current ?? 5)));
   const heartIcons = `${'\u2665'.repeat(curH)}${'\u2661'.repeat(maxH - curH)}`;
 
   const titleEl = byId('heroTitleBadge');

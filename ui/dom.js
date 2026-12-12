@@ -76,13 +76,9 @@ export function setupViewTabs()                                                {
 }
 
 export function renderHeroHeader(game                 )       {
-  const hero = game.hero || {};
-  const hearts = game.hearts || { current: 5, max: 5 };
-  const golden = game.goldenHour || { active: false, minutesLeft: 0 };
-  const cadence = game.cadence || { beacons: 0, targetMin: 2, targetMax: 4, weeklyStreak: 0 };
+  const [hero, hearts, golden, cadence] = [game.hero || {}, game.hearts || { current: 5, max: 5 }, game.goldenHour || { active: false, minutesLeft: 0 }, game.cadence || { beacons: 0, targetMin: 2, targetMax: 4, weeklyStreak: 0 }];
 
-  const maxH = Math.max(1, Number(hearts.max ?? 5));
-  const curH = Math.max(0, Math.min(maxH, Number(hearts.current ?? 5)));
+  const maxH = Math.max(1, Number(hearts.max ?? 5)), curH = Math.max(0, Math.min(maxH, Number(hearts.current ?? 5)));
   const heartIcons = `${'\u2665'.repeat(curH)}${'\u2661'.repeat(maxH - curH)}`;
 
   const titleEl = byId('heroTitleBadge');

@@ -3,6 +3,7 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import { extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { analyticsSync, POST_METRICS, type PostMetric } from './analytics.ts';
@@ -310,6 +311,9 @@ function handleGameAct(body: Record<string, unknown>, config: Config): Record<st
 }
 
 const LOCAL_ORIGIN = /^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/i;
+const LOCAL_HOST = /^(?:127\.0\.0\.1|localhost)(?::\d+)?$/i;
+const SNAP_INT = new Set(['followers', 'impressions', 'clicks', 'reactions', 'comments', 'shares']);
+const SNAP_STR = new Set(['period', 'note']);
 
 const reqStr = (b: Record<string, unknown>, k: string, msg?: string): string => { if (typeof b[k] !== 'string' || !b[k].trim()) throw new LinkError(msg ?? `${k} is required.`, 400); return b[k].trim(); };
 const optStr = (b: Record<string, unknown>, k: string): string | undefined => typeof b[k] === 'string' && b[k].trim() ? b[k].trim() : undefined;
@@ -318,6 +322,18 @@ const reqEnum = <T extends string>(val: unknown, allowed: readonly T[], label: s
 const optMode = (b: Record<string, unknown>): CompanyMode | undefined => b.mode !== undefined ? reqEnum(b.mode, ['guided', 'api'], 'mode') : undefined;
 const clampInt = (raw: unknown, min: number, max: number, fallback: number): number => { if (raw === null || raw === undefined || raw === '') return fallback; const n = Number(raw); return Number.isInteger(n) ? Math.max(min, Math.min(max, n)) : fallback; };
 const validCsrf = (header: string | string[] | undefined, expected: string): boolean => { if (typeof header !== 'string') return false; const [a, b] = [Buffer.from(header), Buffer.from(expected)]; return a.length === b.length && timingSafeEqual(a, b); };
+const parseSnapshot = (raw: unknown): Parameters<typeof companyAnalyticsSync>[0]['snapshot'] => {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new LinkError('snapshot must be an object.', 400);
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (SNAP_INT.has(k)) { if (typeof v !== 'number' || !Number.isInteger(v) || v < 0) throw new LinkError(`snapshot.${k} must be a non-negative integer.`, 400); }
+    else if (k === 'engagement_rate') { if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 100) throw new LinkError('snapshot.engagement_rate must be 0 to 100.', 400); }
+    else if (SNAP_STR.has(k)) { if (typeof v !== 'string') throw new LinkError(`snapshot.${k} must be a string.`, 400); }
+    else throw new LinkError(`Unknown snapshot field "${k}".`, 400);
+    out[k] = typeof v === 'string' ? v.slice(0, 200) : v;
+  }
+  return out as Parameters<typeof companyAnalyticsSync>[0]['snapshot'];
+};
 
 /** Handles POST HUD API requests, enforcing loopback Origin, Sec-Fetch-Site, CSRF token, and JSON Content-Type. */
 async function handlePostApi(pathname: string, req: IncomingMessage, res: ServerResponse, ctx: UiContext): Promise<boolean> {
@@ -353,9 +369,8 @@ async function handlePostApi(pathname: string, req: IncomingMessage, res: Server
     '/api/groups/mark': () => groupsMark({ group: reqStr(b, 'group'), mode: reqEnum(b.mode, ['request', 'member'], 'mode'), url: optStr(b, 'url'), action: reqEnum(b.action, ['approved', 'declined', 'removed', 'kept', 'skipped', 'warning'], 'action'), note: optStr(b, 'note') }, config, env),
     '/api/analytics/sync': () => {
       refuseToken(env);
-      if (b.company !== undefined || b.urn !== undefined || b.snapshot !== undefined) {
-        const snapshot = b.snapshot && typeof b.snapshot === 'object' && !Array.isArray(b.snapshot) ? (b.snapshot as Parameters<typeof companyAnalyticsSync>[0]['snapshot']) : undefined;
-        return companyAnalyticsSync({ company: optStr(b, 'company'), urn: optStr(b, 'urn'), post: optStr(b, 'post'), start: optStr(b, 'start'), end: optStr(b, 'end'), mode: optMode(b), snapshot }, config, transport, env);
+      if (b.company !== undefined || b.urn !== undefined || b.snapshot !== undefined || b.mode !== undefined) {
+        return companyAnalyticsSync({ company: optStr(b, 'company'), urn: optStr(b, 'urn'), post: optStr(b, 'post'), start: optStr(b, 'start'), end: optStr(b, 'end'), mode: optMode(b), snapshot: b.snapshot !== undefined ? parseSnapshot(b.snapshot) : undefined }, config, transport, env);
       }
       const metrics = Array.isArray(b.metrics) ? b.metrics.filter((m): m is PostMetric => typeof m === 'string' && (POST_METRICS as readonly string[]).includes(m)) : undefined;
       return analyticsSync({ post: optStr(b, 'post'), metrics, aggregation: b.aggregation !== undefined ? reqEnum(b.aggregation, ['TOTAL', 'DAILY'], 'aggregation') : undefined, start: optStr(b, 'start'), end: optStr(b, 'end'), title: optStr(b, 'title'), pillar: optStr(b, 'pillar'), includeFollowers: optBool(b, 'includeFollowers'), includeConnections: optBool(b, 'includeConnections'), recordOutcome: optBool(b, 'recordOutcome') }, config, transport);
@@ -369,7 +384,8 @@ async function handlePostApi(pathname: string, req: IncomingMessage, res: Server
     '/api/company/publish': () => {
       refuseToken(env);
       const input = { text: reqStr(b, 'text', 'Post text is required.'), company: optStr(b, 'company'), urn: optStr(b, 'urn'), media: optStr(b, 'media'), mediaUrn: optStr(b, 'mediaUrn'), title: optStr(b, 'title'), mode: optMode(b) };
-      return companyPostPublish(input, config, transport, env, { beforePublish: async (inp) => { refuseWhileHalted(env, config); return runGates(config.gates, `${config.gatePrefix}company_post_publish`, inp, env); } });
+      const mediaStat = config.mediaStat ?? ((p: string) => stat(p).then((s) => (s.isFile() ? { size: s.size } : null), () => null));
+      return companyPostPublish(input, config, transport, env, { mediaStat, beforePublish: async (inp) => { refuseWhileHalted(env, config); return runGates(config.gates, `${config.gatePrefix}company_post_publish`, inp, env); } });
     },
   };
   const handler = Object.hasOwn(routes, pathname) ? routes[pathname] : undefined;
@@ -380,6 +396,7 @@ async function handlePostApi(pathname: string, req: IncomingMessage, res: Server
 
 /** Handles one HTTP request for the local HUD server. */
 async function handleRequest(req: IncomingMessage, res: ServerResponse, ctx: UiContext): Promise<void> {
+  if (!req.headers.host || !LOCAL_HOST.test(req.headers.host)) throw new LinkError('Forbidden invalid Host header.', 403);
   const { config, env, roots, storedAt, csrfToken } = ctx;
   const { pathname, searchParams } = new URL(req.url ?? '/', 'http://127.0.0.1');
   if (req.method === 'GET') {

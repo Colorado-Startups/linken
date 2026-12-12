@@ -4,13 +4,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { request as httpRequest } from 'node:http';
 import { join } from 'node:path';
 import { writeInbox } from '../src/inbox.ts';
 import { repliesAdd } from '../src/replies.ts';
 import { stateOf } from '../src/state.ts';
 import { startUiServer } from '../src/ui.ts';
 import { parseCountInput } from '../ui/dom.js';
-import { assertMode, fakeLinkedIn, liveConfig, POST_URN, reply } from './fake-linkedin.ts';
+import { assertMode, fakeLinkedIn, liveConfig, mediaFile, POST_URN, reply } from './fake-linkedin.ts';
 
 test('UI HUD serves HTML under strict CSP, enforces asset traversal boundaries, and runs post/comment analyzers', async () => {
   const config = liveConfig();
@@ -240,17 +241,11 @@ test('UI HUD serves HTML under strict CSP, enforces asset traversal boundaries, 
     });
     assert.equal(badActionRes.status, 400);
 
-    for (const [label, hdrs] of [
-      ['missing csrf', { 'content-type': 'application/json' }],
-      ['bad csrf', { 'content-type': 'application/json', 'x-linken-csrf': 'wrong-token' }],
-      ['cross-origin', { ...postHeaders, origin: 'https://evil.example' }],
-      ['cross-site', { ...postHeaders, 'sec-fetch-site': 'cross-site' }],
-    ] as const) {
-      const blocked = await fetch(`${srv.url}/api/game/act`, {
-        method: 'POST', headers: hdrs, body: JSON.stringify({ action: 'spar_win' }),
-      });
-      assert.equal(blocked.status, 403, `expected 403 for ${label}`);
+    for (const hdrs of [{ 'content-type': 'application/json' }, { 'content-type': 'application/json', 'x-linken-csrf': 'bad' }, { ...postHeaders, origin: 'https://evil.example' }, { ...postHeaders, 'sec-fetch-site': 'cross-site' }]) {
+      assert.equal((await fetch(`${srv.url}/api/game/act`, { method: 'POST', headers: hdrs, body: JSON.stringify({ action: 'spar_win' }) })).status, 403);
     }
+    const badHost = await new Promise<number>((ok) => httpRequest(`${srv.url}/api/state`, { headers: { host: 'evil.example:4173' } }, (r) => ok(r.statusCode ?? 0)).end());
+    assert.equal(badHost, 403);
 
     const wrongTypeRes = await fetch(`${srv.url}/api/game/act`, {
       method: 'POST', headers: { 'content-type': 'text/plain', 'x-linken-csrf': csrf },
@@ -398,25 +393,15 @@ test('UI HUD helper-gated GET/POST routes and publish gate enforce transport and
     const hdr = await csrfHdr(srv.url);
     const getOk = async (p: string) => { const r = await fetch(`${srv.url}${p}`); assert.equal(r.status, 200, p); return r.json() as Promise<Record<string, unknown>>; };
     const postOk = async (p: string, b: unknown) => { const r = await fetch(`${srv.url}${p}`, { method: 'POST', headers: hdr, body: JSON.stringify(b) }); assert.equal(r.status, 200, p); return r.json() as Promise<Record<string, unknown>>; };
-
     const replies = await getOk('/api/replies') as { waiting: number; items: Array<{ id: string }> };
-    assert.equal(replies.waiting, 1);
-    assert.equal((await getOk('/api/inbox')).waiting, 1);
-    assert.equal((await getOk('/api/connections')).loaded, false);
-    assert.equal((await getOk('/api/company')).configured, true);
-    assert.ok(Array.isArray((await getOk('/api/groups')).groups));
-    assert.ok('outcomes' in (await getOk('/api/analytics')));
-
-    assert.equal((await postOk('/api/replies/mark', { id: replies.items[0].id, action: 'done' })).marked, 'done');
-    assert.equal((await postOk('/api/inbox/mark', { thread: 'thr-1', action: 'done' })).marked, 'done');
-    assert.equal((await postOk('/api/groups/check', { group: 'builders', mode: 'request', headline: 'Robotics lead', location: 'Colorado' })).verdict, 'APPROVE');
-    assert.equal((await postOk('/api/groups/mark', { group: 'builders', mode: 'request', action: 'approved' })).marked, 'approved');
-    assert.equal((await postOk('/api/company/analyze', { company: 'northstar', text: 'Local-first check on 3 cells.' })).org_scopes_active, true);
-    assert.equal((await postOk('/api/company/comments', { company: 'northstar', mode: 'guided', add: [{ id: 'c1', text: 'Good data' }] })).remaining, 1);
-    assert.equal((await postOk('/api/analytics/sync', { includeFollowers: true })).scope, 'member');
+    assert.deepEqual([replies.waiting, (await getOk('/api/inbox')).waiting, (await getOk('/api/connections')).loaded, (await getOk('/api/company')).configured], [1, 1, false, true]);
+    assert.ok(Array.isArray((await getOk('/api/groups')).groups) && 'outcomes' in (await getOk('/api/analytics')));
+    assert.deepEqual([(await postOk('/api/replies/mark', { id: replies.items[0].id, action: 'done' })).marked, (await postOk('/api/inbox/mark', { thread: 'thr-1', action: 'done' })).marked, (await postOk('/api/groups/check', { group: 'builders', mode: 'request', headline: 'Robotics lead', location: 'Colorado' })).verdict, (await postOk('/api/groups/mark', { group: 'builders', mode: 'request', action: 'approved' })).marked], ['done', 'done', 'APPROVE', 'approved']);
+    assert.deepEqual([(await postOk('/api/company/analyze', { company: 'northstar', text: 'Local-first check on 3 cells.' })).org_scopes_active, (await postOk('/api/company/comments', { company: 'northstar', mode: 'guided', add: [{ id: 'c1', text: 'Good data' }] })).remaining, (await postOk('/api/analytics/sync', { includeFollowers: true })).scope, (await postOk('/api/analytics/sync', { mode: 'guided' })).mode], [true, 1, 'member', 'guided']);
+    assert.equal((await fetch(`${srv.url}/api/analytics/sync`, { method: 'POST', headers: hdr, body: JSON.stringify({ snapshot: { followers: '1,200' } }) })).status, 400);
     assert.equal((await postOk('/api/publish', { text: 'Live post through transport gate.' })).urn, POST_URN);
-    assert.equal((await postOk('/api/company/publish', { company: 'northstar', mode: 'api', text: 'Live company post through transport gate.' })).published, true);
-    assert.ok(fake.calls.some((c) => c.method === 'POST' && c.url.includes('/rest/posts')));
+    assert.equal((await postOk('/api/company/publish', { company: 'northstar', mode: 'api', text: 'Company post with attachment.', media: mediaFile('launch.png') })).published, true);
+    assert.ok(fake.calls.some((c) => c.method === 'PUT' && c.url.includes('/dms-uploads/')) && fake.calls.some((c) => c.method === 'POST' && c.url.includes('/rest/posts')));
     assert.equal((await postOk('/api/connections/rate', { action: 'warning', note: 'Slow down' })).halted, true);
     assert.equal((await fetch(`${srv.url}/api/publish`, { method: 'POST', headers: hdr, body: JSON.stringify({ text: 'Halted' }) })).status, 400);
   } finally { await srv.close(); }
