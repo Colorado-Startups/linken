@@ -123,7 +123,7 @@ function safeRead<T>(work: () => T, fallback: T): T {
   }
 }
 
-/** Lists allowed asset URLs under `roots` (`meshy/*.png`, `video/*.mp4`, optional `.glb`). */
+/** Lists allowed asset URLs under `roots` (`art/*.webp`, `meshy/*.webp`, `video/*.mp4`, optional `.glb`). */
 function listAssets(roots: string[]): { png: string[]; video: string[]; glb: string[] } {
   const out = { png: [] as string[], video: [] as string[], glb: [] as string[] };
   const walk = (root: string, dir: string) => {

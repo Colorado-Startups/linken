@@ -46,7 +46,7 @@ import { appendOutcomeLedger } from './ui-rpg.ts';
 
 const Tier = z.enum(['PROTECTED', 'KEEP', 'REVIEW', 'REMOVE']);
 
-const VERSION = '1.4.4';
+const VERSION = '1.5.0';
 /** The carousel template beside src/, where a clone, the plugin and a packaged install all keep it. */
 const CAROUSEL_TEMPLATE = fileURLToPath(new URL('../templates/carousel.html', import.meta.url));
 // Sent at initialize, so a client that defers tools (Claude Code tool search) knows when to load these.

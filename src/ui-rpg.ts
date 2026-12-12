@@ -44,11 +44,11 @@ export interface PostLogState {
 
 const DEFAULT_PILLARS = ['Build Proof', 'Customer Wins', 'Triage Field Notes', 'Craft & Benchmarks', 'Open Questions'];
 const BOSSES: Record<TrollArchetypeId, { name: string; portrait: string; title: string; hint: string }> = {
-  spam_bot: { name: 'Link-Drop Goblin', portrait: 'boss-goblin.png', title: 'Hoarder of the Link Pile', hint: 'Mute and archive: never feed it a public reply.' },
-  bad_faith_bait: { name: 'Rage-Bait Ogre', portrait: 'boss-ogre.png', title: 'Brute of the Bad-Faith Swamp', hint: 'It starves on calm. One dry sentence, no handles.' },
-  skeptic_claim: { name: 'Well-Actually Golem', portrait: 'boss-golem.png', title: 'Keeper of Footnotes', hint: 'Crack it with one primary source and a genuine question.' },
-  drive_by_cynic: { name: 'Fake-Stat Phantom', portrait: 'boss-phantom.png', title: 'Weaver of Unsourced Numbers', hint: 'Ask for the source. Phantoms vanish when named.' },
-  allied_signal: { name: 'Rogue Ally Scout', portrait: 'boss-ally.png', title: 'Friend in Deep Cover', hint: 'Amplify fast: reward genuine signal inside the Golden Hour.' },
+  spam_bot: { name: 'Link-Drop Goblin', portrait: 'boss-goblin.webp', title: 'Hoarder of the Link Pile', hint: 'Mute and archive: never feed it a public reply.' },
+  bad_faith_bait: { name: 'Rage-Bait Ogre', portrait: 'boss-ogre.webp', title: 'Brute of the Bad-Faith Swamp', hint: 'It starves on calm. One dry sentence, no handles.' },
+  skeptic_claim: { name: 'Well-Actually Golem', portrait: 'boss-golem.webp', title: 'Keeper of Footnotes', hint: 'Crack it with one primary source and a genuine question.' },
+  drive_by_cynic: { name: 'Fake-Stat Phantom', portrait: 'boss-phantom.webp', title: 'Weaver of Unsourced Numbers', hint: 'Ask for the source. Phantoms vanish when named.' },
+  allied_signal: { name: 'Rogue Ally Scout', portrait: 'boss-ally.webp', title: 'Friend in Deep Cover', hint: 'Amplify fast: reward genuine signal inside the Golden Hour.' },
 };
 
 const ARCHETYPES: Record<string, { id: TrollArchetypeId }> = {

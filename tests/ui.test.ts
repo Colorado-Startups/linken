@@ -51,13 +51,13 @@ test('UI HUD serves HTML under strict CSP, enforces asset traversal boundaries, 
       assert.ok((sRes.headers.get('content-type') ?? '').startsWith(expectType));
     }
 
-    const artRes = await fetch(`${srv.url}/assets/art/hero-linken.png`);
+    const artRes = await fetch(`${srv.url}/assets/art/hero-linken.webp`);
     assert.equal(artRes.status, 200);
-    assert.equal(artRes.headers.get('content-type'), 'image/png');
+    assert.equal(artRes.headers.get('content-type'), 'image/webp');
 
-    const imgRes = await fetch(`${srv.url}/assets/meshy/island.png`);
+    const imgRes = await fetch(`${srv.url}/assets/meshy/island.webp`);
     assert.equal(imgRes.status, 200);
-    assert.equal(imgRes.headers.get('content-type'), 'image/png');
+    assert.equal(imgRes.headers.get('content-type'), 'image/webp');
 
     const vidRes = await fetch(`${srv.url}/assets/video/title.mp4`);
     assert.equal(vidRes.status, 200);
@@ -80,7 +80,7 @@ test('UI HUD serves HTML under strict CSP, enforces asset traversal boundaries, 
     assert.ok(state.health.voice.chars > 10);
     assert.equal(state.health.dryRun, false);
     assert.ok(state.health.apiVersion.length >= 4);
-    assert.ok(state.assets.png.includes('/assets/meshy/island.png'));
+    assert.ok(state.assets.png.includes('/assets/meshy/island.webp'));
     assert.ok(state.assets.video.includes('/assets/video/title.mp4'));
 
     const postRehearsal = await fetch(`${srv.url}/api/practice-dispatch`, {
@@ -300,9 +300,9 @@ test('all ui/*.{html,css,js} files enforce zero HTML sinks, strict CSP, and zero
   assert.ok(textareaMatch && !textareaMatch[1].includes('\\n'), 'default #postText must use real newlines');
   const mapSrc = readFileSync(new URL('../ui/map.js', import.meta.url), 'utf8');
   assert.match(mapSrc, /rotX\s*=\s*Math\.max/);
-  assert.match(mapSrc, /\/assets\/art\/realm-banner\.png/);
-  assert.match(mapSrc, /\/assets\/meshy\/island\.png/);
-  assert.match(mapSrc, /\/assets\/meshy\/orb\.png/);
+  assert.match(mapSrc, /\/assets\/art\/realm-banner\.webp/);
+  assert.match(mapSrc, /\/assets\/meshy\/island\.webp/);
+  assert.match(mapSrc, /\/assets\/meshy\/orb\.webp/);
   const cssSrc = readFileSync(new URL('../ui/game.css', import.meta.url), 'utf8');
   assert.match(cssSrc, /minmax\(0,\s*1fr\)/);
   assert.match(cssSrc, /overflow-x:\s*clip/);

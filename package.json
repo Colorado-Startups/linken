@@ -1,7 +1,7 @@
 {
   "name": "@colorado-startups/linken",
   "mcpName": "io.github.Colorado-Startups/linken",
-  "version": "1.4.4",
+  "version": "1.5.0",
   "description": "A local MCP server that publishes to LinkedIn as the signed-in member, through LinkedIn's official REST API.",
   "license": "Apache-2.0",
   "publishConfig": {
@@ -29,7 +29,7 @@
   ],
   "scripts": {
     "start": "node src/server.ts",
-    "sample": "node tools/sample-export.mjs",
+    "sample": "node tools/sample-export.ts",
     "build:npm": "node tools/build-npm.ts",
     "build:ui": "node tools/build-ui.ts",
     "prepare": "node tools/build-npm.ts",

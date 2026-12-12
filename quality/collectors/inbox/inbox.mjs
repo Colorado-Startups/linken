@@ -2,7 +2,7 @@
 // Inbox tab: Linken's own collector. It loads the fictional sample export, reads the waiting threads, marks one done
 // and plans one reply as a dry run, and checks the promises: every answer flags the quoted text as untrusted, a mark
 // takes a thread off the list, and a dry-run reply copies and opens nothing. Every row comes from
-// tools/sample-export.mjs: no member data. Targets: targets/inbox.json.
+// tools/sample-export.ts: no member data. Targets: targets/inbox.json.
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -21,7 +21,7 @@ export async function collect({ root }) {
   try {
     const src = (file) => import(pathToFileURL(join(root, 'src', file)).href);
     const [{ archiveLoad }, { inboxNext, inboxMark, replyOpen }, { configFrom }] = await Promise.all(['archive.ts', 'inbox.ts', 'core.ts'].map(src));
-    execFileSync(process.execPath, [join(root, 'tools/sample-export.mjs'), join(work, 'sample')], { stdio: 'pipe' });
+    execFileSync(process.execPath, [join(root, 'tools/sample-export.ts'), join(work, 'sample')], { stdio: 'pipe' });
     const env = { LINKEN_HOME: join(work, 'home'), LINKEN_DRY_RUN: '1', LINKEN_HALT_FILE: join(work, 'halt') };
     const config = configFrom(env);
     const loadStart = performance.now();
