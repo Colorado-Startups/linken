@@ -12,7 +12,7 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 
 test('CLI supports --version and --help and rejects unknown subcommands', async () => {
   const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { version: string; bin: Record<string, string> };
-  assert.equal(pkg.bin.linken, './src/cli.ts');
+  assert.equal(pkg.bin.linken, './dist/cli.js');
   assert.equal(readPackageVersion(), pkg.version);
 
   const out: string[] = [];

@@ -42,7 +42,7 @@ Per project security and privacy policy (`EXCLUDED_AI_PLATFORMS` in `src/hosts.t
 | --- | --- | --- |
 | `package.json` `name` | `@colorado-startups/linken` | Scoped npm package and `npx` entrypoint |
 | `package.json` `mcpName` | `io.github.Colorado-Startups/linken` | Proves npm package ownership to the Official MCP Registry |
-| `server.json` `$schema` | `https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json` | Declares npm `stdio` package + remote `streamable-http` endpoint |
+| `server.json` `$schema` | `https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json` | Declares npm `stdio` package (`@colorado-startups/linken`); deploy your own Worker for remote HTTP |
 | Root `SKILL.md` | `linken` | Canonical entrypoint linking all 7 workflow skills and 13+ hosts |
 
 ## Quick CLI Registration (Codex, Grok, Antigravity, Devin, OpenCode, Ollama)

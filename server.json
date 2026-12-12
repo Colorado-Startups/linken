@@ -40,11 +40,5 @@
         }
       ]
     }
-  ],
-  "remotes": [
-    {
-      "type": "streamable-http",
-      "url": "https://linken.example.com/mcp"
-    }
   ]
 }

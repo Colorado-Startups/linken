@@ -22,9 +22,11 @@ test('root Agent Plugins 1.0.0 and Cursor manifests declare Linken MCP server an
   assert.match(readFileSync(join(REPO, 'CLAUDE.md'), 'utf8'), /^@CONTRIBUTING\.md/);
   assert.equal(pkg.name, '@colorado-startups/linken');
   assert.equal(pkg.mcpName, 'io.github.Colorado-Startups/linken');
+  assert.equal(pkg.private, undefined, 'package.json must be publishable to npm');
+  assert.equal(pkg.publishConfig?.access, 'public');
   assert.equal(pkg.version, '1.4.4');
   assert.equal(pkg.engines.node, '>=26');
-  assert.equal(pkg.bin.linken, './src/cli.ts');
+  assert.equal(pkg.bin.linken, './dist/cli.js');
   assert.equal(plugin.$schema, 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json');
   assert.equal(plugin.name, 'linken');
   assert.equal(plugin.version, pkg.version);
@@ -130,7 +132,7 @@ test('Official MCP Registry server.json and root SKILL.md match package.json and
     name: string;
     version: string;
     packages: Array<{ registryType: string; identifier: string; version: string; transport: { type: string } }>;
-    remotes: Array<{ type: string; url: string }>;
+    remotes?: unknown;
   };
 
   assert.equal(srv.$schema, 'https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json');
@@ -140,8 +142,7 @@ test('Official MCP Registry server.json and root SKILL.md match package.json and
   assert.equal(srv.packages[0]?.identifier, pkg.name);
   assert.equal(srv.packages[0]?.version, pkg.version);
   assert.equal(srv.packages[0]?.transport?.type, 'stdio');
-  assert.equal(srv.remotes[0]?.type, 'streamable-http');
-  assert.match(srv.remotes[0]?.url ?? '', /^https:\/\//);
+  assert.equal(srv.remotes, undefined);
 
   const rootSkill = readFileSync(join(REPO, 'SKILL.md'), 'utf8');
   assert.match(rootSkill, /^---\nname: linken\ndescription: .{41,}\n---/s);
