@@ -1,16 +1,16 @@
-# Linken `v1.5.0`: The Lightbringer's Realm
+# Linken `v1.5.1`: The Lightbringer's Realm
 
 <p align="center"><img src="ui/assets/art/hero-linken.png" alt="Linken hero character in stitched cobalt tunic, cap, and leather gauntlets" width="320"></p>
 
-Host-agnostic LinkedIn MCP server (`35` tools, `8` skills) and local sunlit game HUD (`linken ui`) for 13+ AI platforms including Claude, OpenAI/Codex, xAI/Grok, Antigravity, Copilot, Devin, Cursor, Windsurf, Zed, OpenCode, Goose, Ollama, and LM Studio. Nothing publishes until you click Publish in your own approval dialog.
+Host-agnostic LinkedIn MCP server (`38` tools, `8` skills) and local sunlit game HUD (`linken ui`) for 13+ AI platforms including Claude, OpenAI/Codex, xAI/Grok, Antigravity, Copilot, Devin, Cursor, Windsurf, Zed, OpenCode, Goose, Ollama, and LM Studio. Nothing publishes until you click Publish in your own approval dialog.
 
-| Beacon Forge | Troll Arena | Bridge of Allies | Inbox Dungeon | Codex & Radar |
+| Beacon Forge | Troll Arena | Bridge of Allies | Inbox & Notifications | Codex & Radar |
 | --- | --- | --- | --- | --- |
-| Score human wit, dryness, and mission fit before your click | 5-boss sparring arena with trap detection and witty replies | Rank dormant export allies with zero scraping | Triage threads (`R/S/X/D`) with spam traps and combo XP | 6 Top Voice pillars, 6 guides, daily quests, and 13+ host setup |
+| Score human wit, dryness, and mission fit before your click | 5-boss sparring arena with trap detection and witty replies | Rank dormant export allies with zero scraping | Triage inbox (`R/S/X/D`) and Notifications Watch (`+10 XP` done) | 6 Top Voice pillars, 6 guides, daily quests, and 13+ host setup |
 
 ```mermaid
 flowchart LR
-  H["13+ AI Hosts (Claude, OpenAI, xAI, Antigravity, Copilot, Devin, Cursor, Windsurf, Zed, OpenCode, Goose, Ollama, LM Studio)"] -->|stdio or /mcp OAuth| S["Linken v1.5.0 (35 MCP tools + 3D Diorama HUD)"]
+  H["13+ AI Hosts (Claude, OpenAI, xAI, Antigravity, Copilot, Devin, Cursor, Windsurf, Zed, OpenCode, Goose, Ollama, LM Studio)"] -->|stdio or /mcp OAuth| S["Linken v1.5.1 (38 MCP tools + 3D Diorama HUD)"]
   S -->|LINKEN_GATES + auto-XP| G["Gates + Lightbringer's Realm Engine"]
   G -->|LINKEN_HELPER_CMD| K["Trusted Helper + Keychain / Secret Service"]
   K -->|Publish dialog = yes| L["LinkedIn REST API"]
