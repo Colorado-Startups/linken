@@ -57,17 +57,22 @@ test('notifications MCP tools classify, deduplicate, rank priority, and award +1
 
     const markDone = json(await call(config, transport, 'notifications_mark', { id: items[0].id, action: 'done', note: 'Replied' }));
     assert.deepEqual([markDone.marked, markDone.xp_awarded, markDone.remaining, markDone.completed], ['done', 10, 9, 1], label);
+    // Relative time drift on recapture must not reopen or re-reward a completed alert.
+    const relOne = json(await call(config, transport, 'notifications_add', { items: [{ kind: 'reaction', actor: 'Zoe', text: 'Zoe liked your post', url: 'https://www.linkedin.com/feed/update/urn:li:share:199/', date: '1 hour ago' }] }));
+    assert.equal(json(await call(config, transport, 'notifications_mark', { id: relOne.items[0].id, action: 'done' })).xp_awarded, 10, label);
+    const relTwo = json(await call(config, transport, 'notifications_add', { items: [{ kind: 'reaction', actor: 'Zoe', text: 'Zoe liked your post', url: 'https://www.linkedin.com/feed/update/urn:li:share:199/', date: '2 hours ago' }] }));
+    assert.deepEqual([relTwo.added, relTwo.deduplicated, relTwo.items[0].status], [0, 1, 'done'], label);
     assert.equal(json(await call(config, transport, 'notifications_mark', { id: items[0].id, action: 'done' })).xp_awarded, 0, label);
     assert.equal(json(await call(config, transport, 'notifications_mark', { id: items[1].id, action: 'skipped' })).xp_awarded, 0, label);
     assert.equal(json(await call(config, transport, 'notifications_mark', { id: items[2].id, action: 'snoozed', note: 'Tomorrow' })).xp_awarded, 0, label);
 
     const doneView = json(await call(config, transport, 'notifications_next', { status: 'done' }));
-    assert.deepEqual([doneView.count, doneView.summary.done, doneView.summary.skipped, doneView.summary.snoozed, doneView.summary.pending, doneView.summary.cleared_today], [1, 1, 1, 1, 7, 1], label);
+    assert.deepEqual([doneView.count, doneView.summary.done, doneView.summary.skipped, doneView.summary.snoozed, doneView.summary.pending, doneView.summary.cleared_today], [2, 2, 1, 1, 7, 2], label);
     assert.ok(doneView.summary.streak_days >= 1, label);
 
     const game = json(await call(config, transport, 'game_state'));
-    assert.deepEqual([game.hero.xp, game.stats.fellowship, game.recentEvents[0].kind], [10, 10, 'notification_cleared'], label);
-    assert.equal(game.quests.find((q: { id: string }) => q.id === 'daily_engage')?.progress, 1, label);
+    assert.deepEqual([game.hero.xp, game.stats.fellowship, game.recentEvents[0].kind], [20, 20, 'notification_cleared'], label);
+    assert.equal(game.quests.find((q: { id: string }) => q.id === 'daily_engage')?.progress, 2, label);
     assert.equal((await call(config, transport, 'notifications_mark', { id: 'ntf_missing', action: 'done' })).isError, true);
     assert.equal((await call(config, transport, 'notifications_add', { items: Array.from({ length: 26 }, (_, i) => ({ kind: 'other', text: `Item ${i}` })) })).isError, true);
     assert.equal((await call(config, transport, 'notifications_next', {}, { LINKEDIN_ACCESS_TOKEN: 'secret' })).isError, true);

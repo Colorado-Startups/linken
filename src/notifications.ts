@@ -82,7 +82,7 @@ const isoOrNull = (raw?: string | null): string | null => { const s = raw?.trim(
 const normalizeDate = (raw?: string): string | null => { const s = raw?.trim(); return !s ? null : (isoOrNull(s) ?? s.slice(0, 80)); };
 const isUniqueAlertUrl = (url: string): boolean => /[?&](?:commentUrn|replyUrn)=/i.test(url) || /\/notifications\//i.test(url);
 const dedupeKeyFor = (kind: NotificationKind, actor: string | null, text: string, url: string | null, date: string | null): string =>
-  url && isUniqueAlertUrl(url) ? `url:${url}` : `${url ? `url:${url}` : 'txt'}|${kind}|${normPart(actor)}|${normPart(text)}|${normPart(date)}`;
+  url && isUniqueAlertUrl(url) ? `url:${url}` : `${url ? `url:${url}` : 'txt'}|${kind}|${normPart(actor)}|${normPart(text)}|${normPart(isoOrNull(date))}`;
 
 function readBoard(config: StateConfig): NotificationsBoard {
   const raw = readDoc<Partial<NotificationsBoard>>(config, DOC_KEY, () => ({ seq: 0, items: {} }));
