@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Compiles src/**/*.ts -> dist/**/*.js using Node 26 stripTypeScriptTypes for npm publishing (node_modules forbids .ts).
-import { chmodSync, copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -40,7 +40,11 @@ export function buildNpm(srcDir: string = SRC_DIR, outDir: string = OUT_DIR): { 
       }
     }
   };
-  rmSync(outDir, { recursive: true, force: true });
+  if (existsSync(outDir)) {
+    for (const ent of readdirSync(outDir)) {
+      if (ent !== 'linken-plugin' && !ent.endsWith('.mcpb')) rmSync(join(outDir, ent), { recursive: true, force: true });
+    }
+  }
   mkdirSync(outDir, { recursive: true });
   walk(srcDir, '');
   return { jsFiles, staticFiles };

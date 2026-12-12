@@ -15,8 +15,8 @@
     "linken": "./dist/cli.js"
   },
   "files": [
-    "dist/**/*.js",
-    "dist/**/*.json",
+    "dist/*.js",
+    "dist/*.json",
     "rules/rater.default.json",
     "skills",
     "templates",
@@ -31,6 +31,7 @@
     "start": "node src/server.ts",
     "sample": "node tools/sample-export.mjs",
     "build:npm": "node tools/build-npm.ts",
+    "prepare": "node tools/build-npm.ts",
     "prepack": "node tools/build-npm.ts",
     "bundle:plugin": "node tools/build-plugin-bundle.ts dist",
     "test": "node --test \"tests/*.test.ts\" && node --test \"tests/solo/*.test.ts\""

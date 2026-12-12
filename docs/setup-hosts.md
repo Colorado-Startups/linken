@@ -73,7 +73,7 @@ ollmcp mcp add --transport http linken https://linken.example.com/mcp
 ollmcp mcp add linken -- npx -y @colorado-startups/linken
 ```
 
-For Claude Desktop, open **Customize -> Connectors -> Add custom connector** for remote OAuth, drag `linken-v*.mcpb` into **Settings -> Extensions**, or run `/plugin install linken --marketplace Colorado-Startups/linken` in Claude Code / Cowork. Open the local Linken 3D Studio HUD anytime with `npx linken ui` (`http://127.0.0.1:4173`).
+For Claude Desktop, open **Customize -> Connectors -> Add custom connector** for remote OAuth, drag `linken-v*.mcpb` into **Settings -> Extensions**, or run `/plugin install linken --marketplace Colorado-Startups/linken` in Claude Code / Cowork. Open the local Linken 3D Studio HUD anytime from a checkout with `node src/cli.ts ui` (or `npx -y @colorado-startups/linken ui`, `http://127.0.0.1:4173`).
 
 ## Universal Bundle (`.mcpb` + Agent Plugins 1.0.0)
 

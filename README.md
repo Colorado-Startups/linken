@@ -21,7 +21,7 @@ flowchart LR
 | Step | Command |
 | --- | --- |
 | 1 | `npm run sample` |
-| 2 | `npx linken ui` (sunlit Lightbringer's Realm HUD) or add via [docs/setup-hosts.md](docs/setup-hosts.md) |
+| 2 | `node src/cli.ts ui` (sunlit Lightbringer's Realm HUD) or add via [docs/setup-hosts.md](docs/setup-hosts.md) |
 | 3 | Call `archive_load` on `~/.linken-sample`, then `game_state`, `game_topvoice`, and `connections_summary` |
 
 ## Install
@@ -32,7 +32,7 @@ macOS or Linux with Node 26 or newer (`./install.sh` installs to `~/.local` with
 | --- | --- |
 | 1 | `git clone https://github.com/Colorado-Startups/linken && cd linken && npm ci && ./install.sh` |
 | 2 | Create a LinkedIn app on a Page you administer, add its 2 products, generate a token, then run `linken-token`: [docs/setup.md](docs/setup.md) |
-| 3 | Connect `npx linken` (or `/abs/path/src/cli.ts`) in your MCP host and ask it to call `linken_status` |
+| 3 | Connect `npx -y @colorado-startups/linken` (or `/abs/path/src/cli.ts`) in your MCP host and ask it to call `linken_status` |
 
 | Learned the hard way | Do |
 | --- | --- |
