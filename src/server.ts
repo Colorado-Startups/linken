@@ -39,6 +39,7 @@ import { commentCreate } from './comments.ts';
 import { hostStoredAt, hostTransport } from './host.ts';
 import { helperTransport, linkStatus, osStoredAt, refuseToken, type StoredAt } from './linkedin.ts';
 import { publishPost } from './publish.ts';
+import { registerNotificationTools } from './notifications.ts';
 import { repliesAdd, repliesMark, repliesNext, repliesSync } from './replies.ts';
 import { filesOf } from './state.ts';
 import { auditProfileCoherence, computeTopVoiceRadar } from './topvoice.ts';
@@ -582,6 +583,7 @@ export function buildServer(config: Config, options: { transport?: Transport; en
     },
     mediaStat: config.mediaStat ?? nodeMediaStat,
   });
+  registerNotificationTools({ ...deps, run, schemaOf });
   options.skills?.attach(server);
   return server;
 }
