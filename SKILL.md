@@ -5,7 +5,7 @@ description: Publish, reply, triage inbox, clean up connections, grow allies, st
 
 # Linken: LinkedIn MCP Entrypoint
 
-Linken exposes 35 MCP tools, 8 workflow skills, and the Lightbringer's Realm HUD (`npx linken ui`) over standard stdio (`npx -y @colorado-startups/linken`) and remote Streamable HTTP (`server.json` -> `io.github.Colorado-Startups/linken`). Every post, comment, and media upload waits for your explicit click in the approval dialog.
+Linken exposes 38 MCP tools, 8 workflow skills, and the Lightbringer's Realm HUD (`npx linken ui`) over standard stdio (`npx -y @colorado-startups/linken`) and remote Streamable HTTP (`server.json` -> `io.github.Colorado-Startups/linken`). Every post, comment, and media upload waits for your explicit click in the approval dialog.
 
 ```mermaid
 flowchart LR

@@ -2,8 +2,8 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.Colorado-Startups/linken",
   "title": "Linken",
-  "description": "LinkedIn MCP server: 35 tools, 8 workflow skills, 13+ AI hosts behind your human Publish gate.",
-  "version": "1.5.0",
+  "description": "LinkedIn MCP server: 38 tools, 8 workflow skills, 13+ AI hosts behind your human Publish gate.",
+  "version": "1.5.1",
   "repository": {
     "url": "https://github.com/Colorado-Startups/linken",
     "source": "github"
@@ -14,7 +14,7 @@
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "@colorado-startups/linken",
-      "version": "1.5.0",
+      "version": "1.5.1",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"
