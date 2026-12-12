@@ -10,7 +10,7 @@ import { writeInbox } from '../src/inbox.ts';
 import { repliesAdd } from '../src/replies.ts';
 import { startUiServer } from '../src/ui.ts';
 import {
-  classifyEntity, computeDraftMeter, formatGoldenHour, formatPublishOutcome, isTypingTarget, resolveInboxShortcut,
+  classifyEntity, computeDraftMeter, formatGoldenHour, formatPublishOutcome, isTypingTarget, resolveInboxShortcut, shouldHandleInboxKey,
 } from '../ui/adventure1.js';
 import { fakeLinkedIn, liveConfig, POST_URN, reply } from './fake-linkedin.ts';
 
@@ -40,6 +40,8 @@ test('Adventure 1 pure helpers score drafts, format Golden Hour, guard R/S/X/D t
   assert.equal(isTypingTarget({ tagName: 'DIV', isContentEditable: true }), true);
   assert.equal(isTypingTarget({ tagName: 'BODY', isContentEditable: false }), false);
   assert.equal(isTypingTarget(null), false);
+  assert.equal(shouldHandleInboxKey({ repeat: true, target: { tagName: 'BODY' } }), false);
+  assert.equal(shouldHandleInboxKey({ repeat: false, target: { tagName: 'BODY' } }), true);
 
   assert.deepEqual(resolveInboxShortcut('R'), { action: 'reply' });
   assert.deepEqual(resolveInboxShortcut('s'), { action: 'skip', apiAction: 'skip' });
@@ -91,5 +93,9 @@ test('Adventure 1 HUD endpoints serve /adventure1.js and execute Elf/Troll triag
     assert.equal(((await (await fetch(`${srv.url}/api/replies/mark`, { method: 'POST', headers: hdr, body: JSON.stringify({ id: rList.items[0].id, action: 'done' }) })).json()) as { marked: string }).marked, 'done');
     assert.equal(((await (await fetch(`${srv.url}/api/inbox/mark`, { method: 'POST', headers: hdr, body: JSON.stringify({ thread: 'thr-adv1', action: 'spam' }) })).json()) as { marked: string }).marked, 'spam');
     assert.equal(((await (await fetch(`${srv.url}/api/publish`, { method: 'POST', headers: hdr, body: JSON.stringify({ text: 'Shipped Adventure 1 HUD.' }) })).json()) as { urn: string }).urn, POST_URN);
+    assert.equal(((await (await fetch(`${srv.url}/api/connections`)).json()) as { halted: boolean }).halted, false);
+    assert.equal(((await (await fetch(`${srv.url}/api/connections/rate`, { method: 'POST', headers: hdr, body: JSON.stringify({ action: 'warning', note: 'Halt before import' }) })).json()) as { halted: boolean }).halted, true);
+    assert.equal(((await (await fetch(`${srv.url}/api/connections`)).json()) as { halted: boolean }).halted, true);
+    assert.equal(((await (await fetch(`${srv.url}/api/state`)).json()) as { summary: { halted: boolean } }).summary.halted, true);
   } finally { await srv.close(); }
 });

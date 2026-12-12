@@ -48,6 +48,10 @@ export function isTypingTarget(target         )          {
   return ['INPUT', 'TEXTAREA', 'SELECT'].includes(typeof t.tagName === 'string' ? t.tagName.toUpperCase() : '') || t.isContentEditable === true;
 }
 
+/** Returns true when a keydown event may trigger an Inbox triage shortcut (blocks repeat, modifiers, and text inputs). */
+export const shouldHandleInboxKey = (e                                                                                                )          =>
+  !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && !isTypingTarget(e.target);
+
 /** Maps R/S/X/D keystrokes to inbox triage actions. */
 export function resolveInboxShortcut(key        )                                                                                              {
   const map                                                                                                       = {
@@ -83,7 +87,7 @@ const renderQueueCard = (title        , badgeText        , level            , bo
 /** Wires Adventure 1 Personal Profile interactive workflows into the HUD DOM. */
 export function createAdventure1(deps                )                                                                                                                                                    {
   let inboxQueue                     = [];
-  let [inboxIdx, halted, combo] = [0, false, 1];
+  let [inboxIdx, halted, combo, publishing, inboxBusy, connOffset] = [0, false, 1, false, false, 0];
   let goldenData                                                                    = {};
   let goldenTick                                        = null;
 
@@ -98,7 +102,7 @@ export function createAdventure1(deps                )                          
     const [box, prev] = [byId('forgeLiveMeter'), byId('forgePreviewCard')];
     if (box) { clearNode(box); box.appendChild(renderScoreRow(`Virality (${m.band})`, m.score, m.score >= 75 ? 'emerald' : 'gold')); }
     if (prev) { clearNode(prev); prev.append(el('div', { className: 'panel-head' }, el('strong', { textContent: m.previewHook || 'Write a sharp hook line...' }), el('span', { className: badgeClass(m.hookFitsFold ? 'ok' : 'warn'), textContent: `Hook ${m.hookChars}/140` })), el('div', { className: 'muted', textContent: m.previewBody || (m.pillarMatch ? 'Pillar match active.' : 'Add goal keyword for pillar match.') })); }
-    if (pubBtn) pubBtn.disabled = !(Boolean(gateCheck?.checked) && (postEl?.value.trim().length ?? 0) > 0 && !halted);
+    if (pubBtn) pubBtn.disabled = publishing || !(Boolean(gateCheck?.checked) && (postEl?.value.trim().length ?? 0) > 0 && !halted);
   };
 
   const paintGoldenHour = ()       => {
@@ -129,11 +133,14 @@ export function createAdventure1(deps                )                          
 
   const runInboxAction = async (action                          )                => {
     const cur = inboxQueue[inboxIdx];
-    if (!cur) return;
-    combo = action === 'skip' ? 1 : Math.min(5, combo + 1);
-    const cb = byId('comboBadge');
-    if (cb) cb.textContent = `Combo ${combo}x`;
-    await act('/api/inbox/mark', { thread: cur.id, action }, 'inboxStatus', action === 'spam' ? 'hit' : 'chime', action !== 'skip' ? '+15 XP Inbox!' : undefined, loadInboxQueue);
+    if (!cur || inboxBusy) return;
+    inboxBusy = true;
+    try {
+      combo = action === 'skip' ? 1 : Math.min(5, combo + 1);
+      const cb = byId('comboBadge');
+      if (cb) cb.textContent = `Combo ${combo}x`;
+      await act('/api/inbox/mark', { thread: cur.id, action }, 'inboxStatus', action === 'spam' ? 'hit' : 'chime', action !== 'skip' ? '+15 XP Inbox!' : undefined, loadInboxQueue);
+    } finally { inboxBusy = false; }
   };
 
   const renderInboxQueue = ()       => {
@@ -175,17 +182,29 @@ export function createAdventure1(deps                )                          
     const [box, guard] = [byId('connRateList'), byId('connGuardBadge')];
     if (!box) return;
     try {
-      const res = await getJson                                                                                                               ('/api/connections?limit=6');
-      halted = Boolean(res.summary?.halted);
+      const limit = 6;
+      const res = await getJson                                                                                                                                                 (`/api/connections?limit=${limit}&offset=${connOffset}`);
+      halted = Boolean(res.halted ?? res.summary?.halted);
       if (guard) { guard.textContent = halted ? 'HALTED - Writes Locked' : `Halt Guard: Safe (${res.summary?.today?.done ?? 0}/${res.summary?.today?.cap ?? 25} today)`; guard.className = badgeClass(halted ? 'danger' : 'ok'); }
       updateDraftPreview();
       clearNode(box);
-      const rows = res.rows ?? [];
-      if (!res.loaded || rows.length === 0) { box.appendChild(el('div', { className: 'muted', textContent: res.loaded ? 'All loaded connections rated.' : 'Load Connections.csv to rate Elves & Trolls.' })); return; }
+      const [rows, total] = [res.rows ?? [], Number(res.total ?? 0)];
+      if (!res.loaded || rows.length === 0) {
+        if (connOffset > 0 && res.loaded) { connOffset = Math.max(0, connOffset - limit); await renderConnectionsQueue(); return; }
+        box.appendChild(el('div', { className: 'muted', textContent: res.loaded ? 'All loaded connections rated.' : 'Load Connections.csv to rate Elves & Trolls.' })); return;
+      }
       for (const r of rows) {
         const ent = classifyEntity(`${r.position ?? ''} ${r.reason ?? ''}`, undefined, r.tier);
         const btn = (lbl        , action                               , note        , cls = 'btn-secondary') => el('button', { className: cls, type: 'button', textContent: lbl, disabled: halted && action !== 'skipped', onClick: () => void act('/api/connections/rate', { url: r.url, action, note }, 'connStatus', action === 'keep' ? 'chest' : 'chime', '+10 XP Steward!', renderConnectionsQueue) });
         box.appendChild(renderQueueCard(r.name, `${ent.label} (${r.tier ?? 'UNRATED'})`, ent.level, `${[r.position, r.company].filter(Boolean).join(' @ ') || 'Connection'} | ${r.reason ?? 'review'}`, [btn('Elf Keep', 'keep', 'elf:high', 'btn-primary'), btn('Troll Remove', 'remove', 'troll:prune', 'btn-danger'), btn('Skip', 'skipped', 'skip')]));
+      }
+      if (total > limit) {
+        const [page, pages] = [Math.floor(connOffset / limit) + 1, Math.ceil(total / limit)];
+        box.appendChild(el('div', { className: 'btn-row' },
+          el('button', { className: 'btn-secondary', type: 'button', textContent: 'Prev', disabled: connOffset <= 0, onClick: () => { connOffset = Math.max(0, connOffset - limit); void renderConnectionsQueue(); } }),
+          el('span', { className: 'muted', textContent: `Page ${page}/${pages} (${total})` }),
+          el('button', { className: 'btn-secondary', type: 'button', textContent: 'Next', disabled: connOffset + limit >= total, onClick: () => { connOffset += limit; void renderConnectionsQueue(); } }),
+        ));
       }
     } catch (err) { showUiError('connStatus', err); }
   };
@@ -206,12 +225,14 @@ export function createAdventure1(deps                )                          
     byId('publishGateCheck')?.addEventListener('change', updateDraftPreview);
     byId('publishPostBtn')?.addEventListener('click', async () => {
       const [gate, postEl, visEl, status] = [byId('publishGateCheck')                           , byId('postText')                              , byId('postVisibility')                            , byId('publishStatus')];
-      if (!gate?.checked || !postEl?.value.trim()) return;
+      if (publishing || halted || !gate?.checked || !postEl?.value.trim()) return;
+      publishing = true; updateDraftPreview();
       try {
         const out = formatPublishOutcome(await postJson                                                                                     ('/api/publish', { text: postEl.value, visibility: visEl?.value === 'CONNECTIONS' ? 'CONNECTIONS' : 'PUBLIC' }));
         if (status) { clearNode(status); status.className = badgeClass(out.tone); status.appendChild(document.createTextNode(out.text)); if (out.url) status.appendChild(el('a', { href: out.url, target: '_blank', rel: 'noopener noreferrer', textContent: ' Open Post' })); }
-        gate.checked = false; updateDraftPreview(); deps.audio.playChime('chest'); deps.refreshAll().catch(() => {});
+        gate.checked = false; deps.audio.playChime('chest'); deps.refreshAll().catch(() => {});
       } catch (err) { if (status) status.className = badgeClass('danger'); showUiError('publishStatus', err); }
+      finally { publishing = false; updateDraftPreview(); }
     });
     byId('repliesRefreshBtn')?.addEventListener('click', () => void renderRepliesQueue());
     byId('connHaltBtn')?.addEventListener('click', () => void act('/api/connections/rate', { action: 'warning', note: 'Manual Halt Guard activated in HUD' }, 'connStatus', 'warn', 'HALT ACTIVE', renderConnectionsQueue));
@@ -231,7 +252,7 @@ export function createAdventure1(deps                )                          
       } catch (err) { showUiError('auditResult', err); }
     });
     window.addEventListener('keydown', (e) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || isTypingTarget(e.target)) return;
+      if (!shouldHandleInboxKey(e)) return;
       const panel = document.querySelector('[data-tab-panel="dungeon"]');
       if (!panel || panel.classList.contains('hidden')) return;
       const sc = resolveInboxShortcut(e.key);

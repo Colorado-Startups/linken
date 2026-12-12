@@ -10,7 +10,7 @@ import { analyticsSync, POST_METRICS, type PostMetric } from './analytics.ts';
 import { analyzeCommentRebuttal, analyzePostDraft, loadMissionProfile } from './analyze.ts';
 import { commentCreate } from './comments.ts';
 import { companyAnalyticsSync, companyCommentsNext, companyDraftAnalyze, companyList, companyPostPublish, type CompanyMode } from './company.ts';
-import { connectionsList, connectionsMark, connectionsSummary, refuseWhileHalted } from './connections.ts';
+import { connectionsList, connectionsMark, connectionsSummary, isHalted, refuseWhileHalted } from './connections.ts';
 import { LinkError, type Config, type Transport } from './core.ts';
 import type { Desk } from './desk.ts';
 import {
@@ -205,7 +205,8 @@ async function runPracticeRehearsal(body: Record<string, unknown>, config: Confi
 /** Collects read-only HUD state from local Linken stores. */
 async function collectHudState(config: Config, env: Env, roots: string[], storedAt: StoredAt) {
   refuseToken(env);
-  const summary = safeRead(() => ({ loaded: true, ...connectionsSummary(config, env) }), { loaded: false });
+  const halted = isHalted(env, config);
+  const summary = safeRead(() => ({ loaded: true, ...connectionsSummary(config, env) }), { loaded: false, halted });
   const inbox = safeRead(() => inboxNext({ limit: 8 }, config), { waiting: 0, untrusted: '', threads: [] });
   const replies = safeRead(() => repliesNext({ limit: 8 }, config), { waiting: 0, items: [] });
   const allies = safeRead(() => peopleSuggest({ limit: 8 }, config, env), { totalEligible: 0, limit: 8, suggestions: [] });
@@ -416,7 +417,10 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse, ctx: UiC
     if (pathname === '/api/game/radar') return sendJson(res, 200, computeTopVoiceRadar(config));
     if (pathname === '/api/replies') return sendJson(res, 200, safeRead(() => repliesNext({ limit: clampInt(searchParams.get('limit'), 1, 100, 20) }, config), { waiting: 0, untrusted: '', items: [] }));
     if (pathname === '/api/inbox') return sendJson(res, 200, safeRead(() => inboxNext({ limit: clampInt(searchParams.get('limit'), 1, 100, 20) }, config), { waiting: 0, untrusted: '', threads: [] }));
-    if (pathname === '/api/connections') return sendJson(res, 200, safeRead(() => ({ loaded: true, summary: connectionsSummary(config, env), ...connectionsList({ tier: searchParams.get('tier') || undefined, reason: searchParams.get('reason') || undefined, limit: clampInt(searchParams.get('limit'), 1, 100, 20), offset: clampInt(searchParams.get('offset'), 0, 100_000, 0) }, config) }), { loaded: false, total: 0, rows: [] }));
+    if (pathname === '/api/connections') {
+      const halted = isHalted(env, config);
+      return sendJson(res, 200, safeRead(() => ({ loaded: true, halted, summary: connectionsSummary(config, env), ...connectionsList({ tier: searchParams.get('tier') || undefined, reason: searchParams.get('reason') || undefined, limit: clampInt(searchParams.get('limit'), 1, 100, 20), offset: clampInt(searchParams.get('offset'), 0, 100_000, 0) }, config) }), { loaded: false, halted, total: 0, rows: [] }));
+    }
     if (pathname === '/api/company') return sendJson(res, 200, companyList(config, env));
     if (pathname === '/api/groups') return sendJson(res, 200, groupsList(config, env));
     if (pathname === '/api/analytics') return sendJson(res, 200, { snapshot: readDoc<Record<string, unknown>>(config, 'analytics-snapshot', () => ({})), outcomes: readOutcomeLedger(config), companyAnalytics: readDoc<Record<string, unknown>>(config, 'company-analytics', () => ({})) });
