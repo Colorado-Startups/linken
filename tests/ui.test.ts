@@ -39,6 +39,7 @@ test('UI HUD serves HTML under strict CSP, enforces asset traversal boundaries, 
       ['/api.js', 'application/javascript'],
       ['/dom.js', 'application/javascript'],
       ['/map.js', 'application/javascript'],
+      ['/adventure1.js', 'application/javascript'],
       ['/game.js', 'application/javascript'],
       ['/audio.js', 'application/javascript'],
     ]) {
@@ -269,6 +270,7 @@ test('all ui/*.{html,css,js} files enforce zero HTML sinks, strict CSP, and zero
   assert.ok(files.includes('api.js'));
   assert.ok(files.includes('dom.js'));
   assert.ok(files.includes('map.js'));
+  assert.ok(files.includes('adventure1.js'));
   assert.ok(files.includes('game.js'));
   assert.ok(files.includes('audio.js'));
   for (const name of files) {
@@ -318,10 +320,11 @@ test('all ui/*.{html,css,js} files enforce zero HTML sinks, strict CSP, and zero
   assert.match(mapSrc, /m\.trap \? 1 : 0/);
   assert.match(mapSrc, /disabled = disabled/);
   const gameSrc = readFileSync(new URL('../ui/game.js', import.meta.url), 'utf8');
+  const adv1Src = readFileSync(new URL('../ui/adventure1.js', import.meta.url), 'utf8');
   assert.match(gameSrc, /if \(settled\) return/);
   assert.match(gameSrc, /m\.trap \? 1 : 0/);
   assert.match(gameSrc, /Promise\.allSettled/);
-  assert.match(gameSrc, /data-tab-panel="dungeon"/);
+  assert.match(adv1Src, /data-tab-panel="dungeon"/);
   assert.match(gameSrc, /h\.stdioConfig \|\| h\.remoteConfig/);
   assert.match(gameSrc, /LINKEN_HELPER_CMD/);
   assert.match(gameSrc, /getJson\('\/api\/post-log'\)/);
