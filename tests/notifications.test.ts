@@ -42,21 +42,33 @@ test('notifications MCP tools classify, deduplicate, rank priority, and award +1
     const dupes = json(await call(config, transport, 'notifications_add', { items: [
       { kind: 'reaction', actor: 'Sam', text: 'Sam liked your post', url: 'https://www.linkedin.com/feed/update/urn:li:share:101' },
       { kind: 'mention', actor: 'Kai', text: '  @owner mentioned you in a robotics thread? ', date: '2026-12-12T09:00:00.000Z' },
-      { kind: 'comment', actor: 'Ada', text: 'Edited preview', url: 'https://www.linkedin.com/feed/update/urn:li:share:102/?commentUrn=1&trk=alert' },
+      { kind: 'comment', actor: 'Ada', text: 'Curious how this handles offline queues?', url: 'https://www.linkedin.com/feed/update/urn:li:share:102/?commentUrn=1&trk=alert' },
     ] }));
     assert.deepEqual([dupes.added, dupes.deduplicated], [0, 3], label);
+    // Distinct actors/texts sharing a commentUrn or /notifications/ batch URL must NOT collide (#280).
+    const shared = json(await call(config, transport, 'notifications_add', { items: [
+      { kind: 'comment', actor: 'Avery', text: 'Avery liked your comment', url: 'https://www.linkedin.com/feed/update/urn:li:share:102/?commentUrn=1' },
+      { kind: 'comment', actor: 'Morgan', text: 'Morgan liked your comment', url: 'https://www.linkedin.com/feed/update/urn:li:share:102/?commentUrn=1' },
+      { kind: 'reaction', actor: 'Lee', text: 'Lee liked your post', url: 'https://www.linkedin.com/notifications/' },
+      { kind: 'reaction', actor: 'Sam', text: 'Sam congratulated you', url: 'https://www.linkedin.com/notifications/' },
+    ] }));
+    assert.deepEqual([shared.added, shared.deduplicated], [4, 0], label);
+    // Individual alert permalinks (/notifications/<id>) still dedupe by normalized alert URL cleanly.
+    const alertOne = json(await call(config, transport, 'notifications_add', { items: [{ kind: 'mention', actor: 'Nia', text: 'Nia mentioned you', url: 'https://www.linkedin.com/notifications/alert_99/?trk=email' }] }));
+    const alertTwo = json(await call(config, transport, 'notifications_add', { items: [{ kind: 'mention', actor: 'Nia', text: 'Nia mentioned you (updated)', url: 'https://www.linkedin.com/notifications/alert_99' }] }));
+    assert.deepEqual([alertOne.added, alertTwo.added, alertTwo.deduplicated], [1, 0, 1], label);
 
     const ranked = json(await call(config, transport, 'notifications_next', { limit: 20 }));
     const items = ranked.items as Array<{ id: string; kind: string; signal: string }>;
-    assert.deepEqual([ranked.count, items[0].kind, items[0].signal, items.at(-1)!.signal], [10, 'mention', 'elf', 'noise'], label);
+    assert.deepEqual([ranked.count, items[0].kind, items[0].signal, items.at(-1)!.signal], [15, 'mention', 'elf', 'noise'], label);
     assert.equal(items.find((i) => i.signal === 'troll')?.kind, 'comment', label);
     assert.ok(items.findIndex((i) => i.kind === 'group') < items.findIndex((i) => i.kind === 'reaction'), label);
     assert.ok(items.findIndex((i) => i.kind === 'company') < items.findIndex((i) => i.kind === 'repost'), label);
-    assert.deepEqual([ranked.summary.pending, ranked.summary.by_kind.comment], [10, 2], label);
-    assert.equal(json(await call(config, transport, 'notifications_next', { kind: 'comment', status: 'pending' })).count, 2, label);
+    assert.deepEqual([ranked.summary.pending, ranked.summary.by_kind.comment], [15, 4], label);
+    assert.equal(json(await call(config, transport, 'notifications_next', { kind: 'comment', status: 'pending' })).count, 4, label);
 
     const markDone = json(await call(config, transport, 'notifications_mark', { id: items[0].id, action: 'done', note: 'Replied' }));
-    assert.deepEqual([markDone.marked, markDone.xp_awarded, markDone.remaining, markDone.completed], ['done', 10, 9, 1], label);
+    assert.deepEqual([markDone.marked, markDone.xp_awarded, markDone.remaining, markDone.completed], ['done', 10, 14, 1], label);
     // Relative time drift on recapture must not reopen or re-reward a completed alert.
     const relOne = json(await call(config, transport, 'notifications_add', { items: [{ kind: 'reaction', actor: 'Zoe', text: 'Zoe liked your post', url: 'https://www.linkedin.com/feed/update/urn:li:share:199/', date: '1 hour ago' }] }));
     assert.equal(json(await call(config, transport, 'notifications_mark', { id: relOne.items[0].id, action: 'done' })).xp_awarded, 10, label);
@@ -67,7 +79,7 @@ test('notifications MCP tools classify, deduplicate, rank priority, and award +1
     assert.equal(json(await call(config, transport, 'notifications_mark', { id: items[2].id, action: 'snoozed', note: 'Tomorrow' })).xp_awarded, 0, label);
 
     const doneView = json(await call(config, transport, 'notifications_next', { status: 'done' }));
-    assert.deepEqual([doneView.count, doneView.summary.done, doneView.summary.skipped, doneView.summary.snoozed, doneView.summary.pending, doneView.summary.cleared_today], [2, 2, 1, 1, 7, 2], label);
+    assert.deepEqual([doneView.count, doneView.summary.done, doneView.summary.skipped, doneView.summary.snoozed, doneView.summary.pending, doneView.summary.cleared_today], [2, 2, 1, 1, 12, 2], label);
     assert.ok(doneView.summary.streak_days >= 1, label);
 
     const game = json(await call(config, transport, 'game_state'));
@@ -112,7 +124,7 @@ test('HUD /api/notifications* endpoints enforce CSRF/Origin/Host gates and drive
   const srv = await startUiServer({ config: liveConfig(), env: { PATH: process.env.PATH, HOME: process.env.HOME }, port: 0, storedAt: async () => null });
   try {
     const html = await (await fetch(`${srv.url}/`)).text();
-    for (const id of ['notificationsWatchPanel', 'notifPasteInput', 'notifAddBtn', 'notifBatchBtn', 'notifRemainingBadge', 'notifFilterRow', 'notifQueueList']) {
+    for (const id of ['notificationsWatchPanel', 'notifPasteInput', 'notifAddBtn', 'notifBatchBtn', 'notifRemainingBadge', 'notifFilterRow', 'notifQueueList', 'notifPrevBtn', 'notifNextBtn', 'notifPageInfo']) {
       assert.ok(html.includes(`id="${id}"`), `index.html missing #${id}`);
     }
     const csrf = html.match(/<meta\s+name="linken-csrf"\s+content="([^"]+)"/i)?.[1] ?? '';
@@ -126,10 +138,15 @@ test('HUD /api/notifications* endpoints enforce CSRF/Origin/Host gates and drive
       body: JSON.stringify({ items: [{ kind: 'mention', actor: 'Devon', text: 'Devon mentioned you in a local test thread', url: 'https://www.linkedin.com/feed/update/test-1/?utm_medium=copy' }, { kind: 'reaction', actor: 'Pat', text: 'Pat liked your post' }] }),
     })).json() as { added: number; pending: number };
     assert.deepEqual([added.added, added.pending], [2, 2]);
-    const listRes = await (await fetch(`${srv.url}/api/notifications?status=pending`)).json() as { items: Array<{ id: string; kind: string }>; summary: { pending: number } };
-    assert.deepEqual([listRes.summary.pending, listRes.items[0].kind], [2, 'mention']);
+    const listRes = await (await fetch(`${srv.url}/api/notifications?status=pending`)).json() as { items: Array<{ id: string; kind: string }>; summary: { pending: number }; nextOffset: number | null };
+    assert.deepEqual([listRes.summary.pending, listRes.items[0].kind, listRes.nextOffset], [2, 'mention', null]);
+    const page21 = await (await fetch(`${srv.url}/api/notifications/add`, { method: 'POST', headers: hdr, body: JSON.stringify({ items: Array.from({ length: 21 }, (_, i) => ({ kind: 'mention', actor: `User ${i}`, text: `User ${i} mentioned you in thread ${i}` })) }) })).json() as { pending: number };
+    assert.equal(page21.pending, 23);
+    const p1 = await (await fetch(`${srv.url}/api/notifications?status=pending&kind=mention&limit=20&offset=0`)).json() as { count: number; offset: number; nextOffset: number | null; items: Array<{ id: string }> };
+    const p2 = await (await fetch(`${srv.url}/api/notifications?status=pending&kind=mention&limit=20&offset=20`)).json() as { count: number; offset: number; nextOffset: number | null; items: Array<{ id: string }> };
+    assert.deepEqual([p1.count, p1.items.length, p1.offset, p1.nextOffset, p2.items.length, p2.offset, p2.nextOffset], [22, 20, 0, 20, 2, 20, null]);
     const marked = await (await fetch(`${srv.url}/api/notifications/mark`, { method: 'POST', headers: hdr, body: JSON.stringify({ id: listRes.items[0].id, action: 'done' }) })).json() as { xp_awarded: number; remaining: number; completed: number };
-    assert.deepEqual([marked.xp_awarded, marked.remaining, marked.completed], [10, 1, 1]);
+    assert.deepEqual([marked.xp_awarded, marked.remaining, marked.completed], [10, 22, 1]);
     assert.equal((await fetch(`${srv.url}/api/notifications/mark`, { method: 'POST', headers: hdr, body: JSON.stringify({ id: '__proto__', action: 'done' }) })).status, 404);
     assert.equal((await fetch(`${srv.url}/api/notifications/mark`, { method: 'POST', headers: hdr, body: JSON.stringify({ id: 'toString', action: 'done' }) })).status, 404);
     assert.equal(((await (await fetch(`${srv.url}/api/game/state`)).json()) as { hero: { xp: number } }).hero.xp, 10);

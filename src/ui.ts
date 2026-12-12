@@ -432,7 +432,7 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse, ctx: UiC
     if (pathname === '/api/notifications') {
       const kind = searchParams.get('kind') ? reqEnum(searchParams.get('kind'), NOTIFICATION_KINDS, 'kind') : undefined;
       const status = searchParams.get('status') ? reqEnum(searchParams.get('status'), NOTIFICATION_STATUSES, 'status') : 'pending';
-      return sendJson(res, 200, notificationsNext({ kind, status, limit: clampInt(searchParams.get('limit'), 1, 100, 20) }, config));
+      return sendJson(res, 200, notificationsNext({ kind, status, limit: clampInt(searchParams.get('limit'), 1, 100, 20), offset: clampInt(searchParams.get('offset'), 0, 100_000, 0) }, config));
     }
     if (pathname === '/api/inbox') return sendJson(res, 200, safeRead(() => inboxNext({ limit: clampInt(searchParams.get('limit'), 1, 100, 20) }, config), { waiting: 0, untrusted: '', threads: [] }));
     if (pathname === '/api/connections') {

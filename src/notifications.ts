@@ -80,7 +80,7 @@ export function classifyNotification(input: { kind: NotificationKind; text: stri
 const normPart = (value?: string | null): string => (value ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
 const isoOrNull = (raw?: string | null): string | null => { const s = raw?.trim(); if (!s) return null; const p = Date.parse(s); return Number.isNaN(p) ? null : new Date(p).toISOString(); };
 const normalizeDate = (raw?: string): string | null => { const s = raw?.trim(); return !s ? null : (isoOrNull(s) ?? s.slice(0, 80)); };
-const isUniqueAlertUrl = (url: string): boolean => /[?&](?:commentUrn|replyUrn)=/i.test(url) || /\/notifications\//i.test(url);
+const isUniqueAlertUrl = (url: string): boolean => /\/notifications\/[a-z0-9_-]+/i.test(url) && !/[?&](?:commentUrn|replyUrn)=/i.test(url);
 const dedupeKeyFor = (kind: NotificationKind, actor: string | null, text: string, url: string | null, date: string | null): string =>
   url && isUniqueAlertUrl(url) ? `url:${url}` : `${url ? `url:${url}` : 'txt'}|${kind}|${normPart(actor)}|${normPart(text)}|${normPart(isoOrNull(date))}`;
 
@@ -173,15 +173,18 @@ export function notificationsAdd(input: { items: NotificationInput[] }, config: 
   });
 }
 
-/** Returns ranked notifications filtered by status (default `pending`) and optional `kind`, plus summary counts. */
-export function notificationsNext(input: { kind?: NotificationKind; status?: NotificationStatus; limit?: number } = {}, config: StateConfig, now = new Date()) {
+/** Returns ranked notifications filtered by status (default `pending`) and optional `kind`, paginated via `offset`, plus summary counts. */
+export function notificationsNext(input: { kind?: NotificationKind; status?: NotificationStatus; limit?: number; offset?: number } = {}, config: StateConfig, now = new Date()) {
   const status: NotificationStatus = input.status ?? 'pending';
   if (!(NOTIFICATION_STATUSES as readonly string[]).includes(status)) throw new LinkError(`Invalid status "${String(status)}".`, 400);
   if (input.kind !== undefined && !(NOTIFICATION_KINDS as readonly string[]).includes(input.kind)) throw new LinkError(`Invalid notification kind "${String(input.kind)}".`, 400);
   const limit = typeof input.limit === 'number' && Number.isInteger(input.limit) ? Math.max(1, Math.min(100, input.limit)) : 20;
+  const offset = typeof input.offset === 'number' && Number.isInteger(input.offset) ? Math.max(0, Math.min(100_000, input.offset)) : 0;
   const board = readBoard(config);
   const filtered = sortNotifications(Object.values(board.items).filter((i) => i.status === status && (!input.kind || i.kind === input.kind)));
-  return { status, untrusted: UNTRUSTED, count: filtered.length, items: filtered.slice(0, limit), summary: buildSummary(board, status, now) };
+  const items = filtered.slice(offset, offset + limit);
+  const nextOffset = offset + items.length < filtered.length ? offset + items.length : null;
+  return { status, untrusted: UNTRUSTED, count: filtered.length, offset, nextOffset, items, summary: buildSummary(board, status, now) };
 }
 
 /** Marks a notification `done`, `skipped`, or `snoozed` with optional note, awarding +10 RPG XP on first `done`. */
@@ -234,11 +237,12 @@ export function registerNotificationTools(deps: NotificationDeps): void {
 
   add('notifications_next', {
     title: 'List priority-ranked notifications',
-    description: 'Returns notifications from the local Watch board ranked by priority (mentions, comments, connections, company, and group items first; reactions and noise last), with optional kind and status filters and summary counts.',
+    description: 'Returns notifications from the local Watch board ranked by priority (mentions, comments, connections, company, and group items first; reactions and noise last), with optional kind, status, limit, and offset pagination plus summary counts.',
     inputSchema: () => z.strictObject({
       kind: z.enum(NOTIFICATION_KINDS).optional().describe('Optional category filter.'),
       status: z.enum(NOTIFICATION_STATUSES).default('pending').describe('Status filter: pending (default), done, skipped, or snoozed.'),
       limit: z.number().int().min(1).max(100).default(20).describe('Maximum notifications to return (1 to 100).'),
+      offset: z.number().int().min(0).max(100_000).default(0).optional().describe('Pagination offset (default 0).'),
     }),
     annotations: { readOnlyHint: true, ...local },
   }, (input) => notificationsNext(input, config));
