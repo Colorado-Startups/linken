@@ -213,7 +213,7 @@ function advanceQuest(sql: Sql, day: string, questId: string, now: Date): void {
 }
 
 /** The mutation half of recordGameEvent, inside a transaction the caller opened. */
-function applyGameEvent(sql: Sql, input: GameEventInput, now: Date): GameEventResult {
+export function applyGameEvent(sql: Sql, input: GameEventInput, now: Date): GameEventResult {
   const rule = EVENT_RULES[input.kind];
   {
     const before = ensureProfile(sql, now);

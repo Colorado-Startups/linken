@@ -5,7 +5,7 @@ import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import type { Config } from './core.ts';
 import { LinkError } from './errors.ts';
-import { recordGameEvent, utcDay } from './game.ts';
+import { applyGameEvent, utcDay } from './game.ts';
 import { readDoc, stateOf, writeDoc, type StateConfig } from './state.ts';
 
 export const NOTIFICATION_KINDS = ['comment', 'mention', 'reaction', 'repost', 'connection', 'milestone', 'company', 'group', 'other'] as const;
@@ -80,8 +80,9 @@ export function classifyNotification(input: { kind: NotificationKind; text: stri
 const normPart = (value?: string | null): string => (value ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
 const isoOrNull = (raw?: string | null): string | null => { const s = raw?.trim(); if (!s) return null; const p = Date.parse(s); return Number.isNaN(p) ? null : new Date(p).toISOString(); };
 const normalizeDate = (raw?: string): string | null => { const s = raw?.trim(); return !s ? null : (isoOrNull(s) ?? s.slice(0, 80)); };
+const isUniqueAlertUrl = (url: string): boolean => /[?&](?:commentUrn|replyUrn)=/i.test(url) || /\/notifications\//i.test(url);
 const dedupeKeyFor = (kind: NotificationKind, actor: string | null, text: string, url: string | null, date: string | null): string =>
-  url ? `url:${url}` : `txt:${kind}|${normPart(actor)}|${normPart(text)}|${normPart(date)}`;
+  url && isUniqueAlertUrl(url) ? `url:${url}` : `${url ? `url:${url}` : 'txt'}|${kind}|${normPart(actor)}|${normPart(text)}|${normPart(date)}`;
 
 function readBoard(config: StateConfig): NotificationsBoard {
   const raw = readDoc<Partial<NotificationsBoard>>(config, DOC_KEY, () => ({ seq: 0, items: {} }));
@@ -190,22 +191,23 @@ export function notificationsMark(input: { id: string; action: NotificationActio
   if (!(['done', 'skipped', 'snoozed'] as const).includes(input.action)) throw new LinkError('action must be done, skipped, or snoozed.', 400);
   const note = typeof input.note === 'string' && input.note.trim() ? input.note.trim().slice(0, 500) : null;
   const ts = now.toISOString();
-  const res = stateOf(config).sql.transaction(() => {
+  const { sql } = stateOf(config);
+  return sql.transaction(() => {
     const board = readBoard(config);
     const existing = board.items[id];
     if (!existing) throw new LinkError(`Notification "${id.slice(0, 120)}" was not found.`, 404);
     const shouldReward = input.action === 'done' && !existing.rewarded;
+    let xpAwarded = 0;
+    if (shouldReward) {
+      const gameRes = applyGameEvent(sql, { kind: 'notification_cleared', detail: existing.id }, now);
+      xpAwarded = gameRes.xpGained + gameRes.bonusXp;
+    }
     const updated: NotificationItem = { ...existing, status: input.action, note: note ?? existing.note, rewarded: existing.rewarded || shouldReward, updated_at: ts, marked_at: ts };
     board.items[id] = updated;
     writeDoc(config, DOC_KEY, board);
-    return { item: updated, shouldReward, summary: buildSummary(board, 'pending', now) };
+    const summary = buildSummary(board, 'pending', now);
+    return { marked: input.action, id: updated.id, xp_awarded: xpAwarded, remaining: summary.pending, completed: summary.done, item: updated, summary };
   });
-  let xpAwarded = 0;
-  if (res.shouldReward) {
-    const gameRes = recordGameEvent(config, { kind: 'notification_cleared', detail: res.item.id }, now);
-    xpAwarded = gameRes.xpGained + gameRes.bonusXp;
-  }
-  return { marked: input.action, id: res.item.id, xp_awarded: xpAwarded, remaining: res.summary.pending, completed: res.summary.done, item: res.item, summary: res.summary };
 }
 
 /** Registers the three Notifications Watch MCP tools (`notifications_add`, `notifications_next`, `notifications_mark`). */

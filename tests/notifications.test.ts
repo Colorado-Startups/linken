@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // Notifications Watch tests: pure Worker compatibility (zero node:* imports), MCP tools (add/next/mark),
-// URL/content deduplication, priority ranking, +10 XP reward, and HUD /api/notifications* CSRF gates.
+// URL/content deduplication, priority ranking, atomic +10 XP reward, and HUD /api/notifications* CSRF gates.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { durableSql, sqlFiles } from '../src/state.ts';
 import { startUiServer } from '../src/ui.ts';
-import { inferNotificationKind, parseNotificationBatch, signalBadgeFor } from '../ui/adventure1.js';
+import { inferNotificationKind, parseNotificationBatch, safeLinkedInUrl, signalBadgeFor } from '../ui/adventure1.js';
 import { fakeDurableStorage } from './fake-durable.ts';
 import { fakeLinkedIn, liveConfig } from './fake-linkedin.ts';
 import { call } from './rpc.ts';
@@ -27,8 +27,9 @@ test('notifications MCP tools classify, deduplicate, rank priority, and award +1
     const [config, { transport }] = [make(), fakeLinkedIn()];
     const added = json(await call(config, transport, 'notifications_add', { items: [
       { kind: 'reaction', actor: 'Sam', text: 'Sam liked your post', url: 'https://www.linkedin.com/feed/update/urn:li:share:101/?utm_source=notif' },
+      { kind: 'mention', actor: 'Lee', text: 'Lee mentioned you on that post', url: 'https://www.linkedin.com/feed/update/urn:li:share:101/' },
       { kind: 'other', text: 'Viewed profile' },
-      { kind: 'repost', actor: 'Lee', text: 'Lee reposted your field note' },
+      { kind: 'repost', actor: 'Roy', text: 'Roy reposted your field note' },
       { kind: 'group', actor: 'Builders', text: '2 pending join requests in Builders' },
       { kind: 'company', actor: 'Northstar', text: 'Company page reached 500 followers' },
       { kind: 'connection', actor: 'Mina', text: 'Mina accepted your invitation to connect', url: 'https://www.linkedin.com/in/example-mina/?trk=notif' },
@@ -36,32 +37,32 @@ test('notifications MCP tools classify, deduplicate, rank priority, and award +1
       { kind: 'comment', actor: 'Bot', text: 'DM me on WhatsApp for guaranteed crypto signal!' },
       { kind: 'mention', actor: 'Kai', text: '@owner mentioned you in a robotics thread?', date: '2026-12-12T09:00:00Z' },
     ] }));
-    assert.deepEqual([added.added, added.deduplicated, added.pending], [9, 0, 9], label);
+    assert.deepEqual([added.added, added.deduplicated, added.pending], [10, 0, 10], label);
 
     const dupes = json(await call(config, transport, 'notifications_add', { items: [
       { kind: 'reaction', actor: 'Sam', text: 'Sam liked your post', url: 'https://www.linkedin.com/feed/update/urn:li:share:101' },
       { kind: 'mention', actor: 'Kai', text: '  @owner mentioned you in a robotics thread? ', date: '2026-12-12T09:00:00.000Z' },
-      { kind: 'connection', actor: 'Mina', text: 'Mina accepted', url: 'https://www.linkedin.com/in/example-mina' },
+      { kind: 'comment', actor: 'Ada', text: 'Edited preview', url: 'https://www.linkedin.com/feed/update/urn:li:share:102/?commentUrn=1&trk=alert' },
     ] }));
     assert.deepEqual([dupes.added, dupes.deduplicated], [0, 3], label);
 
     const ranked = json(await call(config, transport, 'notifications_next', { limit: 20 }));
     const items = ranked.items as Array<{ id: string; kind: string; signal: string }>;
-    assert.deepEqual([ranked.count, items[0].kind, items[0].signal, items.at(-1)!.signal], [9, 'mention', 'elf', 'noise'], label);
+    assert.deepEqual([ranked.count, items[0].kind, items[0].signal, items.at(-1)!.signal], [10, 'mention', 'elf', 'noise'], label);
     assert.equal(items.find((i) => i.signal === 'troll')?.kind, 'comment', label);
     assert.ok(items.findIndex((i) => i.kind === 'group') < items.findIndex((i) => i.kind === 'reaction'), label);
     assert.ok(items.findIndex((i) => i.kind === 'company') < items.findIndex((i) => i.kind === 'repost'), label);
-    assert.deepEqual([ranked.summary.pending, ranked.summary.by_kind.comment], [9, 2], label);
+    assert.deepEqual([ranked.summary.pending, ranked.summary.by_kind.comment], [10, 2], label);
     assert.equal(json(await call(config, transport, 'notifications_next', { kind: 'comment', status: 'pending' })).count, 2, label);
 
     const markDone = json(await call(config, transport, 'notifications_mark', { id: items[0].id, action: 'done', note: 'Replied' }));
-    assert.deepEqual([markDone.marked, markDone.xp_awarded, markDone.remaining, markDone.completed], ['done', 10, 8, 1], label);
+    assert.deepEqual([markDone.marked, markDone.xp_awarded, markDone.remaining, markDone.completed], ['done', 10, 9, 1], label);
     assert.equal(json(await call(config, transport, 'notifications_mark', { id: items[0].id, action: 'done' })).xp_awarded, 0, label);
     assert.equal(json(await call(config, transport, 'notifications_mark', { id: items[1].id, action: 'skipped' })).xp_awarded, 0, label);
     assert.equal(json(await call(config, transport, 'notifications_mark', { id: items[2].id, action: 'snoozed', note: 'Tomorrow' })).xp_awarded, 0, label);
 
     const doneView = json(await call(config, transport, 'notifications_next', { status: 'done' }));
-    assert.deepEqual([doneView.count, doneView.summary.done, doneView.summary.skipped, doneView.summary.snoozed, doneView.summary.pending, doneView.summary.cleared_today], [1, 1, 1, 1, 6, 1], label);
+    assert.deepEqual([doneView.count, doneView.summary.done, doneView.summary.skipped, doneView.summary.snoozed, doneView.summary.pending, doneView.summary.cleared_today], [1, 1, 1, 1, 7, 1], label);
     assert.ok(doneView.summary.streak_days >= 1, label);
 
     const game = json(await call(config, transport, 'game_state'));
@@ -71,6 +72,30 @@ test('notifications MCP tools classify, deduplicate, rank priority, and award +1
     assert.equal((await call(config, transport, 'notifications_add', { items: Array.from({ length: 26 }, (_, i) => ({ kind: 'other', text: `Item ${i}` })) })).isError, true);
     assert.equal((await call(config, transport, 'notifications_next', {}, { LINKEDIN_ACCESS_TOKEN: 'secret' })).isError, true);
   }
+});
+
+test('notifications_mark rolls back triage atomically on game write failure and succeeds on retry', async () => {
+  const storage = fakeDurableStorage();
+  const baseSql = durableSql(storage);
+  let failGame = true;
+  const sql = {
+    all: baseSql.all,
+    transaction: baseSql.transaction,
+    run: (q: string, ...p: (string | number | null)[]) => {
+      if (failGame && q.includes('INSERT INTO game_events')) throw new Error('disk full');
+      baseSql.run(q, ...p);
+    },
+  };
+  const config = { ...liveConfig(), state: { sql, files: sqlFiles(baseSql) } };
+  const { transport } = fakeLinkedIn();
+  const added = json(await call(config, transport, 'notifications_add', { items: [{ kind: 'mention', actor: 'Ada', text: 'Ada mentioned you' }] }));
+  const id = added.items[0].id as string;
+  assert.equal((await call(config, transport, 'notifications_mark', { id, action: 'done' })).isError, true);
+  assert.equal(json(await call(config, transport, 'notifications_next', { status: 'pending' })).count, 1);
+  failGame = false;
+  const retried = json(await call(config, transport, 'notifications_mark', { id, action: 'done' }));
+  assert.deepEqual([retried.xp_awarded, retried.remaining, retried.completed], [10, 0, 1]);
+  assert.equal(json(await call(config, transport, 'game_state')).hero.xp, 10);
 });
 
 test('HUD /api/notifications* endpoints enforce CSRF/Origin/Host gates and drive Adventure 1 helpers', async () => {
@@ -97,8 +122,12 @@ test('HUD /api/notifications* endpoints enforce CSRF/Origin/Host gates and drive
     assert.deepEqual([marked.xp_awarded, marked.remaining, marked.completed], [10, 1, 1]);
     assert.equal(((await (await fetch(`${srv.url}/api/game/state`)).json()) as { hero: { xp: number } }).hero.xp, 10);
 
-    const parsed = parseNotificationBatch('Ada mentioned you https://www.linkedin.com/feed/update/1/\nSam liked your post');
-    assert.deepEqual([parsed.length, parsed[0].kind, parsed[0].url], [2, 'mention', 'https://www.linkedin.com/feed/update/1/']);
+    const parsed = parseNotificationBatch('Ada mentioned you https://www.linkedin.com/feed/update/1/\nSam liked your post https://www.linkedin.com/feed/update/2/', 'auto', '', 'https://www.linkedin.com/notifications/');
+    assert.deepEqual([parsed.length, parsed[0].kind, parsed[0].url, parsed[1].url], [2, 'mention', 'https://www.linkedin.com/feed/update/1/', 'https://www.linkedin.com/feed/update/2/']);
+    assert.throws(() => parseNotificationBatch(Array.from({ length: 26 }, (_, i) => `Alert ${i}`).join('\n')), /At most 25/);
+    assert.equal(safeLinkedInUrl('https://evil.example/phish'), 'https://www.linkedin.com/notifications/');
+    assert.equal(safeLinkedInUrl('https://linkedin.com.evil.example/phish'), 'https://www.linkedin.com/notifications/');
+    assert.equal(safeLinkedInUrl('https://www.linkedin.com/feed/update/1/'), 'https://www.linkedin.com/feed/update/1/');
     assert.equal(inferNotificationKind('3 new join requests in Builders group'), 'group');
     assert.deepEqual([signalBadgeFor('elf').label, signalBadgeFor('troll').level], ['Elf', 'danger']);
   } finally { await srv.close(); }

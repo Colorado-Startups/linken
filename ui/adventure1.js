@@ -80,16 +80,30 @@ export function inferNotificationKind(text        )                       {
   return 'other';
 }
 
-/** Parses pasted multi-line notification text into up to 25 structured notification inputs. */
+/** Parses pasted multi-line notification text (max 25 lines) into structured inputs; per-line URLs take precedence. */
 export function parseNotificationBatch(raw        , selectedKind = 'auto', actor = '', url = '')                                                                                    {
   const cleanActor = actor.trim() || undefined;
   const cleanUrl = url.trim() || undefined;
   const explicitKind = selectedKind && selectedKind !== 'auto' ? (selectedKind                        ) : null;
-  return raw.split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 25).map((line) => {
+  const lines = raw.split('\n').map((l) => l.trim()).filter(Boolean);
+  if (lines.length > 25) throw new Error(`At most 25 notifications per batch (got ${lines.length}). Split into smaller batches.`);
+  return lines.map((line) => {
     const inlineUrl = line.match(/https:\/\/[^\s<>()]+/i)?.[0];
     const text = inlineUrl ? line.replace(inlineUrl, '').replace(/\s{2,}/g, ' ').trim() || line : line;
-    return { kind: explicitKind ?? inferNotificationKind(line), ...(cleanActor ? { actor: cleanActor } : {}), text, ...(cleanUrl || inlineUrl ? { url: cleanUrl ?? inlineUrl } : {}) };
+    const pickedUrl = inlineUrl ?? cleanUrl;
+    return { kind: explicitKind ?? inferNotificationKind(line), ...(cleanActor ? { actor: cleanActor } : {}), text, ...(pickedUrl ? { url: pickedUrl } : {}) };
   });
+}
+
+/** Restricts Watch Open links strictly to https://*.linkedin.com hosts so untrusted text cannot redirect off-site. */
+export function safeLinkedInUrl(raw                )         {
+  if (raw) {
+    try {
+      const u = new URL(raw);
+      if (u.protocol === 'https:' && (u.hostname === 'linkedin.com' || u.hostname.endsWith('.linkedin.com'))) return u.toString();
+    } catch { /* fallback below */ }
+  }
+  return 'https://www.linkedin.com/notifications/';
 }
 
 /** Maps a notification signal tier to badge label and tone. */
@@ -222,7 +236,7 @@ export function createAdventure1(deps                )                          
       if (items.length === 0) { list.appendChild(el('div', { className: 'muted', textContent: notifStatusFilter === 'pending' ? 'Notifications queue clear. Paste alerts above to start your Watch quest.' : `No ${notifStatusFilter} notifications yet.` })); return; }
       for (const item of items) {
         const sig = signalBadgeFor(item.signal);
-        const safeUrl = item.url?.startsWith('https://') ? item.url : 'https://www.linkedin.com/notifications/';
+        const safeUrl = safeLinkedInUrl(item.url);
         const markBtn = (lbl        , action                    , cls        ) => el('button', { className: cls, type: 'button', textContent: lbl, onClick: () => void act('/api/notifications/mark', { id: item.id, action }, 'notifStatus', action === 'done' ? 'chest' : 'chime', action === 'done' ? '+10 XP Watch!' : undefined, renderNotificationsQueue) });
         list.appendChild(renderQueueCard(`${item.actor || 'LinkedIn'} (${item.kind.toUpperCase()} · P${item.priority})`, sig.label, sig.level, `${item.text}${item.date ? ` (${item.date})` : ''}`, [
           el('a', { className: 'btn-secondary', href: safeUrl, target: '_blank', rel: 'noopener noreferrer', textContent: 'Open' }),
@@ -239,9 +253,9 @@ export function createAdventure1(deps                )                          
     const raw = pasteEl?.value ?? '';
     if (notifBusy || !raw.trim()) { if (!raw.trim()) showUiError('notifStatus', new Error('Paste at least one notification first.')); return; }
     const [kindVal, actorVal, urlVal] = [kindEl?.value ?? 'auto', actorEl?.value ?? '', urlEl?.value ?? ''];
-    const items = batch ? parseNotificationBatch(raw, kindVal, actorVal, urlVal) : [{ kind: (kindVal !== 'auto' ? kindVal : inferNotificationKind(raw))                        , ...(actorVal.trim() ? { actor: actorVal.trim() } : {}), text: raw.trim(), ...(urlVal.trim() ? { url: urlVal.trim() } : {}) }];
     notifBusy = true;
     try {
+      const items = batch ? parseNotificationBatch(raw, kindVal, actorVal, urlVal) : [{ kind: (kindVal !== 'auto' ? kindVal : inferNotificationKind(raw))                        , ...(actorVal.trim() ? { actor: actorVal.trim() } : {}), text: raw.trim(), ...(urlVal.trim() ? { url: urlVal.trim() } : {}) }];
       const out = await postJson                                                             ('/api/notifications/add', { items });
       if (pasteEl) pasteEl.value = ''; if (actorEl) actorEl.value = ''; if (urlEl) urlEl.value = '';
       if (statusEl) statusEl.textContent = `Added ${out.added ?? 0}, skipped ${out.deduplicated ?? 0} duplicate(s). ${out.pending ?? 0} remaining.`;
