@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { APPROVE_MS, EXIT, Refused, approvalPrompt, askHuman, dialogArgs, needsApproval, run, shapeResult, validateSpec } from '../trusted/linken-linkedin.mjs';
 
@@ -288,12 +289,12 @@ test('askHuman on Linux uses zenity --question --default-cancel or kdialog, neve
     calls.push([f, a, o]);
     cb(err, out);
   };
-  const env = { DISPLAY: ':0', HOME: '/home/u', LINKEDIN_ACCESS_TOKEN: TOKEN, SECRET: 'nope' };
+  const env = { DISPLAY: ':0', XAUTHORITY: '/tmp/.Xauth', HOME: '/home/u', LINKEDIN_ACCESS_TOKEN: TOKEN, SECRET: 'nope' };
   assert.equal(await askHuman(['-e', 's', 'Body', 'Title'], fake('') as never, { platform: 'linux', env, hasFile: (p: string) => p === '/usr/bin/zenity' }), true);
   assert.deepEqual(calls[0], [
     '/usr/bin/zenity',
     ['--question', '--default-cancel', '--no-markup', '--title', 'Title', '--text', 'Body', '--ok-label=Publish', '--cancel-label=Cancel', '--timeout=120'],
-    { env: { DISPLAY: ':0', HOME: '/home/u' }, timeout: 130_000 },
+    { env: { DISPLAY: ':0', XAUTHORITY: '/tmp/.Xauth', HOME: '/home/u' }, timeout: 130_000 },
   ]);
   assert.equal(await askHuman(['-e', 's', 'Body', 'Title'], fake('', new Error('cancel')) as never, { platform: 'linux', env, hasFile: (p: string) => p === '/usr/bin/zenity' }), false);
 
@@ -305,8 +306,22 @@ test('askHuman on Linux uses zenity --question --default-cancel or kdialog, neve
 
 test('askHuman on Linux falls back to /dev/tty PUBLISH confirmation without GUI display', async () => {
   const args = ['-e', 's', 'Body', 'Title'];
-  assert.equal(await askHuman(args, undefined, { platform: 'linux', env: {}, promptTty: async () => true }), true);
-  assert.equal(await askHuman(args, undefined, { platform: 'linux', env: {}, promptTty: async () => false }), false);
+  const askStream = async (chunks: string[], timeoutMs = 500) => {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    let shown = '';
+    output.on('data', (c: Buffer) => (shown += c.toString('utf8')));
+    const p = askHuman(args, undefined, { platform: 'linux', env: {}, ttyIo: { input, output }, timeoutMs });
+    for (const chunk of chunks) input.write(chunk);
+    return { ok: await p, shown };
+  };
+  const yes = await askStream(['PUB', 'LISH\r\n']);
+  assert.equal(yes.ok, true);
+  assert.ok(yes.shown.includes('Title\nBody\n'));
+  for (const bad of [['publish\n'], ['\n'], ['x'.repeat(70)]]) {
+    assert.equal((await askStream(bad)).ok, false, JSON.stringify(bad));
+  }
+  assert.equal((await askStream([], 20)).ok, false, 'timeout rejects');
   assert.equal(await askHuman(args, undefined, { platform: 'linux', env: {}, ttyPath: '/nonexistent/linken-tty-test' }), false);
 });
 

@@ -17,7 +17,7 @@ export const EXIT = { sent: 0, refused: 2, notApproved: 3, noToken: 4, network: 
 const OSASCRIPT = '/usr/bin/osascript';
 const ZENITY_PATHS = ['/usr/bin/zenity', '/usr/local/bin/zenity', '/bin/zenity'];
 const KDIALOG_PATHS = ['/usr/bin/kdialog', '/usr/local/bin/kdialog', '/bin/kdialog'];
-const DISPLAY_ENV = ['DISPLAY', 'WAYLAND_DISPLAY', 'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS', 'HOME', 'LANG', 'LC_ALL'];
+const DISPLAY_ENV = ['DISPLAY', 'WAYLAND_DISPLAY', 'XAUTHORITY', 'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS', 'HOME', 'LANG', 'LC_ALL'];
 const SPEC_FIELDS = ['method', 'url', 'headers', 'json', 'file'];
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
 /** The only hosts the token may go to. */
@@ -225,30 +225,39 @@ function execApproval(run, file, args, env, check) {
   });
 }
 
-function promptTty(title, message, ttyPath = '/dev/tty', timeoutMs = DIALOG_TIMEOUT_S * 1000) {
+function promptTty(title, message, ttyPath = '/dev/tty', timeoutMs = DIALOG_TIMEOUT_S * 1000, io = null) {
   return new Promise((resolve) => {
-    const fs = builtin('node:fs');
-    if (!fs) return resolve(false);
-    let fd;
-    try {
-      fd = fs.openSync(ttyPath, 'r+');
-      fs.writeSync(fd, `\n${title}\n${message}\n\nType PUBLISH to send (Enter or anything else cancels): `);
-    } catch {
-      if (fd !== undefined) try { fs.closeSync(fd); } catch {}
-      return resolve(false);
+    const prompt = `\n${title}\n${message}\n\nType PUBLISH to send (Enter or anything else cancels): `;
+    let stream;
+    let close = () => {};
+    if (io) {
+      stream = io.input;
+      io.output.write(prompt);
+    } else {
+      const fs = builtin('node:fs');
+      if (!fs) return resolve(false);
+      let fd;
+      try {
+        fd = fs.openSync(ttyPath, 'r+');
+        fs.writeSync(fd, prompt);
+        stream = fs.createReadStream(null, { fd, autoClose: false, encoding: 'utf8' });
+        close = () => { stream.destroy(); try { fs.closeSync(fd); } catch {} };
+      } catch {
+        if (fd !== undefined) try { fs.closeSync(fd); } catch {}
+        return resolve(false);
+      }
     }
     let settled = false;
     let line = '';
-    const stream = fs.createReadStream(null, { fd, autoClose: false, encoding: 'utf8' });
     const finish = (yes) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      stream.destroy();
-      try { fs.closeSync(fd); } catch {}
+      close();
       resolve(yes);
     };
     const timer = setTimeout(() => finish(false), timeoutMs);
+    stream.setEncoding?.('utf8');
     stream.on('data', (chunk) => {
       line += chunk;
       const nl = line.indexOf('\n');
@@ -288,7 +297,7 @@ export function askHuman(args, run = builtin('node:child_process')?.execFile, op
     }
   }
   const ttyApprove = opts.promptTty ?? promptTty;
-  return Promise.resolve().then(() => ttyApprove(title, message, opts.ttyPath, opts.timeoutMs)).catch(() => false);
+  return Promise.resolve().then(() => ttyApprove(title, message, opts.ttyPath, opts.timeoutMs, opts.ttyIo)).catch(() => false);
 }
 
 /** A value with every occurrence of the token replaced, in strings and keys at any depth. */

@@ -13,7 +13,7 @@ Tests: [helper.test.ts](../tests/helper.test.ts) (H), [launcher.test.ts](../test
 | Only reads and upload registrations skip the dialog | H "a read and an upload registration are sent without a dialog" |
 | Post text is a dialog argument, never script | H "the dialog arguments" |
 | Token never on stdout, stderr or a command line | H "the token never appears in the output", "run as a program"; L "the token variable is in no command's arguments"; T "a good token goes to security on stdin", "Linux secret-tool receives token on stdin", "Linux without secret-tool stores chmod 600 token" |
-| Node gets `HOME` and the token only (macOS adds `__CF_USER_TEXT_ENCODING` itself); the spec arrives unchanged | L "the launcher hands Node the token through a pipe" |
+| Node gets `HOME`, the token, and optional Linux display/XDG session vars only (macOS adds `__CF_USER_TEXT_ENCODING` itself); the spec arrives unchanged | L "the launcher hands Node the token through a pipe", "the launcher forwards Linux display and XDG session variables" |
 | The launcher is the reviewed five lines, and executable | L "the launcher is the reviewed five lines" |
 | The installer refuses a Node the member can write before it runs it, by its real path and its folder; a named Node gets the same checks; a write test that cannot run is a refusal | I "a Node the member can write is refused, and it is never run", "the real path decides", "the folder decides too", "a named Node gets the same checks", "a write test that cannot run is a refusal", "Linux user mode installs into user dirs", "Linux hardened mode uses root group" |
 | A bad token starts nothing or stores nothing | L "an empty token…"; T "a cancel, an empty answer or a bad character" |

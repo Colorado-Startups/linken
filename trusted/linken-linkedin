@@ -1,5 +1,5 @@
 #!/bin/dash
 case "$LINKEDIN_ACCESS_TOKEN" in ''|*[!A-Za-z0-9._:+/=-]*) exit 4 ;; esac
-exec /usr/bin/env -i HOME="$HOME" /opt/homebrew/bin/node --env-file=/dev/fd/3 /usr/local/lib/linken/linken-linkedin.mjs 3<<EOF
+exec /usr/bin/env -i HOME="$HOME" ${DISPLAY:+DISPLAY="$DISPLAY"} ${WAYLAND_DISPLAY:+WAYLAND_DISPLAY="$WAYLAND_DISPLAY"} ${XAUTHORITY:+XAUTHORITY="$XAUTHORITY"} ${XDG_RUNTIME_DIR:+XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR"} ${DBUS_SESSION_BUS_ADDRESS:+DBUS_SESSION_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"} ${XDG_CONFIG_HOME:+XDG_CONFIG_HOME="$XDG_CONFIG_HOME"} /opt/homebrew/bin/node --env-file=/dev/fd/3 /usr/local/lib/linken/linken-linkedin.mjs 3<<EOF
 LINKEDIN_ACCESS_TOKEN=$LINKEDIN_ACCESS_TOKEN
 EOF

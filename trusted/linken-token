@@ -24,7 +24,9 @@ if [ "$OS" = Darwin ]; then
   echo "Stored. Ask Claude to call linken_status."; exit 0
 fi
 
-CFG="${XDG_CONFIG_HOME:-${HOME:-}/.config}"
+if [ -n "${XDG_CONFIG_HOME:-}" ]; then CFG="$XDG_CONFIG_HOME"
+elif [ -n "${HOME:-}" ]; then CFG="$HOME/.config"
+else CFG=""; fi
 DIR="$CFG/linken"; FILE="$DIR/token"
 no_links() { [ ! -L "$CFG" ] && [ ! -L "$DIR" ] && [ ! -L "$FILE" ]; }
 

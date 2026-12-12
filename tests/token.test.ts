@@ -91,4 +91,7 @@ test('Linux without secret-tool stores chmod 600 token in XDG config dir and ref
   symlinkSync(target, join(symDir, 'linken', 'token'));
   assert.equal(spawnSync('/bin/sh', [SCRIPT], { env: { ...env, XDG_CONFIG_HOME: symDir }, encoding: 'utf8' }).status, 1);
   assert.equal(spawnSync('/bin/sh', [SCRIPT, '--read'], { env: { ...env, XDG_CONFIG_HOME: symDir }, encoding: 'utf8' }).status, 4);
+  const noHome = { PATH: `${bin}:/usr/bin:/bin`, LINKEN_TTY: tty };
+  assert.equal(spawnSync('/bin/sh', [SCRIPT], { env: noHome, encoding: 'utf8' }).status, 1);
+  assert.equal(spawnSync('/bin/sh', [SCRIPT, '--read'], { env: noHome, encoding: 'utf8' }).status, 4);
 });

@@ -24,7 +24,7 @@ const NO_DASH = existsSync('/bin/dash') ? false : '/bin/dash is missing on this 
 const LAUNCHER_TEXT = [
   '#!/bin/dash',
   `case "$${VAR}" in ''|*[!A-Za-z0-9._:+/=-]*) exit 4 ;; esac`,
-  `exec /usr/bin/env -i HOME="$HOME" ${NODE_IN_LAUNCHER} --env-file=/dev/fd/3 ${HELPER_IN_LAUNCHER} 3<<EOF`,
+  `exec /usr/bin/env -i HOME="$HOME" \${DISPLAY:+DISPLAY="$DISPLAY"} \${WAYLAND_DISPLAY:+WAYLAND_DISPLAY="$WAYLAND_DISPLAY"} \${XAUTHORITY:+XAUTHORITY="$XAUTHORITY"} \${XDG_RUNTIME_DIR:+XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR"} \${DBUS_SESSION_BUS_ADDRESS:+DBUS_SESSION_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"} \${XDG_CONFIG_HOME:+XDG_CONFIG_HOME="$XDG_CONFIG_HOME"} ${NODE_IN_LAUNCHER} --env-file=/dev/fd/3 ${HELPER_IN_LAUNCHER} 3<<EOF`,
   `${VAR}=$${VAR}`,
   'EOF',
   '',
@@ -111,6 +111,23 @@ test('the launcher hands Node the token through a pipe: HOME and the token only,
     fd3: 'pipe',
   });
   assert.equal(existsSync(ran), true);
+});
+
+test('the launcher forwards Linux display and XDG session variables when set, and drops others', { skip: NO_DASH }, () => {
+  const { launcher } = stage();
+  const linuxVars = {
+    DISPLAY: ':0',
+    WAYLAND_DISPLAY: 'wayland-0',
+    XAUTHORITY: '/tmp/.Xauth',
+    XDG_RUNTIME_DIR: '/run/user/1000',
+    DBUS_SESSION_BUS_ADDRESS: 'unix:path=/run/user/1000/bus',
+    XDG_CONFIG_HOME: '/home/fake/.config',
+  };
+  const result = start(launcher, { HOME: '/home/fake', [VAR]: FAKE_TOKEN, ...linuxVars, LINKEN_TEST_JUNK: 'junk' }, '{}');
+  assert.equal(result.status, 0, result.stderr);
+  const report = JSON.parse(result.stdout) as { names: string[] };
+  if (process.platform === 'darwin') report.names = report.names.filter((name) => name !== '__CF_USER_TEXT_ENCODING');
+  assert.deepEqual(report.names.sort(), ['HOME', VAR, ...Object.keys(linuxVars)].sort());
 });
 
 test('an empty token, or one with a character outside the key shape, exits 4 and starts nothing', { skip: NO_DASH }, () => {
