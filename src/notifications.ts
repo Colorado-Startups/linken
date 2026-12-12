@@ -194,7 +194,7 @@ export function notificationsMark(input: { id: string; action: NotificationActio
   const { sql } = stateOf(config);
   return sql.transaction(() => {
     const board = readBoard(config);
-    const existing = board.items[id];
+    const existing = Object.hasOwn(board.items, id) ? board.items[id] : undefined;
     if (!existing) throw new LinkError(`Notification "${id.slice(0, 120)}" was not found.`, 404);
     const shouldReward = input.action === 'done' && !existing.rewarded;
     let xpAwarded = 0;

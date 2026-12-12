@@ -74,6 +74,11 @@ test('notifications MCP tools classify, deduplicate, rank priority, and award +1
     assert.deepEqual([game.hero.xp, game.stats.fellowship, game.recentEvents[0].kind], [20, 20, 'notification_cleared'], label);
     assert.equal(game.quests.find((q: { id: string }) => q.id === 'daily_engage')?.progress, 2, label);
     assert.equal((await call(config, transport, 'notifications_mark', { id: 'ntf_missing', action: 'done' })).isError, true);
+    for (const protoId of ['__proto__', 'toString', 'constructor', 'valueOf', 'hasOwnProperty']) {
+      assert.equal((await call(config, transport, 'notifications_mark', { id: protoId, action: 'done' })).isError, true, `${label} ${protoId}`);
+    }
+    assert.equal(json(await call(config, transport, 'game_state')).hero.xp, 20, label);
+    assert.equal(json(await call(config, transport, 'notifications_next', { status: 'done' })).count, 2, label);
     assert.equal((await call(config, transport, 'notifications_add', { items: Array.from({ length: 26 }, (_, i) => ({ kind: 'other', text: `Item ${i}` })) })).isError, true);
     assert.equal((await call(config, transport, 'notifications_next', {}, { LINKEDIN_ACCESS_TOKEN: 'secret' })).isError, true);
   }
@@ -125,6 +130,8 @@ test('HUD /api/notifications* endpoints enforce CSRF/Origin/Host gates and drive
     assert.deepEqual([listRes.summary.pending, listRes.items[0].kind], [2, 'mention']);
     const marked = await (await fetch(`${srv.url}/api/notifications/mark`, { method: 'POST', headers: hdr, body: JSON.stringify({ id: listRes.items[0].id, action: 'done' }) })).json() as { xp_awarded: number; remaining: number; completed: number };
     assert.deepEqual([marked.xp_awarded, marked.remaining, marked.completed], [10, 1, 1]);
+    assert.equal((await fetch(`${srv.url}/api/notifications/mark`, { method: 'POST', headers: hdr, body: JSON.stringify({ id: '__proto__', action: 'done' }) })).status, 404);
+    assert.equal((await fetch(`${srv.url}/api/notifications/mark`, { method: 'POST', headers: hdr, body: JSON.stringify({ id: 'toString', action: 'done' }) })).status, 404);
     assert.equal(((await (await fetch(`${srv.url}/api/game/state`)).json()) as { hero: { xp: number } }).hero.xp, 10);
 
     const parsed = parseNotificationBatch('Ada mentioned you https://www.linkedin.com/feed/update/1/\nSam liked your post https://www.linkedin.com/feed/update/2/', 'auto', '', 'https://www.linkedin.com/notifications/');
