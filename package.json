@@ -1,7 +1,7 @@
 {
   "name": "@colorado-startups/linken",
   "mcpName": "io.github.Colorado-Startups/linken",
-  "version": "1.5.1",
+  "version": "1.5.2",
   "description": "A local MCP server that publishes to LinkedIn as the signed-in member, through LinkedIn's official REST API.",
   "license": "Apache-2.0",
   "publishConfig": {

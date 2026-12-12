@@ -131,7 +131,7 @@ const renderQueueCard = (title        , badgeText        , level            , bo
 export function createAdventure1(deps                )                                                                                                                                                    {
   let inboxQueue                     = [];
   let [inboxIdx, halted, combo, publishing, inboxBusy, connOffset] = [0, false, 1, false, false, 0];
-  let [notifStatusFilter, notifKindFilter, notifBusy] = ['pending'                                  , '', false];
+  let [notifStatusFilter, notifKindFilter, notifOffset, notifBusy] = ['pending'                                  , '', 0, false];
   let goldenData                                                                    = {};
   let goldenTick                                        = null;
 
@@ -223,16 +223,21 @@ export function createAdventure1(deps                )                          
   const loadInboxQueue = async ()                => { try { inboxQueue = (await getJson                                  ('/api/inbox?limit=12')).threads ?? []; renderInboxQueue(); } catch { /* noop */ } };
 
   const renderNotificationsQueue = async ()                => {
-    const [list, remBadge, donePill, statusEl] = [byId('notifQueueList'), byId('notifRemainingBadge'), byId('notifCompletedPill'), byId('notifStatus')];
+    const [list, remBadge, donePill, statusEl, prevBtn, nextBtn, pageInfo] = [byId('notifQueueList'), byId('notifRemainingBadge'), byId('notifCompletedPill'), byId('notifStatus'), byId('notifPrevBtn')                            , byId('notifNextBtn')                            , byId('notifPageInfo')];
     if (!list) return;
     try {
-      const qs = new URLSearchParams({ status: notifStatusFilter, limit: '20', ...(notifKindFilter ? { kind: notifKindFilter } : {}) });
-      const res = await getJson                                                                                                                         (`/api/notifications?${qs}`);
+      const qs = new URLSearchParams({ status: notifStatusFilter, limit: '20', offset: String(notifOffset), ...(notifKindFilter ? { kind: notifKindFilter } : {}) });
+      const res = await getJson                                                                                                                                                                                      (`/api/notifications?${qs}`);
+      const items = res.items ?? [];
+      if (items.length === 0 && notifOffset > 0) { notifOffset = Math.max(0, notifOffset - 20); return await renderNotificationsQueue(); }
       const [pending, done, streak, badge] = [res.summary?.pending ?? 0, res.summary?.done ?? 0, res.summary?.streak_days ?? 0, res.summary?.badge ?? 'Ready'];
+      const [total, curOffset, nextOff] = [res.count ?? items.length, res.offset ?? notifOffset, res.nextOffset ?? null];
       if (remBadge) { remBadge.textContent = `${pending} remaining`; remBadge.className = badgeClass(pending > 0 ? 'warn' : 'ok'); }
       if (donePill) donePill.textContent = `${done} done | ${streak}d streak | ${badge}`;
+      if (prevBtn) { prevBtn.hidden = total <= 20 && curOffset === 0; prevBtn.disabled = curOffset === 0; }
+      if (nextBtn) { nextBtn.hidden = total <= 20 && nextOff === null; nextBtn.disabled = nextOff === null; }
+      if (pageInfo) pageInfo.textContent = total > 20 || curOffset > 0 ? `${curOffset + 1}-${curOffset + items.length} of ${total}` : '';
       clearNode(list);
-      const items = res.items ?? [];
       if (items.length === 0) { list.appendChild(el('div', { className: 'muted', textContent: notifStatusFilter === 'pending' ? 'Notifications queue clear. Paste alerts above to start your Watch quest.' : `No ${notifStatusFilter} notifications yet.` })); return; }
       for (const item of items) {
         const sig = signalBadgeFor(item.signal);
@@ -260,6 +265,7 @@ export function createAdventure1(deps                )                          
       if (pasteEl) pasteEl.value = ''; if (actorEl) actorEl.value = ''; if (urlEl) urlEl.value = '';
       if (statusEl) statusEl.textContent = `Added ${out.added ?? 0}, skipped ${out.deduplicated ?? 0} duplicate(s). ${out.pending ?? 0} remaining.`;
       deps.audio.playChime('chime');
+      notifOffset = 0;
       await renderNotificationsQueue();
     } catch (err) { showUiError('notifStatus', err); } finally { notifBusy = false; }
   };
@@ -324,12 +330,15 @@ export function createAdventure1(deps                )                          
     byId('notifAddBtn')?.addEventListener('click', () => void addNotifications(false));
     byId('notifBatchBtn')?.addEventListener('click', () => void addNotifications(true));
     byId('notifRefreshBtn')?.addEventListener('click', () => void renderNotificationsQueue());
-    byId('notifFilterKind')?.addEventListener('change', (e) => { notifKindFilter = (e.target                     ).value; void renderNotificationsQueue(); });
+    byId('notifPrevBtn')?.addEventListener('click', () => { notifOffset = Math.max(0, notifOffset - 20); void renderNotificationsQueue(); });
+    byId('notifNextBtn')?.addEventListener('click', () => { notifOffset += 20; void renderNotificationsQueue(); });
+    byId('notifFilterKind')?.addEventListener('change', (e) => { notifKindFilter = (e.target                     ).value; notifOffset = 0; void renderNotificationsQueue(); });
     for (const btn of document.querySelectorAll('[data-notif-status]')) {
       btn.addEventListener('click', () => {
         const next = btn.getAttribute('data-notif-status');
         if (next !== 'pending' && next !== 'done' && next !== 'skipped') return;
         notifStatusFilter = next;
+        notifOffset = 0;
         for (const b of document.querySelectorAll('[data-notif-status]')) {
           const active = b.getAttribute('data-notif-status') === next;
           b.classList.toggle('active', active);
