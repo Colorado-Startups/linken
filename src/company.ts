@@ -288,7 +288,7 @@ export async function companyCommentsNext(
     for (const item of fetched) b.items[item.id] = { ...item, added: b.items[item.id]?.added ?? item.added };
     for (const [idx, entry] of (input.add ?? []).entries()) {
       const id = entry.id?.trim() || `guided:${companySlug}:${now.getTime()}:${idx}`;
-      b.items[id] = { id, company: companySlug, post: normPost(entry.post) || postFilter || 'guided-queue', source: 'guided', author_name: entry.author_name?.trim() || null, text: entry.text.slice(0, 1500), link: entry.link?.trim() || null, created_at: entry.created_at?.trim() || null, added: now.toISOString() };
+      b.items[id] = { id, company: companySlug, post: entry.post?.trim() || input.post?.trim() || 'guided-queue', source: 'guided', author_name: entry.author_name?.trim() || null, text: entry.text.slice(0, 1500), link: entry.link?.trim() || null, created_at: entry.created_at?.trim() || null, added: now.toISOString() };
     }
     if (input.mark_id) {
       if (!b.items[input.mark_id]) throw new LinkError(`Company comment "${input.mark_id}" is not in the queue.`);

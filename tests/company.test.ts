@@ -53,8 +53,9 @@ test('all 5 company tools work in Terms-safe guided mode on durableSql without t
   assert.deepEqual([unconfiguredPub.mode, unconfiguredPub.published, unconfiguredPub.handoff.admin_url], ['guided', false, 'https://www.linkedin.com/company/99001/admin/']);
   assert.equal((await call(config, linkedin.transport, 'company_post_publish', { company: 'northstar', mode: 'api', text: 'Blocked' })).isError, true);
 
-  const q1 = await runJson(config, linkedin.transport, 'company_comments_next', { company: 'northstar', add: [{ id: 'c1', author_name: 'Mina Ally', text: 'CAN-bus?', post: POST_URN }] });
-  assert.equal(q1.remaining, 1);
+  const qUrl = `https://www.linkedin.com/feed/update/${POST_URN}/?commentUrn=urn%3Ali%3Acomment%3A%28share%3A7000000000000000042%2C456%29`;
+  const q1 = await runJson(config, linkedin.transport, 'company_comments_next', { company: 'northstar', post: POST_URN, add: [{ id: 'c1', author_name: 'Mina Ally', text: 'CAN-bus?', post: qUrl }] });
+  assert.deepEqual([q1.remaining, q1.items[0].post], [1, qUrl]);
   assert.equal((await runJson(config, linkedin.transport, 'company_comments_next', { company: 'northstar', mark_id: 'c1', mark_action: 'done' })).remaining, 0);
 
   const snap = await runJson(config, linkedin.transport, 'company_analytics_sync', { company: 'northstar', snapshot: { followers: 1420, impressions: 6800, clicks: 210, reactions: 95, comments: 14, shares: 9 } });
