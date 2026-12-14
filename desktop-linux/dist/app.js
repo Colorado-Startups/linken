@@ -141,7 +141,7 @@
       });
       showOutput("cfOutput", result);
       $("cfStatus").textContent = "Deployed";
-      if (result?.workerUrl) {
+      if (result && result.workerUrl && !$("stateNote").value.trim()) {
         $("stateNote").value = result.workerUrl;
       }
       setStatus(`Deployed ${result.scriptName} to ${result.workerUrl}`);

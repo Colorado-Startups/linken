@@ -39,10 +39,10 @@
 
     <section class="panel-box" aria-label="Cloudflare Edge">
       <div class="pane-head">
-        <h2>Cloudflare Workers &amp; D1</h2>
+        <h2>Cloudflare Workers &amp; D1 (Health Smoke)</h2>
         <span class="pill" id="cfStatus">Checking...</span>
       </div>
-      <p class="meta">Connect via PKCE loopback OAuth. Deploys use the pinned Linken Worker bundle and pause for digest approval.</p>
+      <p class="meta">Connect via PKCE loopback OAuth. Deploys the pinned Linken health-smoke Worker (<code>/api/health</code> only) to a new script name, refuses to overwrite existing Workers, and pauses for digest approval.</p>
       <div class="field-row">
         <input id="cfClientId" type="text" placeholder="Cloudflare OAuth Client ID" autocomplete="off" aria-label="Cloudflare OAuth Client ID">
         <button type="button" class="btn-primary" id="cfConnectBtn">Connect OAuth</button>
@@ -51,7 +51,7 @@
       </div>
       <div class="field-row">
         <input id="cfAccountId" type="text" placeholder="Account ID (optional)" autocomplete="off" aria-label="Cloudflare Account ID">
-        <input id="cfScriptName" type="text" value="linken-edge" placeholder="Worker script name" autocomplete="off" aria-label="Worker script name">
+        <input id="cfScriptName" type="text" value="linken-edge-health" placeholder="New Worker script name (e.g. linken-edge-health)" autocomplete="off" aria-label="Worker script name">
         <input id="cfD1Name" type="text" placeholder="D1 database name (optional)" autocomplete="off" aria-label="D1 database name">
       </div>
       <div class="field-row">
@@ -59,7 +59,7 @@
           <input id="cfAttachAppSecret" type="checkbox">
           Attach stored <code>app-secret</code> as <code>APP_SECRET</code>
         </label>
-        <button type="button" class="btn-secondary" id="cfDeployBtn">Deploy Pinned Worker</button>
+        <button type="button" class="btn-secondary" id="cfDeployBtn">Deploy Health-Smoke Worker</button>
       </div>
       <pre class="code-box hidden" id="cfOutput"></pre>
     </section>

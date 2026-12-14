@@ -506,6 +506,96 @@ impl LinkenDesktopState {
         Ok(pairs)
     }
 
+    async fn prepare_cf_smoke_deploy(
+        &self,
+        api: &cloudflare::Api<'_>,
+        req: &CfDeployRequest,
+    ) -> Result<PreparedCfDeploy, String> {
+        let bundle_raw = self
+            .config
+            .bundle_json
+            .as_deref()
+            .ok_or_else(|| String::from("No pinned Worker bundle configured for this app"))?;
+        let bundle = Bundle::from_json(bundle_raw).map_err(|e| e.to_string())?;
+        let clean_script =
+            cloudflare::validate_script_name(&req.script_name).map_err(|e| e.to_string())?;
+        let secret_pairs = self.resolve_cf_secret_bindings(&req.secret_keys)?;
+
+        let acct = match req
+            .account_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            Some(id) => cloudflare::validate_account_id(id)
+                .map_err(|e| e.to_string())?
+                .to_owned(),
+            None => api
+                .account_for_subdomain(req.subdomain.as_deref())
+                .await
+                .map_err(|e| e.to_string())?,
+        };
+        let clean_d1_name = req
+            .d1_name
+            .as_deref()
+            .map(cloudflare::validate_d1_name)
+            .transpose()
+            .map_err(|e| e.to_string())?;
+        bundle
+            .form_with_d1_binding(
+                clean_d1_name
+                    .as_ref()
+                    .map(|_| "00000000-0000-4000-8000-000000000000"),
+            )
+            .map_err(|e| e.to_string())?;
+
+        let exists = api
+            .script_exists(&acct, &clean_script)
+            .await
+            .map_err(|e| e.to_string())?;
+        if exists {
+            return Err(format!(
+                "Worker {clean_script} already exists on account {acct}; the pinned health-smoke bundle will not overwrite an existing Worker. Choose a fresh script name."
+            ));
+        }
+
+        let existing_d1 = match clean_d1_name.as_deref() {
+            Some(name) => api.find_d1(&acct, name).await.map_err(|e| e.to_string())?,
+            None => None,
+        };
+        let adding_d1 = clean_d1_name.is_some() && existing_d1.is_none();
+        let limits = api
+            .check_free_plan_limits(&acct, true, adding_d1, req.adding_crons)
+            .await
+            .map_err(|e| e.to_string())?;
+
+        let secret_names: Vec<&str> = secret_pairs.iter().map(|(k, _)| k.as_str()).collect();
+        let summary = json!({
+            "action": "cf_deploy",
+            "bundleKind": "health-smoke",
+            "healthEndpoint": "/api/health",
+            "accountId": acct,
+            "scriptName": clean_script,
+            "manifestSha256": bundle.manifest_sha256,
+            "replacesExistingWorker": false,
+            "d1DatabaseName": clean_d1_name,
+            "d1BindingName": clean_d1_name.as_ref().map(|_| bundle.d1_binding_name()),
+            "reusesExistingD1": existing_d1.is_some(),
+            "migrationCount": bundle.migrations.len(),
+            "secretNames": secret_names,
+            "warnings": limits.warnings,
+        });
+
+        Ok(PreparedCfDeploy {
+            bundle,
+            account_id: acct,
+            script_name: clean_script,
+            d1_name: clean_d1_name,
+            secret_pairs,
+            summary,
+        })
+    }
+
     async fn request_approval<R: Runtime>(
         &self,
         app: &AppHandle<R>,
@@ -578,6 +668,15 @@ fn validate_oauth_client_id(client_id: &str) -> Result<String, String> {
         return Err(String::from("Invalid OAuth public client ID"));
     }
     Ok(clean.to_owned())
+}
+
+struct PreparedCfDeploy {
+    bundle: Bundle,
+    account_id: String,
+    script_name: String,
+    d1_name: Option<String>,
+    secret_pairs: Vec<(String, String)>,
+    summary: Value,
 }
 
 /// Request payload for `cf_deploy`. Worker code always comes from the pinned `ShellConfig.bundle_json`.
@@ -778,117 +877,64 @@ async fn cf_deploy<R: Runtime>(
     state: State<'_, LinkenDesktopState>,
     req: CfDeployRequest,
 ) -> Result<CfDeployResult, String> {
-    let bundle_raw = state
-        .config
-        .bundle_json
-        .as_deref()
-        .ok_or_else(|| String::from("No pinned Worker bundle configured for this app"))?;
-    let bundle = Bundle::from_json(bundle_raw).map_err(|e| e.to_string())?;
-    let clean_script =
-        cloudflare::validate_script_name(&req.script_name).map_err(|e| e.to_string())?;
-    let secret_pairs = state.resolve_cf_secret_bindings(&req.secret_keys)?;
-
     let bearer = state.cf_bearer()?;
     let api = cloudflare::Api::new(&state.http, &bearer);
-    let acct = match req
-        .account_id
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        Some(id) => cloudflare::validate_account_id(id)
-            .map_err(|e| e.to_string())?
-            .to_owned(),
-        None => api
-            .account_for_subdomain(req.subdomain.as_deref())
-            .await
-            .map_err(|e| e.to_string())?,
-    };
-    let clean_d1_name = req
-        .d1_name
-        .as_deref()
-        .map(cloudflare::validate_d1_name)
-        .transpose()
-        .map_err(|e| e.to_string())?;
-    bundle
-        .form_with_d1_binding(
-            clean_d1_name
-                .as_ref()
-                .map(|_| "00000000-0000-4000-8000-000000000000"),
-        )
-        .map_err(|e| e.to_string())?;
-    let exists = api
-        .script_exists(&acct, &clean_script)
-        .await
-        .map_err(|e| e.to_string())?;
-    let existing_d1 = match clean_d1_name.as_deref() {
-        Some(name) => api.find_d1(&acct, name).await.map_err(|e| e.to_string())?,
-        None => None,
-    };
-    let adding_d1 = clean_d1_name.is_some() && existing_d1.is_none();
-    let limits = api
-        .check_free_plan_limits(&acct, !exists, adding_d1, req.adding_crons)
-        .await
-        .map_err(|e| e.to_string())?;
-
-    let secret_names: Vec<&str> = secret_pairs.iter().map(|(k, _)| k.as_str()).collect();
-    let summary = json!({
-        "action": "cf_deploy",
-        "accountId": acct,
-        "scriptName": clean_script,
-        "manifestSha256": bundle.manifest_sha256,
-        "replacesExistingWorker": exists,
-        "d1DatabaseName": clean_d1_name,
-        "d1BindingName": clean_d1_name.as_ref().map(|_| bundle.d1_binding_name()),
-        "reusesExistingD1": existing_d1.is_some(),
-        "migrationCount": bundle.migrations.len(),
-        "secretNames": secret_names,
-        "warnings": limits.warnings,
-    });
+    let prepared = state.prepare_cf_smoke_deploy(&api, &req).await?;
     state
-        .request_approval(&app, "Approve Cloudflare Deploy", &summary)
+        .request_approval(
+            &app,
+            "Approve Cloudflare Health-Smoke Deploy",
+            &prepared.summary,
+        )
         .await?;
 
     let fresh_bearer = state.cf_bearer()?;
     let api = cloudflare::Api::new(&state.http, &fresh_bearer);
-    let (d1_id, d1_plan) = match clean_d1_name.as_deref() {
+    let (d1_id, d1_plan) = match prepared.d1_name.as_deref() {
         Some(name) => {
             let db = api
-                .ensure_d1_database(&acct, name)
+                .ensure_d1_database(&prepared.account_id, name)
                 .await
                 .map_err(|e| e.to_string())?;
-            (Some(db.uuid), bundle.migration_plan())
+            (Some(db.uuid), prepared.bundle.migration_plan())
         }
         None => (None, Vec::new()),
     };
-    let (content_type, body) = bundle
+    let (content_type, body) = prepared
+        .bundle
         .form_with_d1_binding(d1_id.as_deref())
         .map_err(|e| e.to_string())?;
     if let Some(ref uuid) = d1_id
         && !d1_plan.is_empty()
     {
-        api.apply_d1_migrations(&acct, uuid, &d1_plan)
+        api.apply_d1_migrations(&prepared.account_id, uuid, &d1_plan)
             .await
             .map_err(|e| e.to_string())?;
     }
-    api.upload_script(&acct, &clean_script, &content_type, body)
-        .await
-        .map_err(|e| e.to_string())?;
+    api.upload_script(
+        &prepared.account_id,
+        &prepared.script_name,
+        &content_type,
+        body,
+    )
+    .await
+    .map_err(|e| e.to_string())?;
 
-    let pair_refs: Vec<(&str, &str)> = secret_pairs
+    let pair_refs: Vec<(&str, &str)> = prepared
+        .secret_pairs
         .iter()
         .map(|(k, v)| (k.as_str(), v.as_str()))
         .collect();
     let applied_secrets = if pair_refs.is_empty() {
         Vec::new()
     } else {
-        api.set_secrets(&acct, &clean_script, &pair_refs)
+        api.set_secrets(&prepared.account_id, &prepared.script_name, &pair_refs)
             .await
             .map_err(|e| cloudflare::half_done("app-secret")(e).to_string())?
     };
 
     let worker_url = api
-        .enable_subdomain(&acct, &clean_script)
+        .enable_subdomain(&prepared.account_id, &prepared.script_name)
         .await
         .map_err(|e| cloudflare::half_done("address")(e).to_string())?;
 
@@ -903,8 +949,8 @@ async fn cf_deploy<R: Runtime>(
     .await?;
 
     Ok(CfDeployResult {
-        account_id: acct,
-        script_name: clean_script,
+        account_id: prepared.account_id,
+        script_name: prepared.script_name,
         worker_url,
         d1_id,
         applied_secrets,
@@ -1723,6 +1769,69 @@ mod tests {
                 .unwrap();
         assert_eq!(accepted.script_name, "linken-edge");
         assert_eq!(accepted.secret_keys, vec![String::from("app-secret")]);
+    }
+
+    #[test]
+    fn cf_smoke_deploy_refuses_existing_worker_and_labels_fresh_smoke_target() {
+        run_async(async {
+            let store = Arc::new(MemoryStore::new());
+            let state =
+                LinkenDesktopState::with_shared_store(ShellConfig::default(), store).unwrap();
+            let cf_base = serve_json_queue(vec![
+                (
+                    "200 OK",
+                    String::from(r#"{"success":true,"errors":[],"result":{"id":"linken-edge"}}"#),
+                ),
+                (
+                    "404 Not Found",
+                    String::from(r#"{"success":false,"errors":[{"code":10007,"message":"not found"}],"result":null}"#),
+                ),
+                (
+                    "200 OK",
+                    String::from(r#"{"success":true,"errors":[],"result":[]}"#),
+                ),
+                (
+                    "200 OK",
+                    String::from(r#"{"success":true,"errors":[],"result":[],"result_info":{"total_pages":1}}"#),
+                ),
+            ])
+            .await;
+
+            let http = reqwest::Client::new();
+            let api = cloudflare::Api::with_base(&http, &cf_base, "mock-cf-bearer");
+            let account_id = String::from("0123456789abcdef0123456789abcdef");
+
+            let existing_req = CfDeployRequest {
+                account_id: Some(account_id.clone()),
+                subdomain: None,
+                script_name: String::from("linken-edge"),
+                d1_name: None,
+                secret_keys: vec![],
+                adding_crons: 0,
+            };
+            let err = match state.prepare_cf_smoke_deploy(&api, &existing_req).await {
+                Ok(_) => panic!("expected existing Worker overwrite to be refused"),
+                Err(err) => err,
+            };
+            assert!(err.contains("will not overwrite an existing Worker"));
+
+            let fresh_req = CfDeployRequest {
+                account_id: Some(account_id),
+                subdomain: None,
+                script_name: String::from("linken-edge-health"),
+                d1_name: None,
+                secret_keys: vec![],
+                adding_crons: 0,
+            };
+            let prepared = state
+                .prepare_cf_smoke_deploy(&api, &fresh_req)
+                .await
+                .unwrap();
+            assert_eq!(prepared.summary["bundleKind"], "health-smoke");
+            assert_eq!(prepared.summary["healthEndpoint"], "/api/health");
+            assert_eq!(prepared.summary["replacesExistingWorker"], false);
+            assert_eq!(prepared.script_name, "linken-edge-health");
+        });
     }
 
     #[test]
