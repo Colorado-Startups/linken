@@ -1,0 +1,12 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "approve",
+  "description": "Approval modal capabilities restricted strictly to approve-* windows.",
+  "windows": ["approve-*"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-approve-ready",
+    "allow-approve-answer"
+  ]
+}
