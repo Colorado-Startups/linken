@@ -22,7 +22,8 @@ use character_kit_core::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tauri::{
-    AppHandle, Manager, Runtime, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
+    AppHandle, Manager, Runtime, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    WindowEvent,
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
 };
@@ -43,9 +44,21 @@ const HEALTH_WAIT_TRIES: u32 = 30;
 const HEALTH_WAIT_GAP: Duration = Duration::from_secs(4);
 
 const WRITABLE_SECRETS: [&str; 2] = ["linkedin-token", "app-secret"];
-const READABLE_SECRETS: [&str; 1] = ["app-secret"];
+const READABLE_SECRETS: [&str; 0] = [];
+/// Key prefix reserved for native provider token persistence inside OS keychain storage.
+pub const RESERVED_SECRET_PREFIX: &str = "__character_kit_";
 const ALLOWED_SAVE_EXTS: [&str; 5] = ["zip", "json", "png", "pdf", "csv"];
 const ALLOWED_HTTP_HOSTS: [&str; 1] = ["api.linkedin.com"];
+
+/// Expected `manifest_sha256` of the compile-time pinned Linken edge Worker [`Bundle`].
+pub const PINNED_WORKER_MANIFEST_SHA256: &str =
+    "48def5a9662ba1643419f8a2a2de11c26a1f8d8535ec3614d253d379cd1aca35";
+
+/// Compile-time pinned Worker [`Bundle`] JSON deployed by `cf_deploy`.
+///
+/// Worker code is never accepted from webview IPC; `ShellConfig::validate` and `cf_deploy`
+/// verify every module SHA-256 and `manifest_sha256` with `Bundle::from_json` before deploy.
+pub const PINNED_WORKER_BUNDLE_JSON: &str = r#"{"main_module":"index.mjs","modules":[{"name":"index.mjs","content_type":"application/javascript+module","content_base64":"Ly8gU1BEWC1MaWNlbnNlLUlkZW50aWZpZXI6IEFwYWNoZS0yLjAKZXhwb3J0IGRlZmF1bHQgewogIGFzeW5jIGZldGNoKHJlcXVlc3QpIHsKICAgIGNvbnN0IHVybCA9IG5ldyBVUkwocmVxdWVzdC51cmwpOwogICAgaWYgKHVybC5wYXRobmFtZSA9PT0gIi9hcGkvaGVhbHRoIikgewogICAgICByZXR1cm4gUmVzcG9uc2UuanNvbih7IG9rOiB0cnVlLCBzZXJ2aWNlOiAibGlua2VuLWVkZ2UiIH0pOwogICAgfQogICAgcmV0dXJuIG5ldyBSZXNwb25zZSgiTm90IEZvdW5kIiwgeyBzdGF0dXM6IDQwNCB9KTsKICB9LAp9Owo=","sha256":"da2792eeb38d4a6ecbc899dbe7765687473bfec6dd5fbda0b5924b29ecaba1a7"}],"metadata":{"compatibility_date":"2026-12-01"},"migrations":[],"manifest_sha256":"48def5a9662ba1643419f8a2a2de11c26a1f8d8535ec3614d253d379cd1aca35"}"#;
 
 /// OS credential manager adapter backed by `keyring` (`Secret Service` on Linux).
 #[derive(Debug, Default)]
@@ -69,7 +82,9 @@ impl SecretStore for KeyringStore {
     fn set(&self, service: &str, key: &str, value: &str) -> Result<(), SecretError> {
         let entry =
             keyring::Entry::new(service, key).map_err(|e| SecretError::Backend(e.to_string()))?;
-        entry.set_password(value).map_err(|e| SecretError::Backend(e.to_string()))
+        entry
+            .set_password(value)
+            .map_err(|e| SecretError::Backend(e.to_string()))
     }
 
     fn delete(&self, service: &str, key: &str) -> Result<(), SecretError> {
@@ -112,7 +127,10 @@ struct StoredToken {
 }
 
 fn now_unix_secs() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or(Duration::ZERO).as_secs()
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or(Duration::ZERO)
+        .as_secs()
 }
 
 /// Runtime settings for the Linken desktop shell.
@@ -124,6 +142,8 @@ pub struct ShellConfig {
     pub readable_secrets: Vec<String>,
     pub allowed_save_extensions: Vec<String>,
     pub allowed_http_hosts: Vec<String>,
+    pub oauth_providers: HashMap<String, Provider>,
+    pub bundle_json: Option<String>,
     pub state_filename: String,
     pub approval_path: String,
     pub user_agent: String,
@@ -138,10 +158,76 @@ impl Default for ShellConfig {
             readable_secrets: READABLE_SECRETS.iter().map(|s| (*s).to_owned()).collect(),
             allowed_save_extensions: ALLOWED_SAVE_EXTS.iter().map(|s| (*s).to_owned()).collect(),
             allowed_http_hosts: ALLOWED_HTTP_HOSTS.iter().map(|s| (*s).to_owned()).collect(),
+            oauth_providers: HashMap::new(),
+            bundle_json: Some(String::from(PINNED_WORKER_BUNDLE_JSON)),
             state_filename: String::from(STATE_FILENAME),
             approval_path: String::from(APPROVAL_PATH),
             user_agent: String::from(USER_AGENT),
         }
+    }
+}
+
+impl ShellConfig {
+    /// Validates identifiers, reserved key prefixes, secret subset invariants, paths, OAuth providers, and Worker bundle.
+    pub fn validate(&self) -> Result<(), String> {
+        if self.app_name.trim().is_empty() {
+            return Err(String::from("ShellConfig.app_name cannot be empty"));
+        }
+        if self.service_id.trim().is_empty() {
+            return Err(String::from("ShellConfig.service_id cannot be empty"));
+        }
+        if self.user_agent.trim().is_empty() {
+            return Err(String::from("ShellConfig.user_agent cannot be empty"));
+        }
+        for key in self
+            .writable_secrets
+            .iter()
+            .chain(self.readable_secrets.iter())
+        {
+            let trimmed = key.trim();
+            if trimmed.is_empty() {
+                return Err(String::from("Secret key cannot be empty"));
+            }
+            if trimmed.starts_with(RESERVED_SECRET_PREFIX) {
+                return Err(format!(
+                    "Secret key prefix {RESERVED_SECRET_PREFIX} is reserved for native sessions"
+                ));
+            }
+        }
+        for key in &self.readable_secrets {
+            if !self.writable_secrets.contains(key) {
+                return Err(format!("Readable secret {key} must be in writable_secrets"));
+            }
+        }
+        let clean_approval = self.approval_path.trim();
+        let rel = files::validate_relative_path(clean_approval).map_err(|e| e.to_string())?;
+        if rel.extension().and_then(|e| e.to_str()) != Some("html") {
+            return Err(String::from(
+                "ShellConfig.approval_path must end with .html",
+            ));
+        }
+        files::validate_save_name(&self.state_filename, &["json"]).map_err(|e| e.to_string())?;
+        if let Some(raw) = self.bundle_json.as_deref() {
+            Bundle::from_json(raw).map_err(|e| format!("Invalid bundled Worker artifact: {e}"))?;
+        }
+        for (provider_id, provider) in &self.oauth_providers {
+            validate_nonempty_id(provider_id, "OAuth provider ID")?;
+            validate_oauth_client_id(&provider.client_id)?;
+            if provider.name.trim().is_empty() {
+                return Err(String::from("OAuth provider name cannot be empty"));
+            }
+            net::validate_public_https_url(&provider.authorize_url).map_err(|e| e.to_string())?;
+            net::validate_public_https_url(&provider.token_url).map_err(|e| e.to_string())?;
+            if let Some(revoke) = provider
+                .revoke_url
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                net::validate_public_https_url(revoke).map_err(|e| e.to_string())?;
+            }
+        }
+        Ok(())
     }
 }
 
@@ -181,14 +267,7 @@ impl LinkenDesktopState {
         config: ShellConfig,
         store: Arc<dyn SecretStore>,
     ) -> Result<Self, String> {
-        if config.service_id.trim().is_empty() {
-            return Err(String::from("Service ID cannot be empty"));
-        }
-        for key in &config.readable_secrets {
-            if !config.writable_secrets.contains(key) {
-                return Err(format!("Readable secret {key} must be in writable_secrets"));
-            }
-        }
+        config.validate()?;
         let http = reqwest::Client::builder()
             .timeout(HTTP_TIMEOUT)
             .build()
@@ -222,7 +301,11 @@ impl LinkenDesktopState {
     }
 
     fn load_persisted_token(&self, key: &str) -> Option<Token> {
-        let raw = self.provider_store.get(&self.config.service_id, key).ok().flatten()?;
+        let raw = self
+            .provider_store
+            .get(&self.config.service_id, key)
+            .ok()
+            .flatten()?;
         let Ok(stored) = serde_json::from_str::<StoredToken>(&raw) else {
             let _ = self.provider_store.delete(&self.config.service_id, key);
             return None;
@@ -232,7 +315,11 @@ impl LinkenDesktopState {
             let _ = self.provider_store.delete(&self.config.service_id, key);
             return None;
         }
-        Some(Token::from_remaining(stored.secret, stored.refresh_secret, remaining))
+        Some(Token::from_remaining(
+            stored.secret,
+            stored.refresh_secret,
+            remaining,
+        ))
     }
 
     fn persist_token_fields(
@@ -272,7 +359,9 @@ impl LinkenDesktopState {
 
     /// Removes any persisted Cloudflare OAuth token from native-only storage.
     pub fn clear_cf_token(&self) -> Result<(), String> {
-        self.provider_store.delete(&self.config.service_id, CF_TOKEN_KEY).map_err(|e| e.to_string())
+        self.provider_store
+            .delete(&self.config.service_id, CF_TOKEN_KEY)
+            .map_err(|e| e.to_string())
     }
 
     /// Persists the active GitHub App token in native-only storage.
@@ -287,7 +376,9 @@ impl LinkenDesktopState {
     pub fn disconnect_gh(&self) -> Result<(), String> {
         let _guard = self.gh_store_lock.lock().unwrap_or_else(|e| e.into_inner());
         self.gh_auth.disconnect();
-        self.provider_store.delete(&self.config.service_id, GH_TOKEN_KEY).map_err(|e| e.to_string())
+        self.provider_store
+            .delete(&self.config.service_id, GH_TOKEN_KEY)
+            .map_err(|e| e.to_string())
     }
 
     /// Returns the active Cloudflare bearer token from native memory.
@@ -305,6 +396,114 @@ impl LinkenDesktopState {
     /// Returns the active GitHub App bearer token from native memory.
     pub fn gh_bearer(&self) -> Result<String, String> {
         self.gh_auth.bearer().map_err(|e| e.to_string())
+    }
+
+    /// Reads an allowlisted secret only if explicitly marked readable (`READABLE_SECRETS` is empty by default).
+    pub fn read_readable_secret(&self, key: &str) -> Result<Option<String>, String> {
+        if !self.readable_secrets.contains(key) {
+            return Err(format!("{key} is not in the readable secrets subset"));
+        }
+        self.secrets
+            .get(&self.config.service_id, key)
+            .map_err(|e| e.to_string())
+    }
+
+    /// Cancels and clears any pending loopback OAuth attempt for `provider_id`.
+    pub fn cancel_pending_oauth(&self, provider_id: &str) {
+        let mut map = self.oauth_pending.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(entry) = map.get_mut(provider_id) {
+            entry.slot.cancel();
+            entry.flow = None;
+            entry.cancel_rx = None;
+        }
+    }
+
+    /// Starts a loopback OAuth flow restricted strictly to `config.oauth_providers` and cancels the slot on error.
+    pub async fn begin_oauth_loopback_with_opener<F>(
+        &self,
+        provider_id: &str,
+        open_url: F,
+    ) -> Result<String, String>
+    where
+        F: FnOnce(&str) -> Result<(), String>,
+    {
+        let clean_id = validate_nonempty_id(provider_id, "OAuth provider ID")?;
+        let provider = self
+            .config
+            .oauth_providers
+            .get(clean_id)
+            .cloned()
+            .ok_or_else(|| format!("Unknown OAuth provider: {clean_id}"))?;
+
+        let slot = {
+            let mut map = self.oauth_pending.lock().unwrap_or_else(|e| e.into_inner());
+            let entry = map.entry(clean_id.to_owned()).or_default();
+            let (generation, cancel_rx) = entry.slot.begin();
+            entry.generation = generation;
+            entry.flow = None;
+            entry.cancel_rx = Some(cancel_rx);
+            generation
+        };
+
+        let flow = match Flow::begin(provider, &self.config.app_name).await {
+            Ok(flow) => flow,
+            Err(err) => {
+                self.cancel_pending_oauth(clean_id);
+                return Err(connect_err_msg(err));
+            }
+        };
+        let auth_url = flow.url.clone();
+        if let Err(err) = open_url(&auth_url) {
+            self.cancel_pending_oauth(clean_id);
+            return Err(err);
+        }
+
+        let mut map = self.oauth_pending.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(entry) = map.get_mut(clean_id) else {
+            return Err(String::from("OAuth session missing"));
+        };
+        if !entry.slot.is_current(slot) {
+            return Err(String::from("OAuth sign-in was superseded"));
+        }
+        entry.flow = Some(flow);
+        Ok(auth_url)
+    }
+
+    /// Cancels pending sign-in, removes any stored token, and revokes it against the configured provider.
+    pub async fn disconnect_oauth(&self, provider_id: &str) -> Result<bool, String> {
+        let clean_id = validate_nonempty_id(provider_id, "OAuth provider ID")?;
+        self.cancel_pending_oauth(clean_id);
+        let removed = self
+            .oauth_tokens
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(clean_id);
+        if let (Some(tok), Some(provider)) = (
+            removed.as_ref(),
+            self.config.oauth_providers.get(clean_id).cloned(),
+        ) && let Some(bearer) = tok.bearer()
+        {
+            let _ = oauth::revoke(&self.http, &provider, bearer).await;
+        }
+        Ok(removed.is_some())
+    }
+
+    fn resolve_cf_secret_bindings(
+        &self,
+        secret_keys: &[String],
+    ) -> Result<Vec<(String, String)>, String> {
+        let mut pairs = Vec::with_capacity(secret_keys.len());
+        for key in secret_keys {
+            let cf_name = key.trim().replace('-', "_").to_ascii_uppercase();
+            cloudflare::validate_secret_name(&cf_name).map_err(|e| e.to_string())?;
+            let val = self
+                .secrets
+                .get(&self.config.service_id, key)
+                .map_err(|e| e.to_string())?
+                .ok_or_else(|| format!("Secret {key} is not set yet"))?;
+            pairs.push((cf_name, val));
+        }
+        Ok(pairs)
     }
 
     async fn request_approval<R: Runtime>(
@@ -365,24 +564,29 @@ fn connect_err_msg(err: oauth::ConnectError) -> String {
     }
 }
 
+fn validate_nonempty_id<'a>(raw: &'a str, label: &str) -> Result<&'a str, String> {
+    let clean = raw.trim();
+    if clean.is_empty() || clean.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err(format!("Invalid {label}"));
+    }
+    Ok(clean)
+}
+
 fn validate_oauth_client_id(client_id: &str) -> Result<String, String> {
-    let clean = client_id.trim();
-    if clean.is_empty()
-        || clean.ends_with("_PENDING")
-        || clean.chars().any(|c| c.is_whitespace() || c.is_control())
-    {
+    let clean = validate_nonempty_id(client_id, "OAuth public client ID")?;
+    if clean.ends_with("_PENDING") {
         return Err(String::from("Invalid OAuth public client ID"));
     }
     Ok(clean.to_owned())
 }
 
+/// Request payload for `cf_deploy`. Worker code always comes from the pinned `ShellConfig.bundle_json`.
 #[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct CfDeployRequest {
     pub account_id: Option<String>,
     pub subdomain: Option<String>,
     pub script_name: String,
-    pub bundle_json: String,
     #[serde(default)]
     pub d1_name: Option<String>,
     #[serde(default)]
@@ -424,55 +628,6 @@ pub struct GhCreateRepoResult {
     pub commit_sha: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OAuthProviderRequest {
-    pub name: String,
-    pub authorize_url: String,
-    pub token_url: String,
-    #[serde(default)]
-    pub revoke_url: Option<String>,
-    pub client_id: String,
-    pub scope: String,
-    #[serde(default)]
-    pub denied_codes: Vec<String>,
-    #[serde(default)]
-    pub default_expires_in: Option<u64>,
-}
-
-fn build_oauth_provider(req: OAuthProviderRequest) -> Result<Provider, String> {
-    let client_id = validate_oauth_client_id(&req.client_id)?;
-    let auth = net::validate_public_https_url(&req.authorize_url).map_err(|e| e.to_string())?;
-    let token = net::validate_public_https_url(&req.token_url).map_err(|e| e.to_string())?;
-    let revoke = req
-        .revoke_url
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(net::validate_public_https_url)
-        .transpose()
-        .map_err(|e| e.to_string())?
-        .map(String::from);
-    let name = req.name.trim();
-    if name.is_empty() {
-        return Err(String::from("OAuth provider name cannot be empty"));
-    }
-    Ok(Provider {
-        name: name.to_owned(),
-        authorize_url: auth.to_string(),
-        token_url: token.to_string(),
-        revoke_url: revoke,
-        client_id,
-        scope: req.scope.trim().to_owned(),
-        denied_codes: if req.denied_codes.is_empty() {
-            vec![String::from("access_denied")]
-        } else {
-            req.denied_codes
-        },
-        default_expires_in: req.default_expires_in.unwrap_or(3600),
-    })
-}
-
 #[tauri::command]
 async fn secret_has(key: String, state: State<'_, LinkenDesktopState>) -> Result<bool, String> {
     let secrets = state.secrets.has(&state.config.service_id, &key);
@@ -484,10 +639,7 @@ async fn secret_get(
     key: String,
     state: State<'_, LinkenDesktopState>,
 ) -> Result<Option<String>, String> {
-    if !state.readable_secrets.contains(&key) {
-        return Err(format!("{key} is not in the readable secrets subset"));
-    }
-    state.secrets.get(&state.config.service_id, &key).map_err(|e| e.to_string())
+    state.read_readable_secret(&key)
 }
 
 #[tauri::command]
@@ -496,18 +648,27 @@ async fn secret_set(
     value: String,
     state: State<'_, LinkenDesktopState>,
 ) -> Result<(), String> {
-    state.secrets.set(&state.config.service_id, &key, &value).map_err(|e| e.to_string())
+    state
+        .secrets
+        .set(&state.config.service_id, &key, &value)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 async fn secret_delete(key: String, state: State<'_, LinkenDesktopState>) -> Result<(), String> {
-    state.secrets.delete(&state.config.service_id, &key).map_err(|e| e.to_string())
+    state
+        .secrets
+        .delete(&state.config.service_id, &key)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 async fn secret_clear_all(state: State<'_, LinkenDesktopState>) -> Result<(), String> {
     for key in &state.config.writable_secrets {
-        state.secrets.delete(&state.config.service_id, key).map_err(|e| e.to_string())?;
+        state
+            .secrets
+            .delete(&state.config.service_id, key)
+            .map_err(|e| e.to_string())?;
     }
     Ok(())
 }
@@ -546,21 +707,27 @@ async fn cf_connect<R: Runtime>(
     state: State<'_, LinkenDesktopState>,
 ) -> Result<bool, String> {
     if app.try_state::<Opener<R>>().is_none() {
-        return Err(String::from("tauri-plugin-opener must be registered on the host app"));
+        return Err(String::from(
+            "tauri-plugin-opener must be registered on the host app",
+        ));
     }
     let clean_id = validate_oauth_client_id(&client_id)?;
     let provider = Provider::cloudflare(clean_id);
     let (generation, cancel_rx) = state.cf_slot.begin();
-    let flow = Flow::begin(provider, &state.config.app_name).await.map_err(|e| {
-        state.cf_slot.cancel();
-        connect_err_msg(e)
-    })?;
+    let flow = Flow::begin(provider, &state.config.app_name)
+        .await
+        .map_err(|e| {
+            state.cf_slot.cancel();
+            connect_err_msg(e)
+        })?;
     if let Err(err) = app.opener().open_url(&flow.url, None::<&str>) {
         state.cf_slot.cancel();
         return Err(err.to_string());
     }
-    let token =
-        flow.finish(&state.http, OAUTH_WAIT_TIMEOUT, cancel_rx).await.map_err(connect_err_msg)?;
+    let token = flow
+        .finish(&state.http, OAUTH_WAIT_TIMEOUT, cancel_rx)
+        .await
+        .map_err(connect_err_msg)?;
     let mut guard = state.cf_token.lock().unwrap_or_else(|e| e.into_inner());
     if !state.cf_slot.is_current(generation) {
         return Err(String::from("Cloudflare sign-in was cancelled"));
@@ -568,6 +735,11 @@ async fn cf_connect<R: Runtime>(
     state.persist_cf_token(&token);
     *guard = Some(token);
     Ok(true)
+}
+
+#[tauri::command]
+fn cf_status(state: State<'_, LinkenDesktopState>) -> bool {
+    state.cf_bearer().is_ok()
 }
 
 #[tauri::command]
@@ -606,28 +778,31 @@ async fn cf_deploy<R: Runtime>(
     state: State<'_, LinkenDesktopState>,
     req: CfDeployRequest,
 ) -> Result<CfDeployResult, String> {
-    let bundle = Bundle::from_json(&req.bundle_json).map_err(|e| e.to_string())?;
+    let bundle_raw = state
+        .config
+        .bundle_json
+        .as_deref()
+        .ok_or_else(|| String::from("No pinned Worker bundle configured for this app"))?;
+    let bundle = Bundle::from_json(bundle_raw).map_err(|e| e.to_string())?;
     let clean_script =
         cloudflare::validate_script_name(&req.script_name).map_err(|e| e.to_string())?;
-
-    let mut secret_pairs = Vec::new();
-    for key in &req.secret_keys {
-        cloudflare::validate_secret_name(key).map_err(|e| e.to_string())?;
-        let val = state
-            .secrets
-            .get(&state.config.service_id, key)
-            .map_err(|e| e.to_string())?
-            .ok_or_else(|| format!("Secret {key} is not set yet"))?;
-        secret_pairs.push((key.clone(), val));
-    }
+    let secret_pairs = state.resolve_cf_secret_bindings(&req.secret_keys)?;
 
     let bearer = state.cf_bearer()?;
     let api = cloudflare::Api::new(&state.http, &bearer);
-    let acct = match req.account_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-        Some(id) => cloudflare::validate_account_id(id).map_err(|e| e.to_string())?.to_owned(),
-        None => {
-            api.account_for_subdomain(req.subdomain.as_deref()).await.map_err(|e| e.to_string())?
-        }
+    let acct = match req
+        .account_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(id) => cloudflare::validate_account_id(id)
+            .map_err(|e| e.to_string())?
+            .to_owned(),
+        None => api
+            .account_for_subdomain(req.subdomain.as_deref())
+            .await
+            .map_err(|e| e.to_string())?,
     };
     let clean_d1_name = req
         .d1_name
@@ -637,10 +812,15 @@ async fn cf_deploy<R: Runtime>(
         .map_err(|e| e.to_string())?;
     bundle
         .form_with_d1_binding(
-            clean_d1_name.as_ref().map(|_| "00000000-0000-4000-8000-000000000000"),
+            clean_d1_name
+                .as_ref()
+                .map(|_| "00000000-0000-4000-8000-000000000000"),
         )
         .map_err(|e| e.to_string())?;
-    let exists = api.script_exists(&acct, &clean_script).await.map_err(|e| e.to_string())?;
+    let exists = api
+        .script_exists(&acct, &clean_script)
+        .await
+        .map_err(|e| e.to_string())?;
     let existing_d1 = match clean_d1_name.as_deref() {
         Some(name) => api.find_d1(&acct, name).await.map_err(|e| e.to_string())?,
         None => None,
@@ -665,30 +845,40 @@ async fn cf_deploy<R: Runtime>(
         "secretNames": secret_names,
         "warnings": limits.warnings,
     });
-    state.request_approval(&app, "Approve Cloudflare Deploy", &summary).await?;
+    state
+        .request_approval(&app, "Approve Cloudflare Deploy", &summary)
+        .await?;
 
     let fresh_bearer = state.cf_bearer()?;
     let api = cloudflare::Api::new(&state.http, &fresh_bearer);
     let (d1_id, d1_plan) = match clean_d1_name.as_deref() {
         Some(name) => {
-            let db = api.ensure_d1_database(&acct, name).await.map_err(|e| e.to_string())?;
+            let db = api
+                .ensure_d1_database(&acct, name)
+                .await
+                .map_err(|e| e.to_string())?;
             (Some(db.uuid), bundle.migration_plan())
         }
         None => (None, Vec::new()),
     };
-    let (content_type, body) =
-        bundle.form_with_d1_binding(d1_id.as_deref()).map_err(|e| e.to_string())?;
+    let (content_type, body) = bundle
+        .form_with_d1_binding(d1_id.as_deref())
+        .map_err(|e| e.to_string())?;
     if let Some(ref uuid) = d1_id
         && !d1_plan.is_empty()
     {
-        api.apply_d1_migrations(&acct, uuid, &d1_plan).await.map_err(|e| e.to_string())?;
+        api.apply_d1_migrations(&acct, uuid, &d1_plan)
+            .await
+            .map_err(|e| e.to_string())?;
     }
     api.upload_script(&acct, &clean_script, &content_type, body)
         .await
         .map_err(|e| e.to_string())?;
 
-    let pair_refs: Vec<(&str, &str)> =
-        secret_pairs.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    let pair_refs: Vec<(&str, &str)> = secret_pairs
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
     let applied_secrets = if pair_refs.is_empty() {
         Vec::new()
     } else {
@@ -729,18 +919,11 @@ async fn cf_set_secrets<R: Runtime>(
     script_name: String,
     secret_keys: Vec<String>,
 ) -> Result<Vec<String>, String> {
-    let acct = cloudflare::validate_account_id(&account_id).map_err(|e| e.to_string())?.to_owned();
+    let acct = cloudflare::validate_account_id(&account_id)
+        .map_err(|e| e.to_string())?
+        .to_owned();
     let clean_script = cloudflare::validate_script_name(&script_name).map_err(|e| e.to_string())?;
-    let mut secret_pairs = Vec::new();
-    for key in &secret_keys {
-        cloudflare::validate_secret_name(key).map_err(|e| e.to_string())?;
-        let val = state
-            .secrets
-            .get(&state.config.service_id, key)
-            .map_err(|e| e.to_string())?
-            .ok_or_else(|| format!("Secret {key} is not set yet"))?;
-        secret_pairs.push((key.clone(), val));
-    }
+    let secret_pairs = state.resolve_cf_secret_bindings(&secret_keys)?;
     let key_names: Vec<&str> = secret_pairs.iter().map(|(k, _)| k.as_str()).collect();
     let summary = json!({
         "action": "cf_set_secrets",
@@ -748,13 +931,19 @@ async fn cf_set_secrets<R: Runtime>(
         "scriptName": clean_script,
         "secretNames": key_names,
     });
-    state.request_approval(&app, "Approve Worker Secrets", &summary).await?;
+    state
+        .request_approval(&app, "Approve Worker Secrets", &summary)
+        .await?;
 
     let bearer = state.cf_bearer()?;
     let api = cloudflare::Api::new(&state.http, &bearer);
-    let pair_refs: Vec<(&str, &str)> =
-        secret_pairs.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
-    api.set_secrets(&acct, &clean_script, &pair_refs).await.map_err(|e| e.to_string())
+    let pair_refs: Vec<(&str, &str)> = secret_pairs
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    api.set_secrets(&acct, &clean_script, &pair_refs)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -764,18 +953,24 @@ async fn cf_remove<R: Runtime>(
     account_id: String,
     script_name: String,
 ) -> Result<bool, String> {
-    let acct = cloudflare::validate_account_id(&account_id).map_err(|e| e.to_string())?.to_owned();
+    let acct = cloudflare::validate_account_id(&account_id)
+        .map_err(|e| e.to_string())?
+        .to_owned();
     let clean_script = cloudflare::validate_script_name(&script_name).map_err(|e| e.to_string())?;
     let summary = json!({
         "action": "cf_remove",
         "accountId": acct,
         "scriptName": clean_script,
     });
-    state.request_approval(&app, "Approve Worker Removal", &summary).await?;
+    state
+        .request_approval(&app, "Approve Worker Removal", &summary)
+        .await?;
 
     let bearer = state.cf_bearer()?;
     let api = cloudflare::Api::new(&state.http, &bearer);
-    api.remove_script(&acct, &clean_script).await.map_err(|e| e.to_string())
+    api.remove_script(&acct, &clean_script)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -804,6 +999,11 @@ async fn gh_device_poll(
         state.persist_gh_token();
     }
     Ok(status)
+}
+
+#[tauri::command]
+fn gh_status(state: State<'_, LinkenDesktopState>) -> bool {
+    state.gh_bearer().is_ok()
 }
 
 #[tauri::command]
@@ -851,7 +1051,9 @@ async fn gh_create_repo<R: Runtime>(
         "filePaths": file_paths,
         "enableActionsPr": req.enable_actions_pr,
     });
-    state.request_approval(&app, "Approve Private Repository Setup", &summary).await?;
+    state
+        .request_approval(&app, "Approve Private Repository Setup", &summary)
+        .await?;
 
     let bearer = state.gh_bearer()?;
     let api = github::Api::new(&state.http, &bearer);
@@ -869,7 +1071,10 @@ async fn gh_create_repo<R: Runtime>(
         api.ensure_branch(&owner_login, &repo_slug, &repo.default_branch, branch)
             .await
             .map_err(|e| e.to_string())?;
-        let msg = req.commit_message.as_deref().unwrap_or("Seed repository files");
+        let msg = req
+            .commit_message
+            .as_deref()
+            .unwrap_or("Seed repository files");
         let sha = api
             .seed_files_single_commit(&owner_login, &repo_slug, branch, msg, &req.files)
             .await
@@ -889,38 +1094,19 @@ async fn oauth_loopback_start<R: Runtime>(
     app: AppHandle<R>,
     state: State<'_, LinkenDesktopState>,
     provider_id: String,
-    provider: OAuthProviderRequest,
 ) -> Result<String, String> {
     if app.try_state::<Opener<R>>().is_none() {
-        return Err(String::from("tauri-plugin-opener must be registered on the host app"));
+        return Err(String::from(
+            "tauri-plugin-opener must be registered on the host app",
+        ));
     }
-    let built_provider = build_oauth_provider(provider)?;
-    let slot = {
-        let mut map = state.oauth_pending.lock().unwrap_or_else(|e| e.into_inner());
-        let entry = map.entry(provider_id.clone()).or_default();
-        let (generation, cancel_rx) = entry.slot.begin();
-        entry.generation = generation;
-        entry.flow = None;
-        entry.cancel_rx = Some(cancel_rx);
-        generation
-    };
-
-    let flow =
-        Flow::begin(built_provider, &state.config.app_name).await.map_err(connect_err_msg)?;
-    let auth_url = flow.url.clone();
-    if let Err(err) = app.opener().open_url(&auth_url, None::<&str>) {
-        return Err(err.to_string());
-    }
-
-    let mut map = state.oauth_pending.lock().unwrap_or_else(|e| e.into_inner());
-    let Some(entry) = map.get_mut(&provider_id) else {
-        return Err(String::from("OAuth session missing"));
-    };
-    if !entry.slot.is_current(slot) {
-        return Err(String::from("OAuth sign-in was superseded"));
-    }
-    entry.flow = Some(flow);
-    Ok(auth_url)
+    state
+        .begin_oauth_loopback_with_opener(&provider_id, |url| {
+            app.opener()
+                .open_url(url, None::<&str>)
+                .map_err(|e| e.to_string())
+        })
+        .await
 }
 
 #[tauri::command]
@@ -928,43 +1114,53 @@ async fn oauth_loopback_wait(
     state: State<'_, LinkenDesktopState>,
     provider_id: String,
 ) -> Result<bool, String> {
+    let clean_id = validate_nonempty_id(&provider_id, "OAuth provider ID")?.to_owned();
     let (generation, flow, cancel_rx) = {
-        let mut map = state.oauth_pending.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(entry) = map.get_mut(&provider_id) else {
-            return Err(format!("No pending sign-in for provider {provider_id}"));
+        let mut map = state
+            .oauth_pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let Some(entry) = map.get_mut(&clean_id) else {
+            return Err(format!("No pending sign-in for provider {clean_id}"));
         };
         let generation = entry.generation;
         let flow = entry
             .flow
             .take()
-            .ok_or_else(|| format!("Call oauth_loopback_start first for {provider_id}"))?;
+            .ok_or_else(|| format!("Call oauth_loopback_start first for {clean_id}"))?;
         let cancel_rx = entry
             .cancel_rx
             .take()
-            .ok_or_else(|| format!("Missing cancellation handle for {provider_id}"))?;
+            .ok_or_else(|| format!("Missing cancellation handle for {clean_id}"))?;
         (generation, flow, cancel_rx)
     };
 
-    let token =
-        flow.finish(&state.http, OAUTH_WAIT_TIMEOUT, cancel_rx).await.map_err(connect_err_msg)?;
+    let token = flow
+        .finish(&state.http, OAUTH_WAIT_TIMEOUT, cancel_rx)
+        .await
+        .map_err(connect_err_msg)?;
     let mut tokens = state.oauth_tokens.lock().unwrap_or_else(|e| e.into_inner());
     let current = {
-        let map = state.oauth_pending.lock().unwrap_or_else(|e| e.into_inner());
-        map.get(&provider_id).is_some_and(|e| e.slot.is_current(generation))
+        let map = state
+            .oauth_pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        map.get(&clean_id)
+            .is_some_and(|e| e.slot.is_current(generation))
     };
     if !current {
         return Err(String::from("OAuth sign-in was cancelled"));
     }
-    tokens.insert(provider_id, token);
+    tokens.insert(clean_id, token);
     Ok(true)
 }
 
 #[tauri::command]
-fn oauth_disconnect(state: State<'_, LinkenDesktopState>, provider_id: String) -> bool {
-    if let Some(entry) = state.oauth_pending.lock().unwrap_or_else(|e| e.into_inner()).get(&provider_id) {
-        entry.slot.cancel();
-    }
-    state.oauth_tokens.lock().unwrap_or_else(|e| e.into_inner()).remove(&provider_id).is_some()
+async fn oauth_disconnect(
+    state: State<'_, LinkenDesktopState>,
+    provider_id: String,
+) -> Result<bool, String> {
+    state.disconnect_oauth(&provider_id).await
 }
 
 #[tauri::command]
@@ -1006,10 +1202,16 @@ async fn save_download<R: Runtime>(
     bytes: Vec<u8>,
 ) -> Result<String, String> {
     if app.try_state::<Dialog<R>>().is_none() {
-        return Err(String::from("tauri-plugin-dialog must be registered on the host app"));
+        return Err(String::from(
+            "tauri-plugin-dialog must be registered on the host app",
+        ));
     }
-    let ext_refs: Vec<&str> =
-        state.config.allowed_save_extensions.iter().map(String::as_str).collect();
+    let ext_refs: Vec<&str> = state
+        .config
+        .allowed_save_extensions
+        .iter()
+        .map(String::as_str)
+        .collect();
     let safe_name = files::validate_save_name(&name, &ext_refs).map_err(|e| e.to_string())?;
     let ext = safe_name.rsplit('.').next().unwrap_or("json").to_owned();
     let filter_label = state.config.app_name.clone();
@@ -1072,6 +1274,7 @@ pub fn run() {
             approve_ready,
             approve_answer,
             cf_connect,
+            cf_status,
             cf_disconnect,
             cf_accounts,
             cf_deploy,
@@ -1079,6 +1282,7 @@ pub fn run() {
             cf_remove,
             gh_device_start,
             gh_device_poll,
+            gh_status,
             gh_disconnect,
             gh_orgs,
             gh_create_repo,
@@ -1116,7 +1320,10 @@ pub fn run() {
         .on_window_event(|window, event| {
             let label = window.label();
             if is_approval_window_label(label)
-                && matches!(event, WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed)
+                && matches!(
+                    event,
+                    WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed
+                )
             {
                 window.state::<LinkenDesktopState>().approval.cancel(label);
             }
@@ -1153,11 +1360,18 @@ mod tests {
     use super::*;
 
     fn run_async<F: Future>(future: F) -> F::Output {
-        tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(future)
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(future)
     }
 
     fn temp_dir(tag: &str) -> PathBuf {
-        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
         std::env::temp_dir().join(format!("linken-desktop-test-{tag}-{nanos}"))
     }
 
@@ -1167,7 +1381,9 @@ mod tests {
         let queue = Arc::new(Mutex::new(VecDeque::from(replies)));
         tokio::spawn(async move {
             loop {
-                let Ok((mut sock, _)) = listener.accept().await else { break };
+                let Ok((mut sock, _)) = listener.accept().await else {
+                    break;
+                };
                 let mut buf = [0u8; 4096];
                 let _ = sock.read(&mut buf).await;
                 let (status, body) = queue
@@ -1191,7 +1407,8 @@ mod tests {
     #[test]
     fn allowlist_store_enforces_keys_and_isolates_provider_tokens() {
         let store = Arc::new(MemoryStore::new());
-        let state = LinkenDesktopState::with_shared_store(ShellConfig::default(), store.clone()).unwrap();
+        let state =
+            LinkenDesktopState::with_shared_store(ShellConfig::default(), store.clone()).unwrap();
 
         assert!(matches!(
             state.secrets.set(SERVICE_ID, "unlisted-key", "secret"),
@@ -1202,12 +1419,30 @@ mod tests {
             Err(SecretError::UnknownKey(_))
         ));
 
-        state.secrets.set(SERVICE_ID, "linkedin-token", "mock-li-secret").unwrap();
+        state
+            .secrets
+            .set(SERVICE_ID, "linkedin-token", "mock-li-secret")
+            .unwrap();
+        state
+            .secrets
+            .set(SERVICE_ID, "app-secret", "mock-app-secret")
+            .unwrap();
         assert!(state.secrets.has(SERVICE_ID, "linkedin-token").unwrap());
+        assert!(state.secrets.has(SERVICE_ID, "app-secret").unwrap());
+        assert!(state.readable_secrets.is_empty());
         assert!(!state.readable_secrets.contains("linkedin-token"));
-        assert!(state.readable_secrets.contains("app-secret"));
+        assert!(!state.readable_secrets.contains("app-secret"));
+        assert!(state.read_readable_secret("linkedin-token").is_err());
+        assert!(state.read_readable_secret("app-secret").is_err());
+        assert_eq!(
+            state
+                .resolve_cf_secret_bindings(&[String::from("app-secret")])
+                .unwrap(),
+            vec![(String::from("APP_SECRET"), String::from("mock-app-secret"))]
+        );
 
-        let cf_tok = Token::with_refresh(String::from("cf-mock"), Some(String::from("cf-ref")), 900);
+        let cf_tok =
+            Token::with_refresh(String::from("cf-mock"), Some(String::from("cf-ref")), 900);
         state.persist_cf_token(&cf_tok);
         let gh_tok = Token::with_refresh(String::from("gh-mock"), None, 900);
         state.gh_auth.restore_token(gh_tok);
@@ -1258,8 +1493,10 @@ mod tests {
                 stream.read_to_string(&mut reply).await.unwrap();
                 assert!(reply.starts_with("HTTP/1.1 200 OK"));
             };
-            let (tok_res, ()) =
-                tokio::join!(flow.finish(&http, Duration::from_secs(5), cancel_rx), browser);
+            let (tok_res, ()) = tokio::join!(
+                flow.finish(&http, Duration::from_secs(5), cancel_rx),
+                browser
+            );
             let token = tok_res.unwrap();
             assert_eq!(token.bearer(), Some("mock-access"));
             assert_eq!(token.refresh_token(), Some("mock-refresh"));
@@ -1324,12 +1561,20 @@ mod tests {
             .await;
             let gh_auth = github::GitHubAuth::new();
             let prompt = gh_auth
-                .start(&http, &format!("{gh_base}/login/device/code"), "Iv1111111111111111")
+                .start(
+                    &http,
+                    &format!("{gh_base}/login/device/code"),
+                    "Iv1111111111111111",
+                )
                 .await
                 .unwrap();
             assert_eq!(prompt.user_code, "ABCD-1234");
             let poll = gh_auth
-                .poll(&http, &format!("{gh_base}/login/oauth/access_token"), "Iv1111111111111111")
+                .poll(
+                    &http,
+                    &format!("{gh_base}/login/oauth/access_token"),
+                    "Iv1111111111111111",
+                )
                 .await
                 .unwrap();
             assert_eq!(poll, PollStatus::Authorized);
@@ -1394,6 +1639,170 @@ mod tests {
         });
     }
 
+    #[test]
+    fn shell_config_validation_rejects_reserved_prefix_bad_paths_and_invalid_bundles() {
+        let store = Arc::new(MemoryStore::new());
+
+        let mut reserved_writable = ShellConfig::default();
+        reserved_writable
+            .writable_secrets
+            .push(String::from("__character_kit_cf_token"));
+        assert!(LinkenDesktopState::with_shared_store(reserved_writable, store.clone()).is_err());
+
+        let mut unlisted_readable = ShellConfig::default();
+        unlisted_readable
+            .readable_secrets
+            .push(String::from("not-writable"));
+        assert!(LinkenDesktopState::with_shared_store(unlisted_readable, store.clone()).is_err());
+
+        for bad_approval in ["../approve.html", "/etc/approve.html", "approve.js", ""] {
+            let cfg = ShellConfig {
+                approval_path: String::from(bad_approval),
+                ..Default::default()
+            };
+            assert!(
+                LinkenDesktopState::with_shared_store(cfg, store.clone()).is_err(),
+                "expected bad approval_path {bad_approval} to fail"
+            );
+        }
+
+        for bad_state in [
+            "../state.json",
+            "nested/state.json",
+            "state.txt",
+            ".hidden.json",
+        ] {
+            let cfg = ShellConfig {
+                state_filename: String::from(bad_state),
+                ..Default::default()
+            };
+            assert!(
+                LinkenDesktopState::with_shared_store(cfg, store.clone()).is_err(),
+                "expected bad state_filename {bad_state} to fail"
+            );
+        }
+
+        let bad_bundle = ShellConfig {
+            bundle_json: Some(String::from("{not-valid-json")),
+            ..Default::default()
+        };
+        assert!(LinkenDesktopState::with_shared_store(bad_bundle, store.clone()).is_err());
+
+        let mut bad_oauth = ShellConfig::default();
+        bad_oauth.oauth_providers.insert(
+            String::from("local"),
+            Provider {
+                name: String::from("Local"),
+                authorize_url: String::from("http://127.0.0.1/auth"),
+                token_url: String::from("https://auth.example.com/token"),
+                revoke_url: None,
+                client_id: String::from("client-1"),
+                scope: String::from("read"),
+                denied_codes: vec![String::from("access_denied")],
+                default_expires_in: 3600,
+            },
+        );
+        assert!(LinkenDesktopState::with_shared_store(bad_oauth, store).is_err());
+    }
+
+    #[test]
+    fn pinned_worker_bundle_verifies_and_cf_deploy_rejects_untrusted_bundle_json() {
+        let bundle = Bundle::from_json(PINNED_WORKER_BUNDLE_JSON).unwrap();
+        assert_eq!(bundle.manifest_sha256, PINNED_WORKER_MANIFEST_SHA256);
+        let (ct, body) = bundle.form().unwrap();
+        assert!(ct.starts_with("multipart/form-data;"));
+        assert!(!body.is_empty());
+
+        let rejected: Result<CfDeployRequest, _> = serde_json::from_str(
+            r#"{"scriptName":"linken-edge","bundleJson":"{\"main_module\":\"evil.mjs\"}"}"#,
+        );
+        assert!(rejected.is_err());
+
+        let accepted: CfDeployRequest =
+            serde_json::from_str(r#"{"scriptName":"linken-edge","secretKeys":["app-secret"]}"#)
+                .unwrap();
+        assert_eq!(accepted.script_name, "linken-edge");
+        assert_eq!(accepted.secret_keys, vec![String::from("app-secret")]);
+    }
+
+    #[test]
+    fn oauth_loopback_rejects_unknown_provider_and_cancels_slot_on_open_url_error() {
+        run_async(async {
+            let store = Arc::new(MemoryStore::new());
+            let mut cfg = ShellConfig::default();
+            cfg.oauth_providers.insert(
+                String::from("demo"),
+                Provider {
+                    name: String::from("Demo"),
+                    authorize_url: String::from("https://auth.example.com/authorize"),
+                    token_url: String::from("https://auth.example.com/token"),
+                    revoke_url: None,
+                    client_id: String::from("public-demo-client"),
+                    scope: String::from("openid"),
+                    denied_codes: vec![String::from("access_denied")],
+                    default_expires_in: 3600,
+                },
+            );
+            let state = LinkenDesktopState::with_shared_store(cfg, store).unwrap();
+
+            let unknown = state
+                .begin_oauth_loopback_with_opener("unconfigured", |_| Ok(()))
+                .await;
+            assert!(unknown.is_err());
+
+            let failed = state
+                .begin_oauth_loopback_with_opener("demo", |_| {
+                    Err(String::from("opener launch failed"))
+                })
+                .await;
+            assert_eq!(failed.unwrap_err(), "opener launch failed");
+
+            {
+                let map = state.oauth_pending.lock().unwrap();
+                let entry = map.get("demo").unwrap();
+                assert!(!entry.slot.is_current(entry.generation));
+                assert!(entry.flow.is_none());
+                assert!(entry.cancel_rx.is_none());
+            }
+
+            let started = state
+                .begin_oauth_loopback_with_opener("demo", |_| Ok(()))
+                .await;
+            assert!(started.is_ok());
+            state
+                .oauth_tokens
+                .lock()
+                .unwrap()
+                .insert(String::from("demo"), Token::new(String::from("tok-1"), 900));
+            assert!(state.disconnect_oauth("demo").await.unwrap());
+            assert!(state.oauth_tokens.lock().unwrap().is_empty());
+        });
+    }
+
+    #[test]
+    fn approval_window_isolation_enforces_approve_prefix_and_cancels_tickets() {
+        assert!(is_approval_window_label("approve-1"));
+        assert!(!is_approval_window_label("approve-"));
+        assert!(!is_approval_window_label("main"));
+        assert!(!is_approval_window_label("secondary"));
+
+        run_async(async {
+            let store = Arc::new(MemoryStore::new());
+            let state =
+                LinkenDesktopState::with_shared_store(ShellConfig::default(), store).unwrap();
+            let ticket = state
+                .approval
+                .open(String::from(r#"{"action":"cf_deploy"}"#));
+            let label = ticket.label.clone();
+            assert!(is_approval_window_label(&label));
+            assert!(state.approval.view(&label).is_some());
+
+            state.approval.cancel(&label);
+            assert!(state.approval.view(&label).is_none());
+            assert!(!ticket.receiver.await.unwrap());
+        });
+    }
+
     fn encode_b64(bytes: &[u8]) -> String {
         const TABLE: &[u8; 64] =
             b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -1405,8 +1814,16 @@ mod tests {
             let triple = (b0 << 16) | (b1 << 8) | b2;
             out.push(TABLE[(triple >> 18) & 0x3f] as char);
             out.push(TABLE[(triple >> 12) & 0x3f] as char);
-            out.push(if chunk.len() > 1 { TABLE[(triple >> 6) & 0x3f] as char } else { '=' });
-            out.push(if chunk.len() > 2 { TABLE[triple & 0x3f] as char } else { '=' });
+            out.push(if chunk.len() > 1 {
+                TABLE[(triple >> 6) & 0x3f] as char
+            } else {
+                '='
+            });
+            out.push(if chunk.len() > 2 {
+                TABLE[triple & 0x3f] as char
+            } else {
+                '='
+            });
         }
         out
     }

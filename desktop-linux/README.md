@@ -1,6 +1,6 @@
 # Linken Linux Desktop App (Apache-2.0)
 
-Free open-source Tauri 2 desktop shell for Ubuntu, Debian (`.deb`), and portable Linux (`.AppImage`), wrapping the Linken 3D Realm HUD (`ui/`) and delegating native security boundaries to `character-kit-core`.
+Free open-source Tauri 2 desktop shell for Ubuntu, Debian (`.deb`), and portable Linux (`.AppImage`), providing a self-contained setup and control UI (`desktop-linux/dist/`) and delegating native security boundaries to `character-kit-core`.
 
 | Artifact | Target | Architecture | Source / Command |
 |---|---|---|---|
@@ -10,11 +10,11 @@ Free open-source Tauri 2 desktop shell for Ubuntu, Debian (`.deb`), and portable
 
 ## Architecture
 
-- **Frontend (`../../ui`)**: Serves the existing Apache-2.0 Linken 3D Realm HUD (`ui/index.html`) plus the isolated approval modal (`ui/approve.html`).
+- **Frontend (`desktop-linux/dist/`)**: Serves the self-contained Apache-2.0 desktop setup/control UI (`index.html`, `app.js`, `styles.css`) plus the isolated approval modal (`approve.html`, `approve.js`) over Tauri IPC under a strict CSP.
 - **Native Core (`character-kit-core` v1.1.1)**:
-  - **Keyring `AllowlistStore`**: Stores allowlisted credentials (`linkedin-token`, `app-secret`) via Linux Secret Service (`keyring` 4.2.0) and isolates OAuth provider tokens outside IPC.
-  - **OAuth 2.0 PKCE + GitHub Device Flow**: Ephemeral `127.0.0.1` loopback PKCE (`oauth::Flow`) and fine-grained GitHub App Device Flow (`github::GitHubAuth`).
-  - **Cloudflare Workers + Bundle Deploy**: Verified `Bundle` multipart deploys via `cloudflare::Api` gated behind `ApprovalGate`.
+  - **Keyring `AllowlistStore`**: Stores write-only allowlisted credentials (`linkedin-token`, `app-secret`) via Linux Secret Service (`keyring` 4.2.0) with `READABLE_SECRETS = &[]`, isolating OAuth provider tokens outside IPC.
+  - **OAuth 2.0 PKCE + GitHub Device Flow**: Ephemeral `127.0.0.1` loopback PKCE (`oauth::Flow`) restricted to configured providers and fine-grained GitHub App Device Flow (`github::GitHubAuth`).
+  - **Cloudflare Workers + Pinned Bundle Deploy**: Compile-time pinned `Bundle` multipart deploys via `cloudflare::Api` gated behind `ApprovalGate`.
   - **Approval Modal Isolation**: `capabilities/approve.json` restricts `approve-*` windows exclusively to `core:event:allow-listen`, `core:event:allow-unlisten`, `allow-approve-ready`, and `allow-approve-answer`.
   - **Atomic Files & Bounded State**: `files::validate_save_name`, `files::write_atomic` (`0o600`), and `state::StateStore`.
 
