@@ -549,6 +549,13 @@ impl LinkenDesktopState {
             )
             .map_err(|e| e.to_string())?;
 
+        // Preflight the workers.dev subdomain before approval or any remote writes so
+        // missing subdomain setup cannot strand an orphan Worker on the account.
+        let workers_subdomain = api
+            .workers_subdomain(&acct)
+            .await
+            .map_err(|e| e.to_string())?;
+
         let exists = api
             .script_exists(&acct, &clean_script)
             .await
@@ -575,6 +582,7 @@ impl LinkenDesktopState {
             "bundleKind": "health-smoke",
             "healthEndpoint": "/api/health",
             "accountId": acct,
+            "workersSubdomain": workers_subdomain,
             "scriptName": clean_script,
             "manifestSha256": bundle.manifest_sha256,
             "replacesExistingWorker": false,
@@ -593,6 +601,81 @@ impl LinkenDesktopState {
             d1_name: clean_d1_name,
             secret_pairs,
             summary,
+        })
+    }
+
+    async fn execute_cf_smoke_deploy(
+        &self,
+        api: &cloudflare::Api<'_>,
+        prepared: &PreparedCfDeploy,
+    ) -> Result<CfDeployResult, String> {
+        // Re-verify script absence immediately after approval and before D1/upload writes
+        // to close the window while the approval prompt was open.
+        let exists_after_approval = api
+            .script_exists(&prepared.account_id, &prepared.script_name)
+            .await
+            .map_err(|e| e.to_string())?;
+        if exists_after_approval {
+            return Err(format!(
+                "Worker {} was created on account {} while waiting for approval; the pinned health-smoke bundle will not overwrite an existing Worker. Choose a fresh script name.",
+                prepared.script_name, prepared.account_id
+            ));
+        }
+
+        let (d1_id, d1_plan) = match prepared.d1_name.as_deref() {
+            Some(name) => {
+                let db = api
+                    .ensure_d1_database(&prepared.account_id, name)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                (Some(db.uuid), prepared.bundle.migration_plan())
+            }
+            None => (None, Vec::new()),
+        };
+        let (content_type, body) = prepared
+            .bundle
+            .form_with_d1_binding(d1_id.as_deref())
+            .map_err(|e| e.to_string())?;
+        if let Some(ref uuid) = d1_id
+            && !d1_plan.is_empty()
+        {
+            api.apply_d1_migrations(&prepared.account_id, uuid, &d1_plan)
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+        api.upload_script(
+            &prepared.account_id,
+            &prepared.script_name,
+            &content_type,
+            body,
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+
+        let pair_refs: Vec<(&str, &str)> = prepared
+            .secret_pairs
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.as_str()))
+            .collect();
+        let applied_secrets = if pair_refs.is_empty() {
+            Vec::new()
+        } else {
+            api.set_secrets(&prepared.account_id, &prepared.script_name, &pair_refs)
+                .await
+                .map_err(|e| cloudflare::half_done("app-secret")(e).to_string())?
+        };
+
+        let worker_url = api
+            .enable_subdomain(&prepared.account_id, &prepared.script_name)
+            .await
+            .map_err(|e| cloudflare::half_done("address")(e).to_string())?;
+
+        Ok(CfDeployResult {
+            account_id: prepared.account_id.clone(),
+            script_name: prepared.script_name.clone(),
+            worker_url,
+            d1_id,
+            applied_secrets,
         })
     }
 
@@ -890,57 +973,11 @@ async fn cf_deploy<R: Runtime>(
 
     let fresh_bearer = state.cf_bearer()?;
     let api = cloudflare::Api::new(&state.http, &fresh_bearer);
-    let (d1_id, d1_plan) = match prepared.d1_name.as_deref() {
-        Some(name) => {
-            let db = api
-                .ensure_d1_database(&prepared.account_id, name)
-                .await
-                .map_err(|e| e.to_string())?;
-            (Some(db.uuid), prepared.bundle.migration_plan())
-        }
-        None => (None, Vec::new()),
-    };
-    let (content_type, body) = prepared
-        .bundle
-        .form_with_d1_binding(d1_id.as_deref())
-        .map_err(|e| e.to_string())?;
-    if let Some(ref uuid) = d1_id
-        && !d1_plan.is_empty()
-    {
-        api.apply_d1_migrations(&prepared.account_id, uuid, &d1_plan)
-            .await
-            .map_err(|e| e.to_string())?;
-    }
-    api.upload_script(
-        &prepared.account_id,
-        &prepared.script_name,
-        &content_type,
-        body,
-    )
-    .await
-    .map_err(|e| e.to_string())?;
-
-    let pair_refs: Vec<(&str, &str)> = prepared
-        .secret_pairs
-        .iter()
-        .map(|(k, v)| (k.as_str(), v.as_str()))
-        .collect();
-    let applied_secrets = if pair_refs.is_empty() {
-        Vec::new()
-    } else {
-        api.set_secrets(&prepared.account_id, &prepared.script_name, &pair_refs)
-            .await
-            .map_err(|e| cloudflare::half_done("app-secret")(e).to_string())?
-    };
-
-    let worker_url = api
-        .enable_subdomain(&prepared.account_id, &prepared.script_name)
-        .await
-        .map_err(|e| cloudflare::half_done("address")(e).to_string())?;
+    let result = state.execute_cf_smoke_deploy(&api, &prepared).await?;
 
     cloudflare::wait_for_health(
         &state.http,
-        &worker_url,
+        &result.worker_url,
         "/api/health",
         None,
         HEALTH_WAIT_TRIES,
@@ -948,13 +985,7 @@ async fn cf_deploy<R: Runtime>(
     )
     .await?;
 
-    Ok(CfDeployResult {
-        account_id: prepared.account_id,
-        script_name: prepared.script_name,
-        worker_url,
-        d1_id,
-        applied_secrets,
-    })
+    Ok(result)
 }
 
 #[tauri::command]
@@ -1780,11 +1811,25 @@ mod tests {
             let cf_base = serve_json_queue(vec![
                 (
                     "200 OK",
+                    String::from(
+                        r#"{"success":true,"errors":[],"result":{"subdomain":"mock-sub"}}"#,
+                    ),
+                ),
+                (
+                    "200 OK",
                     String::from(r#"{"success":true,"errors":[],"result":{"id":"linken-edge"}}"#),
                 ),
                 (
+                    "200 OK",
+                    String::from(
+                        r#"{"success":true,"errors":[],"result":{"subdomain":"mock-sub"}}"#,
+                    ),
+                ),
+                (
                     "404 Not Found",
-                    String::from(r#"{"success":false,"errors":[{"code":10007,"message":"not found"}],"result":null}"#),
+                    String::from(
+                        r#"{"success":false,"errors":[{"code":10007,"message":"not found"}],"result":null}"#,
+                    ),
                 ),
                 (
                     "200 OK",
@@ -1792,7 +1837,9 @@ mod tests {
                 ),
                 (
                     "200 OK",
-                    String::from(r#"{"success":true,"errors":[],"result":[],"result_info":{"total_pages":1}}"#),
+                    String::from(
+                        r#"{"success":true,"errors":[],"result":[],"result_info":{"total_pages":1}}"#,
+                    ),
                 ),
             ])
             .await;
@@ -1829,8 +1876,110 @@ mod tests {
                 .unwrap();
             assert_eq!(prepared.summary["bundleKind"], "health-smoke");
             assert_eq!(prepared.summary["healthEndpoint"], "/api/health");
+            assert_eq!(prepared.summary["workersSubdomain"], "mock-sub");
             assert_eq!(prepared.summary["replacesExistingWorker"], false);
             assert_eq!(prepared.script_name, "linken-edge-health");
+        });
+    }
+
+    #[test]
+    fn cf_smoke_deploy_aborts_before_approval_when_workers_subdomain_missing() {
+        run_async(async {
+            let store = Arc::new(MemoryStore::new());
+            let state =
+                LinkenDesktopState::with_shared_store(ShellConfig::default(), store).unwrap();
+            let cf_base = serve_json_queue(vec![(
+                "404 Not Found",
+                String::from(
+                    r#"{"success":false,"errors":[{"code":10007,"message":"subdomain not enabled"}],"result":null}"#,
+                ),
+            )])
+            .await;
+
+            let http = reqwest::Client::new();
+            let api = cloudflare::Api::with_base(&http, &cf_base, "mock-cf-bearer");
+            let req = CfDeployRequest {
+                account_id: Some(String::from("0123456789abcdef0123456789abcdef")),
+                subdomain: None,
+                script_name: String::from("linken-edge-health"),
+                d1_name: None,
+                secret_keys: vec![],
+                adding_crons: 0,
+            };
+            let err = match state.prepare_cf_smoke_deploy(&api, &req).await {
+                Ok(_) => panic!("expected missing workers.dev subdomain to abort preflight"),
+                Err(err) => err,
+            };
+            assert!(err.contains("workers.dev subdomain"));
+        });
+    }
+
+    #[test]
+    fn cf_smoke_deploy_rechecks_script_exists_after_approval_and_aborts_on_race() {
+        run_async(async {
+            let store = Arc::new(MemoryStore::new());
+            let state =
+                LinkenDesktopState::with_shared_store(ShellConfig::default(), store).unwrap();
+            let cf_base = serve_json_queue(vec![
+                (
+                    "200 OK",
+                    String::from(
+                        r#"{"success":true,"errors":[],"result":{"subdomain":"mock-sub"}}"#,
+                    ),
+                ),
+                (
+                    "404 Not Found",
+                    String::from(
+                        r#"{"success":false,"errors":[{"code":10007,"message":"not found"}],"result":null}"#,
+                    ),
+                ),
+                (
+                    "200 OK",
+                    String::from(r#"{"success":true,"errors":[],"result":[]}"#),
+                ),
+                (
+                    "200 OK",
+                    String::from(
+                        r#"{"success":true,"errors":[],"result":[],"result_info":{"total_pages":1}}"#,
+                    ),
+                ),
+                (
+                    "200 OK",
+                    String::from(r#"{"success":true,"errors":[],"result":[]}"#),
+                ),
+                (
+                    "200 OK",
+                    String::from(
+                        r#"{"success":true,"errors":[],"result":[],"result_info":{"total_pages":1}}"#,
+                    ),
+                ),
+                (
+                    "200 OK",
+                    String::from(
+                        r#"{"success":true,"errors":[],"result":{"id":"linken-edge-health"}}"#,
+                    ),
+                ),
+            ])
+            .await;
+
+            let http = reqwest::Client::new();
+            let api = cloudflare::Api::with_base(&http, &cf_base, "mock-cf-bearer");
+            let req = CfDeployRequest {
+                account_id: Some(String::from("0123456789abcdef0123456789abcdef")),
+                subdomain: None,
+                script_name: String::from("linken-edge-health"),
+                d1_name: Some(String::from("linken-db")),
+                secret_keys: vec![],
+                adding_crons: 0,
+            };
+
+            let prepared = state.prepare_cf_smoke_deploy(&api, &req).await.unwrap();
+            let err = match state.execute_cf_smoke_deploy(&api, &prepared).await {
+                Ok(_) => panic!("expected post-approval race check to refuse overwrite"),
+                Err(err) => err,
+            };
+            assert!(err.contains("created on account"));
+            assert!(err.contains("will not overwrite an existing Worker"));
         });
     }
 
