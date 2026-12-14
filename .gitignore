@@ -11,3 +11,7 @@ quality/history/
 quality/dist/
 # Pack checkouts a --local Quality collect reads.
 .code-os-packs/
+# Linux Tauri desktop shell build artifacts and generated manifests.
+desktop-linux/src-tauri/target/
+desktop-linux/src-tauri/permissions/
+desktop-linux/src-tauri/gen/
