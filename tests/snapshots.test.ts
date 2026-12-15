@@ -184,9 +184,10 @@ test('history pages newest first by time and id, holds metadata only, and an old
   for (const day of ['2026-01-02', '2026-01-04', '2026-01-06', '2026-01-08']) ready(day);
   begin(config, '2026-01-09', 1);
   const first = listSnapshots(config, { kind: 'connections', limit: 2 });
-  assert.deepEqual(first.captures.map((s) => s.capturedAt.slice(0, 10)), ['2026-01-08', '2026-01-06']);
-  assert.equal(JSON.stringify(first).includes('linkedin.com'), false);
-  assert.equal(JSON.stringify(first).includes('Pat Example'), false);
+  assert.deepEqual(first.captures, ['08', '06'].map((day) => ({
+    load: `connections@2026-01-${day}T00:00:00.000Z`, kind: 'connections', capturedAt: `2026-01-${day}T00:00:00.000Z`,
+    provenance: COMPLETE, expectedRows: 1, received: 1, observed: 1, status: 'ready',
+  })));
   ready('2026-01-05');
   ready('2026-01-10');
   const seen = [...first.captures.map((s) => s.capturedAt.slice(0, 10))];
