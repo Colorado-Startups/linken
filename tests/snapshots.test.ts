@@ -154,7 +154,7 @@ test('invalid begin and chunk input is refused with nothing written', () => {
 
 test('independent same-time imports never blend: every write needs the begin importId, and a wrong or missing one changes nothing', () => {
   const config = durable();
-  const [a, b] = [crypto.randomUUID(), crypto.randomUUID()];
+  const [a, b] = ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'];
   const { load } = begin(config, '2026-01-01', 2, { importId: a });
   const unnamed = (error: Error) => !error.message.includes(b) && !error.message.includes(a);
   assert.throws(() => begin(config, '2026-01-01', 2, { importId: b }), (e: Error) => /already has a different connections snapshot/.test(e.message) && unnamed(e));
@@ -166,6 +166,7 @@ test('independent same-time imports never blend: every write needs the begin imp
     assert.throws(() => snapshotFinish(config, { importId, load } as never), /import/);
   }
   assert.throws(() => begin(config, '2026-01-02', 0, { importId: undefined }), /importId is a lowercase UUID v4/);
+  assert.throws(() => begin(config, '2026-01-02', 0, { importId: `${a}\n` }), /importId is a lowercase UUID v4/);
   assert.deepEqual(tables(config), before);
   assert.equal(snapshotRows(config, { importId: a, load, at: 0, observations: [{ url: url('ann') }] }).repeated, true);
   snapshotRows(config, { importId: a, load, at: 1, observations: [{ url: url('bo') }] });
