@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// The host transport: a desktop app (Linken Pro) that holds the token and shows the Publish window, reached over the
+// The host transport: a desktop app (Linken App) that holds the token and shows the Publish window, reached over the
 // local socket named in LINKEN_HOST (a Unix socket path, or a Windows named pipe such as \\.\pipe\linken-host). The
 // host runs the trusted helper's own code (trusted/linken-linkedin.mjs `run`), so its answer and exit code mean what
 // the helper's do. Like the helper command, the host is the only side that holds the token: none crosses this socket.

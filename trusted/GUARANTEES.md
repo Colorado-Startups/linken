@@ -20,7 +20,7 @@ Tests: [helper.test.ts](../tests/helper.test.ts) (H), [launcher.test.ts](../test
 
 ## In a Worker
 
-Linken Pro's server imports `run()` into a Cloudflare Worker ([README](README.md#host-mode-a-cloudflare-worker)). These hold there too.
+Linken App's server imports `run()` into a Cloudflare Worker ([README](README.md#host-mode-a-cloudflare-worker)). These hold there too.
 
 | Guarantee | Test |
 | --- | --- |
@@ -28,6 +28,6 @@ Linken Pro's server imports `run()` into a Cloudflare Worker ([README](README.md
 | `run()` calls `fetch` on its own, never as a method, as a Worker's `fetch` requires | H "run() calls fetch on its own" |
 | `run()` reads `LINKEDIN_ACCESS_TOKEN` from env and no other key | H "run() reads LINKEDIN_ACCESS_TOKEN from env and no other key" |
 | Host pinning, the header allowlist, no redirects, the gate, the 130 s cap and the scrub are the same code | H, the rows above |
-| The same paths under workerd itself | Linken Pro's server tests |
+| The same paths under workerd itself | Linken App's server tests |
 
-The launcher (L), token tool (T) and installer (I) rows do not apply in a Worker. Linken Pro's server design restates each one for the Worker.
+The launcher (L), token tool (T) and installer (I) rows do not apply in a Worker. Linken App's server design restates each one for the Worker.
