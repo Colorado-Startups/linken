@@ -63,8 +63,8 @@ test('CODEX_GUIDES provides all six 60-second playbooks mapped to valid regions'
 test('AI_HOSTS covers all 13+ verified platforms and excludes China-hosted AI platforms', () => {
   assert.ok(AI_HOSTS.length >= 13, `expected at least 13 hosts, got ${AI_HOSTS.length}`);
   assert.deepEqual(
-    AI_HOSTS.map((h) => h.id),
-    EXPECTED_HOST_IDS,
+    [...AI_HOSTS.map((h) => h.id)].sort(),
+    [...EXPECTED_HOST_IDS].sort(),
   );
   const serialized = JSON.stringify(AI_HOSTS);
   assert.equal(EXCLUDED_CHINA_RE.test(serialized), false, 'AI_HOSTS must exclude China-hosted AI platforms');

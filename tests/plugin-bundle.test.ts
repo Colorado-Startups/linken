@@ -163,6 +163,7 @@ test('tools/build-npm.ts output runs cleanly inside a simulated node_modules dir
     mkdirSync(pkgDir, { recursive: true });
     symlinkSync(join(REPO, 'node_modules', '@modelcontextprotocol'), join(nm, '@modelcontextprotocol'), 'junction');
     symlinkSync(join(REPO, 'node_modules', 'zod'), join(nm, 'zod'), 'junction');
+    symlinkSync(join(REPO, 'node_modules', '@colorado-startups', 'character-kit'), join(nm, '@colorado-startups', 'character-kit'), 'junction');
     copyFileSync(join(REPO, 'package.json'), join(pkgDir, 'package.json'));
     for (const dir of ['skills', 'templates', 'rules']) cpSync(join(REPO, dir), join(pkgDir, dir), { recursive: true });
     const built = buildNpm(join(REPO, 'src'), join(pkgDir, 'dist'));
