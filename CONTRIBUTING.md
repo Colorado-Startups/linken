@@ -52,7 +52,7 @@ flowchart LR
 | Topic | Rule |
 | --- | --- |
 | What this repo is | A local MCP server that lets Claude post and comment on LinkedIn behind an approval dialog, plus inbox and connection tools that read the member's own data export |
-| How the repos relate | Linken, this repo, is the public product. Linken Pro builds one Linken release tag into a macOS installer package. A buyer's private copy pins a Linken Pro release. A snag found downstream comes back here as a new issue, with a minimal repro and no private paths, names or config |
+| How the repos relate | Linken, this repo, is the public core and free OSS Linux shell (`desktop-linux/`). Linken App is the private Mac/Windows Store app and buyer-owned Worker, plus the legacy macOS `.pkg`; it pins a Linken release. Downstream bugs return here with a minimal repro and no private data |
 | Build and test | No build: Node 26 runs `src/*.ts`. `npm test` runs in CI through Git Crafter's `ci-standard.yml`; locally, run one file: `node --test tests/<name>.test.ts` |
 | Trusted code | `trusted/` and `install.sh` handle the token. Change them only in a pull request of their own, and say what the token can reach |
 | Shipping | Branch, commit with `-s` (DCO), push the branch, open a pull request. Never push to `main` |

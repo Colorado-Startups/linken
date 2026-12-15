@@ -19,7 +19,7 @@ flowchart LR
 
 ## Host mode: a desktop app
 
-A desktop app (Linken Pro) can hold the token in place of the launcher. It imports `run()` from [linken-linkedin.mjs](linken-linkedin.mjs) and passes its own Publish window as `approve`. The Linken server reaches it through `LINKEN_HOST`.
+A desktop app (Linken App) can hold the token in place of the launcher. It imports `run()` from [linken-linkedin.mjs](linken-linkedin.mjs) and passes its own Publish window as `approve`. The Linken server reaches it through `LINKEN_HOST`.
 
 ```mermaid
 flowchart LR
@@ -38,7 +38,7 @@ flowchart LR
 
 ## Host mode: a Cloudflare Worker
 
-Linken Pro's server runs in a Worker on the buyer's own Cloudflare account. It imports `run()` and passes the desktop app's Publish window, reached over the app's WebSocket, as `approve`.
+Linken App's server runs in a Worker on the buyer's own Cloudflare account. It imports `run()` and passes the desktop app's Publish window, reached over the app's WebSocket, as `approve`.
 
 ```mermaid
 flowchart LR

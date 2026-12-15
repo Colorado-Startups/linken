@@ -1,7 +1,7 @@
 name: cross-os
 
-# The whole test suite on Linux, Windows and macOS, so the server keeps running on all three (Linken Pro ships a
-# desktop app on each). ci.yml stays the required check on Git Crafter's standard; this matrix runs beside it. The repo
+# The whole test suite on Linux, Windows and macOS: Linken App ships the private Mac/Windows Store shell, while
+# desktop-linux/ ships the free OSS Linux shell. ci.yml stays required; this matrix runs beside it. The repo
 # is public, so standard GitHub-hosted runners bill nothing here (docs.github.com/en/billing/concepts/product-billing/
 # github-actions, read 2026-12-07). The Windows and macOS labels are a written exception in .github/ci-standard.json.
 on:

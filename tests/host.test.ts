@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// The host transport (src/host.ts): a fake host app on a local socket stands in for Linken Pro. One request line and
+// The host transport (src/host.ts): a fake host app on a local socket stands in for Linken App. One request line and
 // one answer line per connection; the exit codes mean what the helper's do; a dry run previews writes and sends
 // nothing; the token never crosses the socket, and with the token in the server's environment nothing connects.
 import { test } from 'node:test';

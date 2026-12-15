@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // The Linken MCP server over stdio. linken_status reads; post_publish and comment_create write to LinkedIn as the
 // signed-in member. Every request goes through a transport: the host app at LINKEN_HOST when set (src/host.ts, the
-// Linken Pro desktop app on macOS, Windows and Linux), else the command in LINKEN_HELPER_CMD, which starts the trusted
+// Linken App desktop app on macOS/Windows or an OSS Linken host), else LINKEN_HELPER_CMD starts the trusted
 // helper. The helper receives the token from the process that starts it. In the supported setup that is a key tool,
 // so the token goes from the Keychain to the key tool to the helper and never enters this server. A host holds the
 // token in its own process and runs the helper's code there. Two rules hold in
@@ -460,7 +460,7 @@ function registerGameTools(deps: Deps): void {
     description: 'Lists all six 60-second Lightbringer\'s Codex playbooks plus verified 13+ host MCP pairing recipes, or returns the full steps and checklist for one guide id without touching LinkedIn.',
     inputSchema: () => z.strictObject({
       id: GuideId.optional().describe('Optional Codex guide id to expand in full.'),
-      mcpUrl: z.string().max(400).optional().describe('Optional Linken Pro /mcp URL used when formatting host connector recipes.'),
+      mcpUrl: z.string().max(400).optional().describe('Optional Linken App /mcp URL used when formatting host connector recipes.'),
     }),
     annotations: { readOnlyHint: true, ...local },
   }, (input) => {
@@ -602,7 +602,7 @@ export function buildServer(config: Config, options: { transport?: Transport; en
   return server;
 }
 
-/** The skills folder next to src/, as the repo, the plugin and a Linken Pro install lay it out. */
+/** The skills folder next to src/, as the repo, the plugin and a Linken App install lay it out. */
 export const SKILLS_DIR = fileURLToPath(new URL('../skills', import.meta.url));
 
 /**

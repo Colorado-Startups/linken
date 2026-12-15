@@ -559,7 +559,7 @@ test('the helper has no import of any kind, so a runtime without Node can load i
 
 test('with no process and no Buffer, as in a Worker, run() sends, the gate holds, and nothing runs at load', () => {
   // A fresh Node with the two Node-only globals removed before the helper loads: the closest a test gets to a Worker
-  // here. The real Worker run is in Linken Pro's server tests.
+  // here. The real Worker run is in Linken App's server tests.
   const script = `
     const write = process.stdout.write.bind(process.stdout);
     // Node's own fetch classes load on first use and need Buffer to load, so the fake LinkedIn's Headers loads first.

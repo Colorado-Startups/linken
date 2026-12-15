@@ -29,7 +29,7 @@ MCP features from the 2026-07-28 spec and its extensions ([Anthropic, 2026-11-24
 
 | Feature | Linken | Why |
 | --- | --- | --- |
-| Skills over MCP | ✅ Served | A client that runs Linken as a plain MCP server, such as Linken Pro's desktop config, gets the skills too |
+| Skills over MCP | ✅ Served | A client that runs Linken as a plain MCP server, such as Linken App's desktop config, gets the skills too |
 | Tasks | Not used | Every tool answers in seconds. A post waits only on the member's own click in the dialog |
 | Elicitation | Not used for approval | A client can answer a form for the member, for example through a hook. The approval stays in the trusted helper's dialog |
 
