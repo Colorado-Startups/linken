@@ -95,6 +95,8 @@ test('buildHostRecipes emits official-doc-verified recipes for all 13+ hosts', (
   const xai = byId.get('xai')!;
   assert.equal(xai.configPath, '~/.grok/mcp.json');
   assert.equal(xai.stdioCli, 'grok mcp add linken -- npx -y @colorado-startups/linken');
+  assert.match(xai.stdioStep, /~\/\.grok\/mcp\.json/);
+  assert.doesNotMatch(xai.stdioStep, /config\.toml/);
 
   const antigravity = byId.get('antigravity')!;
   assert.equal(antigravity.remoteCli, `agy mcp add --type http linken ${url}`);

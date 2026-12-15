@@ -95,9 +95,10 @@ function toHostInfo(entry: AiClientEntry): HostInfo {
           ? 'desktop_and_cli'
           : 'desktop';
   const configPath = id === 'copilot' ? 'Teams Dev Portal / .vscode/mcp.json' : id === 'xai' ? '~/.grok/mcp.json' : entry.configPath;
+  const name = id === 'copilot' ? 'Microsoft 365 Copilot / GitHub Copilot' : entry.name;
   return {
     id,
-    name: entry.name,
+    name,
     category,
     configPath,
     configKey: configKeyFor(entry, id),
@@ -135,12 +136,13 @@ export function buildHostRecipes(mcpUrl?: string): HostRecipe[] {
 
     const stdioConfig = id === 'xai' || id === 'copilot' ? stdMcpJson : (base.stdioConfig ?? stdMcpJson);
     const remoteCli = id === 'xai' ? `grok mcp add linken --url ${safeUrl}` : base.remoteCli?.replaceAll(DEFAULT_MCP_URL, safeUrl);
-    const stdioCli = id === 'claude' ? `/plugin install linken --marketplace Colorado-Startups/${id.length ? 'linken' : ''}` : base.stdioCli ?? undefined;
+    const stdioCli = id === 'claude' ? '/plugin install linken --marketplace Colorado-Startups/linken' : base.stdioCli ?? undefined;
     const deeplink = base.deeplink ? base.deeplink.replaceAll(encodeURIComponent(DEFAULT_MCP_URL), encodeURIComponent(url)) : undefined;
 
-    let remoteStep = base.steps.map((s) => s.replaceAll(DEFAULT_MCP_URL, safeUrl)).join(' ');
-    let stdioStep = `Configure ${entry.name} via ${entry.configPath} running npx -y ${NPX_PKG}.`;
     let configPath = entry.configPath;
+    let name = entry.name;
+    let remoteStep = base.steps.map((s) => s.replaceAll(DEFAULT_MCP_URL, safeUrl)).join(' ');
+    let stdioStep = `Configure ${name} via ${configPath} running npx -y ${NPX_PKG}.`;
 
     if (id === 'claude') {
       remoteStep = `In Claude Desktop, open Customize -> Connectors -> Add custom connector and enter ${safeUrl}.`;
@@ -148,7 +150,9 @@ export function buildHostRecipes(mcpUrl?: string): HostRecipe[] {
     } else if (id === 'xai') {
       configPath = '~/.grok/mcp.json';
       remoteStep = `In Grok Build MCP settings or ~/.grok/mcp.json, connect remote Streamable HTTP ${safeUrl}.`;
+      stdioStep = `Run: grok mcp add linken -- npx -y ${NPX_PKG} (or add mcpServers.linken to ~/.grok/mcp.json).`;
     } else if (id === 'copilot') {
+      name = 'Microsoft 365 Copilot / GitHub Copilot';
       configPath = 'Teams Dev Portal / .vscode/mcp.json';
       remoteStep = `Register OAuth in Teams Dev Portal with a derived client secret, set server URL to ${safeUrl}, and upload the .zip package, or configure .vscode/mcp.json.`;
       stdioStep = `Register local stdio MCP running npx -y ${NPX_PKG} (command "npx", args ["-y", "${NPX_PKG}"]) in Copilot / .vscode/mcp.json.`;
@@ -157,12 +161,12 @@ export function buildHostRecipes(mcpUrl?: string): HostRecipe[] {
     } else if (entry.aliases.includes('ollmcp')) {
       remoteStep = `${remoteCli ?? safeUrl} (or add ${safeUrl} in Open WebUI External Tools).`;
     } else if (entry.aliases.includes('anythingllm')) {
-      stdioStep = `Add mcpServers.linken with command "npx" and args ["-y", "${NPX_PKG}"] in ${entry.configPath} or AnythingLLM anythingllm_mcp_servers.json.`;
+      stdioStep = `Add mcpServers.linken with command "npx" and args ["-y", "${NPX_PKG}"] in ${configPath} or AnythingLLM anythingllm_mcp_servers.json.`;
     }
 
     return {
       id,
-      name: entry.name,
+      name,
       configPath,
       ...(remoteCli ? { remoteCli } : {}),
       ...(stdioCli ? { stdioCli } : {}),
