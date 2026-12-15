@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // Builds a self-contained universal cross-host Linken plugin folder (Agent Plugins 1.0.0 + Claude/Cursor)
 // and an Anthropic Desktop Extensions (.mcpb) archive, strictly excluding AGENTS.md and CLAUDE.md (#224).
+import { buildZip } from '@colorado-startups/character-kit/pack';
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { crc32, deflateRawSync } from 'node:zlib';
 
 const DEFAULT_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const EXCLUDED_BASENAMES = new Set(['AGENTS.md', 'CLAUDE.md', 'node_modules', '.git', '.DS_Store']);
@@ -55,51 +55,13 @@ function collectFiles(root: string, base: string = root, out: ZipFileEntry[] = [
 }
 
 function writeZipFile(outPath: string, files: ZipFileEntry[]): void {
-  const localParts: Buffer[] = [];
-  const centralParts: Buffer[] = [];
-  let offset = 0;
-  for (const { rel, data, mode = 0o644 } of files) {
-    const nameBuf = Buffer.from(rel, 'utf8');
-    const raw = Buffer.isBuffer(data) ? data : Buffer.from(data);
-    const comp = deflateRawSync(raw);
-    const crc = crc32(raw) >>> 0;
-    const extAttr = (((0o100000 | (mode & 0o777)) << 16) >>> 0);
-
-    const lh = Buffer.alloc(30);
-    lh.writeUInt32LE(0x04034b50, 0);
-    lh.writeUInt16LE(20, 4);
-    lh.writeUInt16LE(0x0800, 6);
-    lh.writeUInt16LE(8, 8);
-    lh.writeUInt32LE(crc, 14);
-    lh.writeUInt32LE(comp.length, 18);
-    lh.writeUInt32LE(raw.length, 22);
-    lh.writeUInt16LE(nameBuf.length, 26);
-
-    const ch = Buffer.alloc(46);
-    ch.writeUInt32LE(0x02014b50, 0);
-    ch.writeUInt16LE(0x0314, 4);
-    ch.writeUInt16LE(20, 6);
-    ch.writeUInt16LE(0x0800, 8);
-    ch.writeUInt16LE(8, 10);
-    ch.writeUInt32LE(crc, 16);
-    ch.writeUInt32LE(comp.length, 20);
-    ch.writeUInt32LE(raw.length, 24);
-    ch.writeUInt16LE(nameBuf.length, 28);
-    ch.writeUInt32LE(extAttr, 38);
-    ch.writeUInt32LE(offset, 42);
-
-    localParts.push(lh, nameBuf, comp);
-    centralParts.push(ch, nameBuf);
-    offset += 30 + nameBuf.length + comp.length;
-  }
-  const cd = Buffer.concat(centralParts);
-  const eo = Buffer.alloc(22);
-  eo.writeUInt32LE(0x06054b50, 0);
-  eo.writeUInt16LE(files.length, 8);
-  eo.writeUInt16LE(files.length, 10);
-  eo.writeUInt32LE(cd.length, 12);
-  eo.writeUInt32LE(offset, 16);
-  writeFileSync(outPath, Buffer.concat([...localParts, cd, eo]));
+  const bytes = buildZip(
+    files.map(({ rel, data }) => ({
+      path: rel,
+      content: Buffer.isBuffer(data) ? new Uint8Array(data) : String(data),
+    })),
+  );
+  writeFileSync(outPath, Buffer.from(bytes));
 }
 
 export function buildPluginBundle(
