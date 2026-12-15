@@ -237,13 +237,15 @@ test('a 5,000-row snapshot capture takes chunks of 250 rows beside 5,000 stored 
     return out;
   };
   for (let minute = 0; minute < 60; minute += 1) {
-    snapshotFinish(config, { load: snapshotBegin(config, { kind: 'connections', capturedAt: `2025-01-01T00:${String(minute).padStart(2, '0')}:00Z`, provenance: { source: 'connections-export', complete: true }, expectedRows: 0 }).load });
+    const importId = crypto.randomUUID();
+    snapshotFinish(config, { importId, load: snapshotBegin(config, { importId, kind: 'connections', capturedAt: `2025-01-01T00:${String(minute).padStart(2, '0')}:00Z`, provenance: { source: 'connections-export', complete: true }, expectedRows: 0 }).load });
   }
   const rows = big.urls.map((url, i) => ({ url, name: `Sample ${i}` }));
-  const { load, rowsPerCall } = timed('begin', { kind: 'connections', capturedAt: '2026-01-01', provenance: { source: 'connections-export', complete: true }, expectedRows: rows.length }, (input) => snapshotBegin(config, input));
-  for (let at = 0; at < rows.length; at += rowsPerCall) timed('chunk', { load, at, observations: rows.slice(at, at + rowsPerCall) }, (input) => snapshotRows(config, input));
-  for (let at = 0; at < rows.length; at += rowsPerCall * 4) timed('chunk retry', { load, at, observations: rows.slice(at, at + rowsPerCall) }, (input) => snapshotRows(config, input));
-  const ready = timed('finish', { load }, (input) => snapshotFinish(config, input));
+  const importId = crypto.randomUUID();
+  const { load, rowsPerCall } = timed('begin', { importId, kind: 'connections', capturedAt: '2026-01-01', provenance: { source: 'connections-export', complete: true }, expectedRows: rows.length }, (input) => snapshotBegin(config, input));
+  for (let at = 0; at < rows.length; at += rowsPerCall) timed('chunk', { importId, load, at, observations: rows.slice(at, at + rowsPerCall) }, (input) => snapshotRows(config, input));
+  for (let at = 0; at < rows.length; at += rowsPerCall * 4) timed('chunk retry', { importId, load, at, observations: rows.slice(at, at + rowsPerCall) }, (input) => snapshotRows(config, input));
+  const ready = timed('finish', { importId, load }, (input) => snapshotFinish(config, input));
   const repeated: [string, number[]][] = [
     ['status', await costsOf(async () => snapshotStatus(config, { load }))],
     ['list (60 past the first)', await costsOf(async () => listSnapshots(config, { kind: 'connections', limit: 100, cursor: load }))],

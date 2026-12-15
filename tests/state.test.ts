@@ -134,7 +134,7 @@ for (const store of ['node:sqlite', 'Durable Object SQLite']) {
     assert.deepEqual(sql.all("SELECT name FROM sqlite_master WHERE name LIKE 'snapshot%' ORDER BY name").map((row) => row.name), ['snapshot_captures', 'snapshot_captures_history', 'snapshot_rows', 'snapshot_rows_url']);
     assert.deepEqual(held(sql), before);
     assert.deepEqual(readConnections(reopened).map((c) => [c.mark, c.state, c.note]), [['keep', 'skipped', 'Fictional note']]);
-    const { load } = snapshotBegin(reopened, { kind: 'connections', capturedAt: '2026-01-02', provenance: { source: 'connections-export', complete: true }, expectedRows: 0 });
+    const { load } = snapshotBegin(reopened, { importId: crypto.randomUUID(), kind: 'connections', capturedAt: '2026-01-02', provenance: { source: 'connections-export', complete: true }, expectedRows: 0 });
     assert.equal(snapshotStatus(reopened, { load }).status, 'open');
     assert.deepEqual(held(sql), before);
   });

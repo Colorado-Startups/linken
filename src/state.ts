@@ -100,7 +100,7 @@ const SCHEMA = [
   'CREATE INDEX IF NOT EXISTS game_events_day ON game_events (day, kind, seq)',
   'CREATE INDEX IF NOT EXISTS game_events_region ON game_events (region, seq)',
   `CREATE TABLE IF NOT EXISTS snapshot_captures (
-    seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, captured_at TEXT NOT NULL, source TEXT NOT NULL,
+    seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, import_id TEXT NOT NULL, kind TEXT NOT NULL, captured_at TEXT NOT NULL, source TEXT NOT NULL,
     complete INTEGER NOT NULL, expected INTEGER NOT NULL, received INTEGER NOT NULL, observed INTEGER NOT NULL, status TEXT NOT NULL)`,
   'CREATE INDEX IF NOT EXISTS snapshot_captures_history ON snapshot_captures (kind, status, captured_at, id)',
   'CREATE TABLE IF NOT EXISTS snapshot_rows (capture INTEGER NOT NULL, pos INTEGER NOT NULL, url TEXT NOT NULL, name TEXT, PRIMARY KEY (capture, pos))',

@@ -30,15 +30,17 @@ const RAW_NAME_MAX = 800;
 const LOAD_MAX = 64;
 const PAGE_MAX = 100;
 const MAX_BOUND = 100;
-const PROFILE = /^https?:\/\/(?:www\.)?linkedin\.com\/in\/([^\s/?#]+)$/;
+const PROFILE_PATH = /^\/in\/([^/\s]+)$/;
+const PROFILE_HOSTS = ['linkedin.com', 'www.linkedin.com'];
 const PROFILE_ORIGIN = 'https://www.linkedin.com';
 const SOURCES: Record<SnapshotKind, SnapshotSource[]> = { connections: ['connections-export', 'manual-paste'], followers: ['manual-paste'] };
 
-const COLUMNS = 'seq, id, kind, captured_at, source, complete, expected, received, observed, status';
+const COLUMNS = 'seq, id, import_id, kind, captured_at, source, complete, expected, received, observed, status';
 
 interface Row {
   seq: number;
   id: string;
+  import_id: string;
   kind: string;
   captured_at: string;
   source: string;
@@ -54,10 +56,16 @@ type Observation = { url: string; name: string | null };
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isCount = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
 const isKind = (v: unknown): v is SnapshotKind => v === 'connections' || v === 'followers';
-const short = (text: unknown) => String(text).slice(0, 80);
+const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const isImportId = (v: unknown): v is string => typeof v === 'string' && UUID_V4.test(v);
+function importIdOf(v: unknown): string {
+  if (!isImportId(v)) throw new LinkError('A snapshot importId is a lowercase UUID v4 that the caller keeps for this import and its retries.');
+  return v;
+}
 const idOf = (kind: SnapshotKind, capturedAt: string) => `${kind}@${capturedAt}`;
 
-const corrupt = (config: StateConfig, id: unknown) => new StateCorruptError(`The snapshot "${short(id)}" record in ${storeWhere(config)}`, RECORD_FIX, 'does not hold what Linken wrote');
+const corrupt = (config: StateConfig, id: unknown) =>
+  new StateCorruptError(`${isLoadId(id) ? `The snapshot "${id}"` : 'A snapshot'} record in ${storeWhere(config)}`, RECORD_FIX, 'does not hold what Linken wrote');
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,3})?Z$/;
 
@@ -80,17 +88,46 @@ const isCanonicalTime = (value: unknown) => {
   }
 };
 
+function isLoadId(v: unknown): v is string {
+  if (typeof v !== 'string' || v.length > LOAD_MAX) return false;
+  const at = v.indexOf('@');
+  return isKind(v.slice(0, at)) && isCanonicalTime(v.slice(at + 1));
+}
+
+function profileOf(raw: string): string | undefined {
+  if (raw.includes('\\')) return undefined;
+  const text = normUrl(raw);
+  let parsed: URL;
+  try {
+    parsed = new URL(text);
+  } catch {
+    return undefined;
+  }
+  const prefix = `${parsed.protocol}//${parsed.host}`;
+  if (!['http:', 'https:'].includes(parsed.protocol) || !PROFILE_HOSTS.includes(parsed.host) || !text.startsWith(`${prefix}/`)) return undefined;
+  const slug = PROFILE_PATH.exec(text.slice(prefix.length))?.[1];
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(slug ?? '');
+  } catch {
+    return undefined;
+  }
+  if (slug === undefined || decoded === '.' || decoded === '..' || /[/\\]/.test(decoded) || !PROFILE_PATH.test(parsed.pathname)) return undefined;
+  return `${PROFILE_ORIGIN}${parsed.pathname.toLowerCase()}`;
+}
+
 function observationOf(row: unknown, pos: number): Observation {
   const where = `Row ${pos}`;
   if (!isObject(row) || Object.keys(row).some((key) => key !== 'url' && key !== 'name')) throw new LinkError(`${where} holds only a url and an optional name.`);
   if (typeof row.url !== 'string' || row.url.length > URL_MAX) throw new LinkError(`${where} needs a profile URL of at most ${URL_MAX} characters.`);
-  const match = PROFILE.exec(normUrl(row.url));
-  if (match === null) throw new LinkError(`${where} is not a LinkedIn profile URL.`);
   if (row.name !== undefined && typeof row.name !== 'string') throw new LinkError(`${where} has a name that is not text.`);
   if ((row.name ?? '').length > RAW_NAME_MAX) throw new LinkError(`${where} has a name over ${RAW_NAME_MAX} characters before spaces are collapsed.`);
+  if (!row.url.isWellFormed() || !(row.name ?? '').isWellFormed()) throw new LinkError(`${where} has text that is not well-formed Unicode.`);
+  const profile = profileOf(row.url);
+  if (profile === undefined) throw new LinkError(`${where} is not a LinkedIn profile URL.`);
   const name = (row.name ?? '').trim().replace(/\s+/g, ' ');
   if (name.length > NAME_MAX) throw new LinkError(`${where} has a name over ${NAME_MAX} characters.`);
-  return { url: `${PROFILE_ORIGIN}/in/${match[1]}`, name: name === '' ? null : name };
+  return { url: profile, name: name === '' ? null : name };
 }
 
 const conflict = (pos: number) => new LinkError(`Row ${pos} conflicts with an earlier row for the same profile: two different names. Linken stored nothing from this chunk.`);
@@ -99,7 +136,7 @@ function summaryOf(config: StateConfig, row: Row): SnapshotSummary {
   const ok = isKind(row.kind) && SOURCES[row.kind].includes(row.source as SnapshotSource) && (row.complete === 0 || row.complete === 1)
     && (row.status === 'open' || row.status === 'ready') && isCount(row.expected) && row.expected <= SNAPSHOT_ROWS_MAX
     && isCount(row.received) && row.received <= row.expected && isCount(row.observed) && row.observed <= row.received
-    && (row.status === 'open' || row.received === row.expected) && isCanonicalTime(row.captured_at) && row.id === idOf(row.kind, row.captured_at);
+    && (row.status === 'open' || row.received === row.expected) && isCanonicalTime(row.captured_at) && row.id === idOf(row.kind, row.captured_at) && isImportId(row.import_id);
   if (!ok) throw corrupt(config, row.id);
   return {
     load: row.id, kind: row.kind as SnapshotKind, capturedAt: row.captured_at,
@@ -108,22 +145,31 @@ function summaryOf(config: StateConfig, row: Row): SnapshotSummary {
   };
 }
 
-function captureOf(config: StateConfig, sql: Sql, id: string): { seq: number; summary: SnapshotSummary } | undefined {
+type Found = { seq: number; importId: string; summary: SnapshotSummary };
+
+function captureOf(config: StateConfig, sql: Sql, id: string): Found | undefined {
   const row = sql.all<Row>(`SELECT ${COLUMNS} FROM snapshot_captures WHERE id = ?`, id)[0];
-  return row && { seq: row.seq, summary: summaryOf(config, row) };
+  return row && { seq: row.seq, importId: row.import_id, summary: summaryOf(config, row) };
 }
 
-function captureFor(config: StateConfig, sql: Sql, load: unknown): { seq: number; summary: SnapshotSummary } {
-  const found = typeof load === 'string' && load.length <= LOAD_MAX ? captureOf(config, sql, load) : undefined;
-  if (found === undefined) throw new LinkError(`Snapshot ${short(load)} is not recorded here. Begin it first.`);
+function ownedBy(found: Found, importId: string): Found {
+  if (found.importId !== importId) throw new LinkError('This snapshot was begun by a different import. Nothing changed.');
+  return found;
+}
+
+function captureFor(config: StateConfig, sql: Sql, load: unknown): Found {
+  if (!isLoadId(load)) throw new LinkError('That snapshot load id is not one Linken gives. Use the load from snapshotBegin.');
+  const found = captureOf(config, sql, load);
+  if (found === undefined) throw new LinkError('That snapshot is not recorded here. Begin it first.');
   return found;
 }
 
 export function snapshotBegin(
   config: StateConfig,
-  input: { kind: SnapshotKind; capturedAt: string; provenance: SnapshotProvenance; expectedRows: number },
+  input: { importId: string; kind: SnapshotKind; capturedAt: string; provenance: SnapshotProvenance; expectedRows: number },
 ): SnapshotSummary & { rowsPerCall: number } {
   const { kind, capturedAt, provenance, expectedRows } = isObject(input) ? input : ({} as Record<string, unknown>);
+  const importId = importIdOf(isObject(input) ? input.importId : undefined);
   if (!isKind(kind)) throw new LinkError('A snapshot kind is connections or followers.');
   if (!isObject(provenance) || !SOURCES[kind].includes(provenance.source as SnapshotSource)) throw new LinkError(`A ${kind} snapshot comes from ${SOURCES[kind].join(' or ')}.`);
   if (typeof provenance.complete !== 'boolean') throw new LinkError('A snapshot provenance says whether it is complete: complete true or false.');
@@ -134,12 +180,13 @@ export function snapshotBegin(
   const sql = stateOf(config).sql;
   const id = idOf(kind, at);
   const summary = sql.transaction(() => {
-    const was = captureOf(config, sql, id)?.summary;
-    if (was === undefined) {
-      sql.run(`INSERT INTO snapshot_captures (${COLUMNS}) VALUES (NULL, ?, ?, ?, ?, ?, ?, 0, 0, 'open')`, id, kind, at, source, provenance.complete ? 1 : 0, expectedRows);
+    const found = captureOf(config, sql, id);
+    if (found === undefined) {
+      sql.run(`INSERT INTO snapshot_captures (${COLUMNS}) VALUES (NULL, ?, ?, ?, ?, ?, ?, ?, 0, 0, 'open')`, id, importId, kind, at, source, provenance.complete ? 1 : 0, expectedRows);
       return captureFor(config, sql, id).summary;
     }
-    if (was.provenance.source !== source || was.provenance.complete !== provenance.complete || was.expectedRows !== expectedRows) {
+    const was = found.summary;
+    if (found.importId !== importId || was.provenance.source !== source || was.provenance.complete !== provenance.complete || was.expectedRows !== expectedRows) {
       throw new LinkError(`Linken already has a different ${kind} snapshot captured at ${at}. Use the capture's real time.`);
     }
     return was;
@@ -147,8 +194,9 @@ export function snapshotBegin(
   return { ...summary, rowsPerCall: SNAPSHOT_CHUNK_MAX };
 }
 
-export function snapshotRows(config: StateConfig, input: { load: string; at: number; observations: unknown[] }) {
+export function snapshotRows(config: StateConfig, input: { importId: string; load: string; at: number; observations: unknown[] }) {
   const { load, at, observations } = isObject(input) ? input : ({} as Record<string, unknown>);
+  const importId = importIdOf(isObject(input) ? input.importId : undefined);
   if (!isCount(at) || !Array.isArray(observations) || observations.length === 0 || observations.length > SNAPSHOT_CHUNK_MAX) {
     throw new LinkError(`A snapshot chunk starts at row 0 or later and holds 1 to ${SNAPSHOT_CHUNK_MAX} rows.`);
   }
@@ -161,7 +209,7 @@ export function snapshotRows(config: StateConfig, input: { load: string; at: num
   }
   const sql = stateOf(config).sql;
   return sql.transaction(() => {
-    const { seq, summary } = captureFor(config, sql, load);
+    const { seq, summary } = ownedBy(captureFor(config, sql, load), importId);
     if (at + rows.length > summary.expectedRows) throw new LinkError(`Snapshot ${summary.load} declared ${summary.expectedRows} rows, so a chunk ends by row ${summary.expectedRows}.`);
     const result = (stored: number, received: number) => ({ load: summary.load, at, stored, repeated: stored === 0, received });
     const held = sql.all<Observation>('SELECT url, name FROM snapshot_rows WHERE capture = ? AND pos >= ? AND pos < ? ORDER BY pos', seq, at, at + rows.length);
@@ -188,10 +236,11 @@ export function snapshotRows(config: StateConfig, input: { load: string; at: num
   });
 }
 
-export function snapshotFinish(config: StateConfig, input: { load: string }): SnapshotSummary {
+export function snapshotFinish(config: StateConfig, input: { importId: string; load: string }): SnapshotSummary {
+  const importId = importIdOf(isObject(input) ? input.importId : undefined);
   const sql = stateOf(config).sql;
   return sql.transaction(() => {
-    const { seq, summary } = captureFor(config, sql, isObject(input) ? input.load : undefined);
+    const { seq, summary } = ownedBy(captureFor(config, sql, input.load), importId);
     if (summary.status === 'ready') return summary;
     if (summary.received !== summary.expectedRows) {
       throw new LinkError(`Snapshot ${summary.load} has ${summary.received} of ${summary.expectedRows} rows. Send the missing chunks, then finish again. Nothing changed.`);
@@ -211,8 +260,8 @@ export function listSnapshots(config: StateConfig, input: { kind: SnapshotKind; 
   const { kind, limit = 50, cursor } = isObject(input) ? input : ({} as Record<string, unknown>);
   if (!isKind(kind)) throw new LinkError('A snapshot kind is connections or followers.');
   if (!Number.isSafeInteger(limit) || (limit as number) < 1 || (limit as number) > PAGE_MAX) throw new LinkError(`A snapshot page limit is an integer from 1 to ${PAGE_MAX}.`);
-  const after = typeof cursor === 'string' && cursor.length <= LOAD_MAX && cursor.startsWith(`${kind}@`) ? cursor.slice(kind.length + 1) : undefined;
-  if (cursor !== undefined && !isCanonicalTime(after)) throw new LinkError('A snapshot history cursor is the nextCursor of an earlier page of the same kind.');
+  const after = isLoadId(cursor) && cursor.startsWith(`${kind}@`) ? cursor.slice(kind.length + 1) : undefined;
+  if (cursor !== undefined && after === undefined) throw new LinkError('A snapshot history cursor is the nextCursor of an earlier page of the same kind.');
   const sql = stateOf(config).sql;
   const page = after === undefined
     ? sql.all<Row>(`SELECT ${COLUMNS} FROM snapshot_captures WHERE kind = ? AND status = 'ready' ORDER BY captured_at DESC, id DESC LIMIT ?`, kind, (limit as number) + 1)
