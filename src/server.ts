@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // The Linken MCP server over stdio. linken_status reads; post_publish and comment_create write to LinkedIn as the
 // signed-in member. Every request goes through a transport: the host app at LINKEN_HOST when set (src/host.ts, the
-// Linken App desktop app on macOS, Windows and Linux), else the command in LINKEN_HELPER_CMD, which starts the trusted
+// Linken App desktop app on macOS/Windows or an OSS Linken host), else LINKEN_HELPER_CMD starts the trusted
 // helper. The helper receives the token from the process that starts it. In the supported setup that is a key tool,
 // so the token goes from the Keychain to the key tool to the helper and never enters this server. A host holds the
 // token in its own process and runs the helper's code there. Two rules hold in

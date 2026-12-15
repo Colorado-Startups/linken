@@ -4,6 +4,6 @@
   "exceptions": {
     "pages.yml/build": {"rules": ["pinned"], "why": "SoulCraft-Org/git-crafter/actions/pages@v7.2.0 is locked in actions.lock; the rule cannot match a subpath"},
     "scorecard.yml/analysis": {"rules": ["pinned"], "why": "github/codeql-action/upload-sarif@v4.39.3 is locked in actions.lock; the rule cannot match a subpath"},
-    "cross-os.yml/test": {"rules": ["runner"], "why": "The OS matrix (ubuntu-latest, windows-latest, macos-latest) proves the server runs where Linken App ships; a public repo's standard runners bill nothing"}
+    "cross-os.yml/test": {"rules": ["runner"], "why": "The OS matrix (ubuntu-latest, windows-latest, macos-latest) covers the free OSS Linux shell and private Mac/Windows Linken App; a public repo's standard runners bill nothing"}
   }
 }
