@@ -142,3 +142,12 @@ test('with dry-run on, both tools answer without a helper and without one transp
   }
   assert.equal(linkedin.calls.length, 0);
 });
+
+test('server exposes dual-spec PROTOCOL_VERSIONS and validates SEP-2127 server card URLs', () => {
+  assert.equal(LATEST_PROTOCOL, '2026-07-28');
+  assert.deepEqual(PROTOCOL_VERSIONS, ['2026-07-28', '2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']);
+  const card = buildLinkenServerCard('https://linken.example.com/mcp');
+  assert.equal(card.name, 'io.github.Colorado-Startups/linken');
+  assert.equal(card.remotes[0]?.url, 'https://linken.example.com/mcp');
+  assert.throws(() => buildLinkenServerCard('http://linken.example.com/mcp'));
+});
