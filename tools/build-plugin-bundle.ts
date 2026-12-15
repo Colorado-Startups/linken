@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // Builds a self-contained universal cross-host Linken plugin folder (Agent Plugins 1.0.0 + Claude/Cursor)
 // and an Anthropic Desktop Extensions (.mcpb) archive, strictly excluding AGENTS.md and CLAUDE.md (#224).
+import { crc32, normalizeZipPath } from '@colorado-startups/character-kit/pack';
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { crc32, deflateRawSync } from 'node:zlib';
 
 const DEFAULT_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const EXCLUDED_BASENAMES = new Set(['AGENTS.md', 'CLAUDE.md', 'node_modules', '.git', '.DS_Store']);
@@ -57,49 +57,58 @@ function collectFiles(root: string, base: string = root, out: ZipFileEntry[] = [
 function writeZipFile(outPath: string, files: ZipFileEntry[]): void {
   const localParts: Buffer[] = [];
   const centralParts: Buffer[] = [];
+  const seen = new Set<string>();
   let offset = 0;
-  for (const { rel, data, mode = 0o644 } of files) {
-    const nameBuf = Buffer.from(rel, 'utf8');
-    const raw = Buffer.isBuffer(data) ? data : Buffer.from(data);
-    const comp = deflateRawSync(raw);
-    const crc = crc32(raw) >>> 0;
-    const extAttr = (((0o100000 | (mode & 0o777)) << 16) >>> 0);
 
-    const lh = Buffer.alloc(30);
-    lh.writeUInt32LE(0x04034b50, 0);
-    lh.writeUInt16LE(20, 4);
-    lh.writeUInt16LE(0x0800, 6);
-    lh.writeUInt16LE(8, 8);
-    lh.writeUInt32LE(crc, 14);
-    lh.writeUInt32LE(comp.length, 18);
-    lh.writeUInt32LE(raw.length, 22);
-    lh.writeUInt16LE(nameBuf.length, 26);
+  for (const file of files) {
+    const cleanRel = normalizeZipPath(file.rel);
+    if (seen.has(cleanRel)) {
+      throw new TypeError(`Duplicate ZIP entry path: ${cleanRel}`);
+    }
+    seen.add(cleanRel);
+    const name = Buffer.from(cleanRel, 'utf8');
+    const data = Buffer.isBuffer(file.data) ? file.data : Buffer.from(file.data, 'utf8');
+    const crc = crc32(data);
+    const mode = (file.mode ?? 0o644) & 0o777;
+    const extAttr = ((0o100000 | mode) << 16) >>> 0;
 
-    const ch = Buffer.alloc(46);
-    ch.writeUInt32LE(0x02014b50, 0);
-    ch.writeUInt16LE(0x0314, 4);
-    ch.writeUInt16LE(20, 6);
-    ch.writeUInt16LE(0x0800, 8);
-    ch.writeUInt16LE(8, 10);
-    ch.writeUInt32LE(crc, 16);
-    ch.writeUInt32LE(comp.length, 20);
-    ch.writeUInt32LE(raw.length, 24);
-    ch.writeUInt16LE(nameBuf.length, 28);
-    ch.writeUInt32LE(extAttr, 38);
-    ch.writeUInt32LE(offset, 42);
+    const local = Buffer.alloc(30 + name.length);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(0x0800, 6);
+    local.writeUInt16LE(0, 8);
+    local.writeUInt32LE(crc, 14);
+    local.writeUInt32LE(data.length, 18);
+    local.writeUInt32LE(data.length, 22);
+    local.writeUInt16LE(name.length, 26);
+    name.copy(local, 30);
+    localParts.push(local, data);
 
-    localParts.push(lh, nameBuf, comp);
-    centralParts.push(ch, nameBuf);
-    offset += 30 + nameBuf.length + comp.length;
+    const central = Buffer.alloc(46 + name.length);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE((3 << 8) | 20, 4);
+    central.writeUInt16LE(20, 6);
+    central.writeUInt16LE(0x0800, 8);
+    central.writeUInt16LE(0, 10);
+    central.writeUInt32LE(crc, 16);
+    central.writeUInt32LE(data.length, 20);
+    central.writeUInt32LE(data.length, 24);
+    central.writeUInt16LE(name.length, 28);
+    central.writeUInt32LE(extAttr, 38);
+    central.writeUInt32LE(offset, 42);
+    name.copy(central, 46);
+    centralParts.push(central);
+    offset += local.length + data.length;
   }
-  const cd = Buffer.concat(centralParts);
-  const eo = Buffer.alloc(22);
-  eo.writeUInt32LE(0x06054b50, 0);
-  eo.writeUInt16LE(files.length, 8);
-  eo.writeUInt16LE(files.length, 10);
-  eo.writeUInt32LE(cd.length, 12);
-  eo.writeUInt32LE(offset, 16);
-  writeFileSync(outPath, Buffer.concat([...localParts, cd, eo]));
+
+  const centralSize = centralParts.reduce((n, b) => n + b.length, 0);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(files.length, 8);
+  end.writeUInt16LE(files.length, 10);
+  end.writeUInt32LE(centralSize, 12);
+  end.writeUInt32LE(offset, 16);
+  writeFileSync(outPath, Buffer.concat([...localParts, ...centralParts, end]));
 }
 
 export function buildPluginBundle(

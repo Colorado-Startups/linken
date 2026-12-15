@@ -9,6 +9,7 @@
 // environment it returns a tool error, live or in a dry run, before any gate or helper command starts. And every
 // process the server starts, the helper command and each gate, gets childEnv: HOME, USER, LOGNAME, PATH and TMPDIR
 // only. Every failure comes back as a tool error that names the fix, never as an exception through the MCP transport.
+import { DUAL_SPEC_PROTOCOL_VERSIONS, LATEST_PROTOCOL_VERSION, buildServerCard } from '@colorado-startups/character-kit/worker';
 import { existsSync, realpathSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -48,6 +49,19 @@ import { appendOutcomeLedger } from './ui-rpg.ts';
 const Tier = z.enum(['PROTECTED', 'KEEP', 'REVIEW', 'REMOVE']);
 
 const VERSION = '1.5.2';
+export const PROTOCOL_VERSIONS = DUAL_SPEC_PROTOCOL_VERSIONS;
+export const LATEST_PROTOCOL = LATEST_PROTOCOL_VERSION;
+
+/** Builds the canonical SEP-2127 server card metadata for hosted Linken deployments. */
+export function buildLinkenServerCard(remoteUrl: string) {
+  return buildServerCard({
+    name: 'io.github.Colorado-Startups/linken',
+    title: 'Linken',
+    description: 'Local LinkedIn MCP server with member-approved posting and inbox/connection triage.',
+    version: VERSION,
+    remoteUrl,
+  });
+}
 /** The carousel template beside src/, where a clone, the plugin and a packaged install all keep it. */
 const CAROUSEL_TEMPLATE = fileURLToPath(new URL('../templates/carousel.html', import.meta.url));
 // Sent at initialize, so a client that defers tools (Claude Code tool search) knows when to load these.
