@@ -5,6 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { sqlFiles } from '../src/state.ts';
+import { buildServer, buildLinkenServerCard, LATEST_PROTOCOL, PROTOCOL_VERSIONS } from '../src/server.ts';
 import { POST_URN, fakeLinkedIn, liveConfig, reply } from './fake-linkedin.ts';
 import { call, rpc } from './rpc.ts';
 
@@ -81,6 +82,17 @@ test('input the schema refuses is a tool error, and nothing is sent', async () =
   assert.equal(linkedin.calls.length, 0);
 });
 
+test('server exposes dual-spec PROTOCOL_VERSIONS and validates SEP-2127 server card URLs', () => {
+  assert.equal(LATEST_PROTOCOL, '2026-07-28');
+  assert.ok(PROTOCOL_VERSIONS.includes('2026-07-28'));
+  assert.ok(PROTOCOL_VERSIONS.includes('2025-11-25'));
+  const card = buildLinkenServerCard('https://linken.example.com/mcp');
+  assert.equal(card.name, 'io.github.Colorado-Startups/linken');
+  assert.equal(card.remotes[0].url, 'https://linken.example.com/mcp');
+  assert.throws(() => buildLinkenServerCard('http://linken.example.com/mcp'));
+  assert.throws(() => buildLinkenServerCard('https://deepseek.com/mcp'));
+});
+
 test('with LINKEN_HELPER_CMD unset, both tools return a tool error that names the fix', async () => {
   const fix =
     'LINKEN_HELPER_CMD is not set. Set it to the command that starts the helper with the token, as a JSON array of strings, for example ["/bin/sh","-c","LINKEDIN_ACCESS_TOKEN=\\"$(/usr/bin/security find-generic-password -s linken-linkedin -w)\\" exec /usr/local/bin/linken-linkedin"].';
@@ -140,4 +152,15 @@ test('with dry-run on, both tools answer without a helper and without one transp
     assert.equal(publish.requests.length, 2);
   }
   assert.equal(linkedin.calls.length, 0);
+});
+
+test('server exposes dual-spec PROTOCOL_VERSIONS and validates SEP-2127 server card URLs', () => {
+  assert.equal(LATEST_PROTOCOL, '2026-07-28');
+  assert.ok(PROTOCOL_VERSIONS.includes('2026-07-28'));
+  assert.ok(PROTOCOL_VERSIONS.includes('2025-11-25'));
+  const card = buildLinkenServerCard('https://linken.example.com/mcp');
+  assert.equal(card.name, 'io.github.Colorado-Startups/linken');
+  assert.equal(card.remotes[0].url, 'https://linken.example.com/mcp');
+  assert.throws(() => buildLinkenServerCard('http://linken.example.com/mcp'));
+  assert.throws(() => buildLinkenServerCard('https://deepseek.com/mcp'));
 });

@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, closeSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -70,6 +70,26 @@ test('buildPluginBundle produces self-contained cross-host folder and valid .mcp
     assert.equal(names.has('NOTICE'), true);
     assert.equal(names.has('AGENTS.md'), false);
     assert.equal(names.has('CLAUDE.md'), false);
+
+    // Verify Unix executable attributes in central directory for launchers vs regular files.
+    const rawZip = readFileSync(res.mcpbPath);
+    const eocdOff = rawZip.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+    assert.ok(eocdOff >= 0);
+    const entryCount = rawZip.readUInt16LE(eocdOff + 10);
+    let cdPos = rawZip.readUInt32LE(eocdOff + 16);
+    const modes = new Map<string, number>();
+    for (let i = 0; i < entryCount; i += 1) {
+      assert.equal(rawZip.readUInt32LE(cdPos), 0x02014b50);
+      const nameLen = rawZip.readUInt16LE(cdPos + 28);
+      const extraLen = rawZip.readUInt16LE(cdPos + 30);
+      const commentLen = rawZip.readUInt16LE(cdPos + 32);
+      const extAttr = rawZip.readUInt32LE(cdPos + 38);
+      const name = rawZip.subarray(cdPos + 46, cdPos + 46 + nameLen).toString('utf8');
+      modes.set(name, (extAttr >>> 16) & 0o777);
+      cdPos += 46 + nameLen + extraLen + commentLen;
+    }
+    assert.equal(modes.get('plugin/run.sh'), 0o755);
+    assert.equal(modes.get('manifest.json'), 0o644);
 
     unpackZip(zip, unpackDir);
     const mcpbManifest = JSON.parse(readFileSync(join(unpackDir, 'manifest.json'), 'utf8'));
