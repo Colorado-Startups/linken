@@ -28,6 +28,7 @@ import { levelOf } from '../../src/levels.ts';
 import { loadBegin, loadFinish, loadRows } from '../../src/load.ts';
 import { scoreCandidate, missionTerms } from '../../src/grow.ts';
 import { loadRules } from '../../src/rater.ts';
+import { listSnapshots, snapshotBegin, snapshotFinish, snapshotRows, snapshotStatus } from '../../src/snapshots.ts';
 import { durableSql, sqlFiles } from '../../src/state.ts';
 import { allyCandidates, appendEvent, readConnections } from '../../src/store.ts';
 import { writeBigExport } from '../big-export.ts';
@@ -222,4 +223,38 @@ test(`a new export loads in chunks of ${ROWS_PER_CALL / 2} rows as the app sends
   const kept = readConnections(config).filter((c) => big.urls.slice(10, 13).includes(c.url));
   assert.deepEqual(kept.map((c) => [c.mark, c.tier]), [['keep', 'KEEP'], ['keep', 'KEEP'], ['keep', 'KEEP']]);
   assert.equal((await tool('connections_summary')).capacity.active > 0, true);
+});
+
+test('a 5,000-row snapshot capture takes chunks of 250 rows beside 5,000 stored connections, each call within the CPU budget', async (t) => {
+  await loading;
+  const costs: Record<string, number[]> = { begin: [], chunk: [], 'chunk retry': [], finish: [] };
+  const timed = <T>(label: string, body: unknown, fn: (input: never) => T): T => {
+    const json = JSON.stringify(body);
+    const start = cpu();
+    const out = fn(JSON.parse(json) as never);
+    JSON.stringify(out);
+    costs[label].push(cpu() - start);
+    return out;
+  };
+  for (let minute = 0; minute < 60; minute += 1) {
+    snapshotFinish(config, { load: snapshotBegin(config, { kind: 'connections', capturedAt: `2025-01-01T00:${String(minute).padStart(2, '0')}:00Z`, provenance: { source: 'connections-export', complete: true }, expectedRows: 0 }).load });
+  }
+  const rows = big.urls.map((url, i) => ({ url, name: `Sample ${i}` }));
+  const { load, rowsPerCall } = timed('begin', { kind: 'connections', capturedAt: '2026-01-01', provenance: { source: 'connections-export', complete: true }, expectedRows: rows.length }, (input) => snapshotBegin(config, input));
+  for (let at = 0; at < rows.length; at += rowsPerCall) timed('chunk', { load, at, observations: rows.slice(at, at + rowsPerCall) }, (input) => snapshotRows(config, input));
+  for (let at = 0; at < rows.length; at += rowsPerCall * 4) timed('chunk retry', { load, at, observations: rows.slice(at, at + rowsPerCall) }, (input) => snapshotRows(config, input));
+  const ready = timed('finish', { load }, (input) => snapshotFinish(config, input));
+  const repeated: [string, number[]][] = [
+    ['status', await costsOf(async () => snapshotStatus(config, { load }))],
+    ['list (60 past the first)', await costsOf(async () => listSnapshots(config, { kind: 'connections', limit: 100, cursor: load }))],
+  ];
+  const chunks = costs.chunk;
+  const over: string[] = [];
+  for (const [label, list] of [...Object.entries(costs), ...repeated]) {
+    t.diagnostic(`${label.padEnd(24)} ${list.length} calls: ${summary(list)}`);
+    over.push(...overBudget(label, list));
+  }
+  t.diagnostic(`chunk first five mean ${meanOf(chunks.slice(0, 5)).toFixed(2)} ms, last five mean ${meanOf(chunks.slice(-5)).toFixed(2)} ms`);
+  judge(t, over);
+  assert.deepEqual([ready.status, ready.received, ready.observed, chunks.length], ['ready', 5000, 5000, 20]);
 });
