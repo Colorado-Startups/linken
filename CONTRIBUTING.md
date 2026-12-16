@@ -27,7 +27,7 @@ flowchart LR
 
 ## 2 · Session mini-plan shape
 
-A feature, improvement, or substantial-refactor card carries this table before implementation. Keep one active plan at a time. Paul approves the vision once; the contributor then executes inside that approval. Incidental code, documentation, or comment cleanup inside the current change stays in the current item after caller and cross-file checks; it does not need its own mini-plan.
+A feature, improvement, or substantial-refactor card carries this table before implementation. Execute one mini-plan per session; finish, report and hand off before starting another. Paul approves the vision once; the contributor then executes inside that approval. Incidental code, documentation, or comment cleanup inside the current change stays in the current item after caller and cross-file checks; it does not need its own mini-plan.
 
 | Field | Required content |
 |---|---|
@@ -47,6 +47,7 @@ A feature, improvement, or substantial-refactor card carries this table before i
 | Membership is not identity | Board membership is not Issue identity; removing membership must not delete the underlying Issue/PR; evaluate each separately |
 | Report exact state | Distinguish fetched, reviewed, implemented, verified, merged, and released. Never use a later state for an earlier one |
 | Cleanup stops at cleanup | A tracker or documentation cleanup does not expand into runtime implementation |
+| Skills and Codex text | Keep `skills/` and existing `.agents/skills/` compatibility files byte-identical. Codex steps and checklists in `src/guides.ts` must match the bundled play skill. `tests/cli.test.ts` and `tests/mcp-skills.test.ts` enforce both contracts |
 
 ## 4 · Roles
 
