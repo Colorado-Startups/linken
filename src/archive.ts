@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { LinkError, type Config } from './core.ts';
 import { parseExport, readsFile } from './export.ts';
 import { loadParsed } from './load.ts';
+import { snapshotCaptureOf } from './snapshots.ts';
 import { readZip, unpackZip } from './zip.ts';
 
 type Env = Record<string, string | undefined>;
@@ -40,12 +41,13 @@ function exportDir(path: string, config: Config): string {
  * Reads the export at `input.path` once: rates every connection, stores the connections and the waiting message
  * threads, and returns the counts by tier and reason and the export's date range.
  */
-export async function archiveLoad(input: { path: string }, config: Config, env: Env): Promise<Record<string, unknown>> {
+export async function archiveLoad(input: { path: string; snapshot?: { capturedAt: string; complete: boolean } }, config: Config, env: Env): Promise<Record<string, unknown>> {
+  const snapshot = snapshotCaptureOf(input.snapshot);
   const files = [...walk(exportDir(input.path, config))].filter(([name]) => readsFile(name));
   const parsed = parseExport(new Map(files.map(([name, path]) => [name, readFileSync(path, 'utf8')])), env.LINKEN_OWNER_URL);
-  const saved = loadParsed(config, env, parsed);
+  const saved = loadParsed(config, env, parsed, snapshot ? { snapshot } : undefined);
   return {
     connections: saved.connections, by_tier: saved.by_tier, by_reason: saved.by_reason, from: parsed.from, to: parsed.to,
-    owner_found: parsed.owner_found, inbox_waiting: saved.inbox_waiting, ...(parsed.note ? { note: parsed.note } : {}),
+    owner_found: parsed.owner_found, inbox_waiting: saved.inbox_waiting, ...(parsed.note ? { note: parsed.note } : {}), ...(saved.snapshot ? { snapshot: saved.snapshot } : {}),
   };
 }

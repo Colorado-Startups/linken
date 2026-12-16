@@ -17,10 +17,15 @@ import { inboxSql, markInboxLoaded } from './inbox.ts';
 import { loadKeep, loadRules, rate, type Keep, type Row, type Rules } from './rater.ts';
 import { columns, COLUMNS, connectionsByUrl, connectionsSql, markConnectionsLoaded, type Connection, type Derive } from './store.ts';
 import { BATCH, filesOf, metaOf, SAVING, setMeta, StateCorruptError, storeWhere, type Sql } from './state.ts';
+import {
+  SNAPSHOT_CHUNK_MAX, SNAPSHOT_ROWS_MAX, snapshotBeginIn, snapshotCaptureOf, snapshotDropIn, snapshotFinishIn, snapshotFree, snapshotObservation, snapshotRowsIn, type SnapshotSummary,
+} from './snapshots.ts';
 
 type Env = Record<string, string | undefined>;
 type Has = { company: boolean; position: boolean };
 type OwnerProfile = { headline?: string; summary?: string; industry?: string };
+type Capture = { capturedAt: string; complete: boolean };
+type Skipped = { skipped: 'profile-url' | 'name' | 'name-conflict'; row: number };
 
 /** An open load, as the meta key OPEN keeps it: what it expects and what it rates with. */
 interface Open {
@@ -37,6 +42,7 @@ interface Open {
   events: number;
   ownerProfile?: OwnerProfile;
   shareDates?: string[];
+  snapshot?: Capture;
 }
 
 /**
@@ -51,10 +57,13 @@ interface Saving {
   at: number;
   done: number;
   total: number;
+  snapshot?: { load: string } | Skipped;
 }
 
 export type Saved = { done: false; load: string; saved: number; of: number };
-export type Finished = { done: true; load: string; connections: number; by_tier: Record<string, number>; by_reason: Record<string, number>; inbox_waiting: number };
+export type Finished = {
+  done: true; load: string; connections: number; by_tier: Record<string, number>; by_reason: Record<string, number>; inbox_waiting: number; snapshot?: SnapshotSummary | Skipped;
+};
 
 const OPEN = 'load_open';
 // The staging tables: the connections and inbox columns (src/state.ts), with no index but the key, so a chunk is cheap to add.
@@ -63,6 +72,10 @@ const STAGE_PEOPLE = `CREATE TABLE load_connections (
   company TEXT NOT NULL, level TEXT NOT NULL, matched INTEGER NOT NULL, base INTEGER NOT NULL, msgs INTEGER NOT NULL,
   connected TEXT NOT NULL, sort TEXT NOT NULL, data TEXT NOT NULL)`;
 const STAGE_THREADS = 'CREATE TABLE load_inbox (seq INTEGER PRIMARY KEY, id TEXT NOT NULL, last TEXT NOT NULL, data TEXT NOT NULL)';
+const STAGE_SNAPSHOT = ['CREATE TABLE load_snapshot (pos INTEGER PRIMARY KEY, url TEXT, name TEXT, bad TEXT)', 'CREATE INDEX load_snapshot_url ON load_snapshot (url, name)'];
+const SNAPSHOT_SKIP = `SELECT pos, COALESCE(bad, 'name-conflict') AS bad FROM load_snapshot AS a WHERE pos >= ? AND pos < ? AND (bad IS NOT NULL
+  OR EXISTS (SELECT 1 FROM load_snapshot AS b WHERE b.url = a.url AND b.name > a.name)
+  OR EXISTS (SELECT 1 FROM load_snapshot AS b WHERE b.url = a.url AND b.name < a.name)) ORDER BY pos LIMIT 1`;
 /**
  * Rows go in as bound values, several a statement. A Durable Object binds at most 100 values a statement
  * (developers.cloudflare.com/durable-objects/platform/limits, read 2026-12-07). Pulling 14 columns out of each row's
@@ -177,12 +190,17 @@ function openFor(config: Config, sql: Sql, load: unknown): Open {
   return open;
 }
 
+const SKIPS: unknown[] = ['profile-url', 'name', 'name-conflict'];
+const isCaptureState = (v: unknown) => v === undefined || (isObject(v) && (Object.keys(v).join() === 'load'
+  ? isText(v.load) && v.load.isWellFormed()
+  : Object.keys(v).sort().join() === 'row,skipped' && SKIPS.includes(v.skipped) && isCount(v.row)));
+
 /** Where the save of the open load got to, or undefined before finish starts it. */
 function savingOf(config: Config, sql: Sql): Saving | undefined {
   const raw = metaOf(sql, SAVING);
   if (raw === undefined) return undefined;
   const saving = recordOf(raw);
-  if (saving === undefined) throw new StateCorruptError(`The export load being saved in ${storeWhere(config)}`, RESTORE, UNREADABLE);
+  if (saving === undefined || !isCaptureState(saving.snapshot)) throw new StateCorruptError(`The export load being saved in ${storeWhere(config)}`, RESTORE, UNREADABLE);
   return saving as unknown as Saving;
 }
 
@@ -259,7 +277,7 @@ function stageConnections(sql: Sql, ids: number[], rows: Connection[], derive: D
 export function loadBegin(
   config: Config,
   env: Env,
-  input: { people: number; threads: number; has: Has; ownerProfile?: OwnerProfile; shareDates?: string[] },
+  input: { people: number; threads: number; has: Has; ownerProfile?: OwnerProfile; shareDates?: string[]; snapshot?: Capture },
 ): { load: string; rows_per_call: number | null } {
   const { people, threads, has } = input ?? {};
   if (!isCount(people) || !isCount(threads) || !isObject(has) || typeof has.company !== 'boolean' || typeof has.position !== 'boolean') {
@@ -267,10 +285,13 @@ export function loadBegin(
   }
   const ownerProfile = ownerProfileOf(input.ownerProfile);
   const shareDates = shareDatesOf(input.shareDates);
+  const snapshot = snapshotCaptureOf(input.snapshot);
+  if (snapshot && people > SNAPSHOT_ROWS_MAX) throw new LinkError(`A snapshot holds at most 100,000 rows; this export has ${people} people. Load it without a snapshot.`);
   const sql = connectionsSql(config);
   inboxSql(config);
   const saving = savingOf(config, sql);
   if (saving) throw new LinkError(`Linken is still saving export load ${saving.load}: ${saving.done} of ${saving.total} rows. Finish that load first.`);
+  if (snapshot) snapshotFree(config, sql, 'connections', snapshot.capturedAt);
   const rules = loadRules(env, filesOf(config));
   const open: Open = {
     load: crypto.randomUUID(), people, threads, has: { company: has.company, position: has.position },
@@ -279,9 +300,11 @@ export function loadBegin(
     events: count(sql, 'SELECT COALESCE(MAX(seq), 0) AS n FROM events'),
     ...(ownerProfile !== undefined ? { ownerProfile } : {}),
     ...(shareDates !== undefined ? { shareDates } : {}),
+    ...(snapshot !== undefined ? { snapshot } : {}),
   };
   sql.transaction(() => {
-    for (const statement of ['DROP TABLE IF EXISTS load_connections', 'DROP TABLE IF EXISTS load_inbox', STAGE_PEOPLE, STAGE_THREADS]) sql.run(statement);
+    const stage = [STAGE_PEOPLE, STAGE_THREADS, ...(snapshot ? STAGE_SNAPSHOT : [])];
+    for (const statement of ['DROP TABLE IF EXISTS load_connections', 'DROP TABLE IF EXISTS load_inbox', 'DROP TABLE IF EXISTS load_snapshot', ...stage]) sql.run(statement);
     setMeta(sql, OPEN, JSON.stringify(open));
   });
   return { load: open.load, rows_per_call: chunkRows(config) ?? null };
@@ -308,7 +331,14 @@ export function loadRows(config: Config, input: { load: string; kind: 'people' |
     if (bad >= 0) throw new LinkError(`Row ${at + bad} is not a person as Linken's export parser writes one.`);
     const x = contextOf(config, open, people.map((p) => p!.url));
     const staged = (people as Person[]).map((p) => connectionOf(p, x));
-    sql.transaction(() => stageConnections(sql, staged.map((_, i) => at + i + 1), staged, deriveOf(open)));
+    const seen = open.snapshot && (people as Person[]).map((p, i) => {
+      const o = snapshotObservation(p.url, `${p.first} ${p.last}`);
+      return typeof o === 'string' ? [at + i, null, null, o] : [at + i, o.url, o.name, null];
+    });
+    sql.transaction(() => {
+      stageConnections(sql, staged.map((_, i) => at + i + 1), staged, deriveOf(open));
+      if (seen) putRows(sql, 'load_snapshot', ['pos', 'url', 'name', 'bad'], seen);
+    });
   } else {
     const threads = rows.map(threadOf);
     const bad = threads.indexOf(undefined);
@@ -349,17 +379,40 @@ function startSaving(config: Config, sql: Sql, open: Open): Saving {
     throw new LinkError(`Export load ${open.load} has ${people} of ${open.people} people and ${threads} of ${open.threads} threads. Send the ${missing.join(' and the ')}, then finish again. Nothing changed.`);
   }
   const phases = [open.people, count(sql, 'SELECT COUNT(*) AS n FROM connections WHERE id > ?', open.people), count(sql, 'SELECT COUNT(*) AS n FROM inbox'), open.threads];
-  const saving: Saving = { load: open.load, phases, phase: 0, at: 0, done: 0, total: phases.reduce((a, b) => a + b, 0) };
-  sql.transaction(() => {
+  if (open.snapshot) phases.push(open.people, open.people);
+  return sql.transaction(() => {
+    const capture = open.snapshot && snapshotBeginIn(config, sql, {
+      importId: open.load, kind: 'connections', capturedAt: open.snapshot.capturedAt,
+      provenance: { source: 'connections-export', complete: open.snapshot.complete }, expectedRows: open.people,
+    });
+    const saving: Saving = { load: open.load, phases, phase: 0, at: 0, done: 0, total: phases.reduce((a, b) => a + b, 0), ...(capture ? { snapshot: { load: capture.load } } : {}) };
     keepNewMarks(config, sql, open);
     setMeta(sql, SAVING, JSON.stringify(saving));
+    return saving;
   });
-  return saving;
 }
 
 /** How many stored connections share each value of `column`, in order of each value's first row. */
 const countsBy = (sql: Sql, column: 'tier' | 'reason') =>
   Object.fromEntries(sql.all<{ k: string; n: number }>(`SELECT ${column} AS k, COUNT(*) AS n FROM connections GROUP BY ${column} ORDER BY MIN(id)`).map((r) => [r.k, r.n]));
+
+function snapshotStep(config: Config, sql: Sql, open: Open, was: Saving, n: number): Saving {
+  const next = { ...was, at: was.at + n, done: was.done + n };
+  const capture = was.snapshot;
+  if (capture === undefined || !('load' in capture)) throw new StateCorruptError(`The export load being saved in ${storeWhere(config)}`, RESTORE, UNREADABLE);
+  if (was.phase === STEPS.length) {
+    const bad = sql.all<{ pos: number; bad: Skipped['skipped'] }>(SNAPSHOT_SKIP, was.at, was.at + n)[0];
+    if (bad === undefined) return next;
+    snapshotDropIn(config, sql, { importId: open.load, load: capture.load });
+    const [check, copy] = was.phases.slice(STEPS.length);
+    return { ...was, phases: [...was.phases.slice(0, -1), 0], at: check, done: was.done + check - was.at, total: was.total - copy, snapshot: { skipped: bad.bad, row: bad.pos } };
+  }
+  const rows = sql.all<{ url: string | null; name: string | null }>('SELECT url, name FROM load_snapshot WHERE pos >= ? AND pos < ? ORDER BY pos', was.at, was.at + n);
+  if (rows.length !== n || rows.some((r) => r.url === null)) throw new StateCorruptError(`The export load being saved in ${storeWhere(config)}`, RESTORE, UNREADABLE);
+  const observations = rows.map((r) => (r.name === null ? { url: r.url as string } : { url: r.url as string, name: r.name }));
+  snapshotRowsIn(config, sql, { importId: open.load, load: capture.load, at: was.at, observations });
+  return next;
+}
 
 /**
  * Saves the open load `load` once all its rows are in: at most rowsPerCall rows of work a call, each step its own
@@ -373,19 +426,21 @@ export function loadFinish(config: Config, input: { load: string }): Saved | Fin
   let saving = savingOf(config, sql) ?? startSaving(config, sql, open);
   let budget = config.rowsPerCall ?? Infinity;
   for (;;) {
-    while (saving.phase < STEPS.length && saving.at >= saving.phases[saving.phase]) saving = { ...saving, phase: saving.phase + 1, at: 0 };
-    if (saving.phase >= STEPS.length || budget <= 0) break;
-    const n = Math.min(saving.phases[saving.phase] - saving.at, budget, BATCH);
+    while (saving.phase < saving.phases.length && saving.at >= saving.phases[saving.phase]) saving = { ...saving, phase: saving.phase + 1, at: 0 };
+    if (saving.phase >= saving.phases.length || budget <= 0) break;
+    const n = Math.min(saving.phases[saving.phase] - saving.at, budget, saving.phase < STEPS.length ? BATCH : SNAPSHOT_CHUNK_MAX);
     const was = saving;
-    saving = { ...was, at: was.at + n, done: was.done + n };
-    sql.transaction(() => {
-      STEPS[was.phase](sql, open, was.at, n);
-      setMeta(sql, SAVING, JSON.stringify(saving));
+    saving = sql.transaction(() => {
+      const next = was.phase < STEPS.length ? (STEPS[was.phase](sql, open, was.at, n), { ...was, at: was.at + n, done: was.done + n }) : snapshotStep(config, sql, open, was, n);
+      setMeta(sql, SAVING, JSON.stringify(next));
+      return next;
     });
     budget -= n;
   }
-  if (saving.phase < STEPS.length) return { done: false, load: open.load, saved: saving.done, of: saving.total };
-  sql.transaction(() => {
+  if (saving.phase < saving.phases.length) return { done: false, load: open.load, saved: saving.done, of: saving.total };
+  const capture = saving.snapshot;
+  const snapshot = sql.transaction(() => {
+    const ready = capture && 'load' in capture ? snapshotFinishIn(config, sql, { importId: open.load, load: capture.load }) : capture;
     markConnectionsLoaded(sql, deriveOf(open));
     markInboxLoaded(sql);
     if (open.ownerProfile !== undefined) {
@@ -396,12 +451,17 @@ export function loadFinish(config: Config, input: { load: string }): Saved | Fin
     }
     sql.run('DROP TABLE load_connections');
     sql.run('DROP TABLE load_inbox');
+    sql.run('DROP TABLE IF EXISTS load_snapshot');
     setMeta(sql, OPEN, undefined);
     setMeta(sql, SAVING, undefined);
+    return ready;
   });
   // Twin thread ids keep only the first, so the inbox may hold fewer threads than came.
   const waiting = count(sql, 'SELECT COUNT(*) AS n FROM inbox');
-  return { done: true, load: open.load, connections: open.people, by_tier: countsBy(sql, 'tier'), by_reason: countsBy(sql, 'reason'), inbox_waiting: waiting };
+  return {
+    done: true, load: open.load, connections: open.people, by_tier: countsBy(sql, 'tier'), by_reason: countsBy(sql, 'reason'), inbox_waiting: waiting,
+    ...(snapshot ? { snapshot } : {}),
+  };
 }
 
 /** Which load is open, how many of its rows are in, and how far its save got. */
@@ -414,6 +474,7 @@ export function loadStatus(config: Config) {
     open: true as const, load: open.load, people: open.people, threads: open.threads,
     staged: { people: count(sql, 'SELECT COUNT(*) AS n FROM load_connections'), threads: count(sql, 'SELECT COUNT(*) AS n FROM load_inbox') },
     saving: saving ? { saved: saving.done, of: saving.total } : null,
+    ...(open.snapshot ? { snapshot: open.snapshot } : {}),
   };
 }
 
@@ -422,7 +483,8 @@ export function loadStatus(config: Config) {
  * an earlier run left saving finishes first, since its rows are all in. One that never started saving is replaced,
  * even when it is unreadable.
  */
-export function loadParsed(config: Config, env: Env, parsed: Parsed): Finished {
+export function loadParsed(config: Config, env: Env, parsed: Parsed, options?: { snapshot?: Capture }): Finished {
+  const snapshot = snapshotCaptureOf(options?.snapshot);
   const sql = connectionsSql(config);
   const left = savingOf(config, sql) && openOf(config, sql);
   if (left) while (!loadFinish(config, { load: left.load }).done);
@@ -432,6 +494,7 @@ export function loadParsed(config: Config, env: Env, parsed: Parsed): Finished {
     has: parsed.has,
     ownerProfile: parsed.ownerProfile,
     shareDates: parsed.shareDates,
+    ...(snapshot ? { snapshot } : {}),
   });
   const size = chunkRows(config) ?? BATCH;
   for (let at = 0; at < parsed.people.length; at += size) loadRows(config, { load, kind: 'people', at, rows: parsed.people.slice(at, at + size) });

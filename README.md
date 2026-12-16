@@ -2,7 +2,7 @@
 
 <p align="center"><img src="ui/assets/art/hero-linken.png" alt="Linken hero character in stitched cobalt tunic, cap, and leather gauntlets" width="320"></p>
 
-Host-agnostic LinkedIn MCP server (`38` tools, `8` skills) and local sunlit game HUD (`linken ui`) for 13+ AI platforms including Claude, OpenAI/Codex, xAI/Grok, Antigravity, Copilot, Devin, Cursor, Windsurf, Zed, OpenCode, Goose, Ollama, and LM Studio. Nothing publishes until you click Publish in your own approval dialog.
+Host-agnostic LinkedIn MCP server (`41` tools, `8` skills) and local sunlit game HUD (`linken ui`) for 13+ AI platforms including Claude, OpenAI/Codex, xAI/Grok, Antigravity, Copilot, Devin, Cursor, Windsurf, Zed, OpenCode, Goose, Ollama, and LM Studio. Nothing publishes until you click Publish in your own approval dialog.
 
 | Beacon Forge | Troll Arena | Bridge of Allies | Inbox & Notifications | Codex & Radar |
 | --- | --- | --- | --- | --- |
@@ -10,7 +10,7 @@ Host-agnostic LinkedIn MCP server (`38` tools, `8` skills) and local sunlit game
 
 ```mermaid
 flowchart LR
-  H["13+ AI Hosts (Claude, OpenAI, xAI, Antigravity, Copilot, Devin, Cursor, Windsurf, Zed, OpenCode, Goose, Ollama, LM Studio)"] -->|stdio or /mcp OAuth| S["Linken v1.5.2 (38 MCP tools + 3D Diorama HUD)"]
+  H["13+ AI Hosts (Claude, OpenAI, xAI, Antigravity, Copilot, Devin, Cursor, Windsurf, Zed, OpenCode, Goose, Ollama, LM Studio)"] -->|stdio or /mcp OAuth| S["Linken source (41 MCP tools + 3D Diorama HUD)"]
   S -->|LINKEN_GATES + auto-XP| G["Gates + Lightbringer's Realm Engine"]
   G -->|LINKEN_HELPER_CMD| K["Trusted Helper + Keychain / Secret Service"]
   K -->|Publish dialog = yes| L["LinkedIn REST API"]
@@ -38,6 +38,17 @@ macOS or Linux with Node 26 or newer (`./install.sh` installs to `~/.local` with
 | --- | --- |
 | Several Pages share a name | Pick the Page by its URL before saving your LinkedIn app |
 | The token expires every 60 days | Generate it only after step 1, and rerun `linken-token` to renew |
+
+## Snapshot history
+
+| Tool | Local evidence |
+| --- | --- |
+| `archive_load` | Optional `snapshot: { capturedAt, complete }` uses the actual observation date, not connection dates; a skipped capture is reported; omitted metadata keeps legacy import behavior |
+| `snapshots_list` | Completed connection or follower captures, with explicit provenance and completeness; paginated separately by kind |
+| `snapshot_status` | Progress and completeness for one capture; an open capture is not a finished observation |
+| `snapshot_diff` | Bounded comparison with the preceding capture; continue while `nextCursor` exists, even after an empty page |
+
+A first capture is a baseline. Missing observations never mark anyone removed or prove an unfollow. Absences are reported only when both captures are complete.
 
 ## Safety
 

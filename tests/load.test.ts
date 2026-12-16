@@ -12,6 +12,7 @@ import type { Config } from '../src/core.ts';
 import { parseExport, readsFile, type Parsed, type Thread } from '../src/export.ts';
 import { loadBegin, loadFinish, loadParsed, loadRows, loadStatus, type Finished, type Saved } from '../src/load.ts';
 import { loadKeep, loadRules } from '../src/rater.ts';
+import { listSnapshots, snapshotBegin, snapshotDiff, type SnapshotSummary } from '../src/snapshots.ts';
 import { durableSql, filesOf, metaOf, readDoc, setMeta, sqlFiles, stateOf, StateCorruptError, writeDoc } from '../src/state.ts';
 import { readConnections, removalEvents } from '../src/store.ts';
 import { writeBigExport } from './big-export.ts';
@@ -367,4 +368,180 @@ test('skip then reload then remove on a duplicated profile URL clears skip acros
   assert.equal(reloaded[0]?.state, undefined);
   assert.equal(reloaded[1]?.mark, 'remove');
   assert.equal(reloaded[1]?.state, undefined);
+});
+
+const CAPTURE = { capturedAt: '2026-11-01', complete: true };
+const history = (config: Config) => listSnapshots(config, { kind: 'connections' }).captures;
+const beginCapture = (config: Config, parsed: Parsed, snapshot: unknown) =>
+  loadBegin(config, ENV, { people: parsed.people.length, threads: parsed.threads.length, has: parsed.has, snapshot } as Parameters<typeof loadBegin>[2]).load;
+
+test('snapshot: a chunked load with explicit capture metadata turns ready only when its save ends, and the next load compares to it', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW.getTime() });
+  const config = workerConfig(200);
+  const { parsed } = exportOf(300);
+  const load = beginCapture(config, parsed, CAPTURE);
+  for (const c of allChunks(parsed, 100)) loadRows(config, { load, ...c });
+  let answer: Saved | Finished;
+  while (!(answer = loadFinish(config, { load })).done) assert.deepEqual(history(config), [], 'no history before the whole save ends');
+  const { snapshot, ...finished } = answer as Finished & { snapshot: SnapshotSummary };
+  assert.deepEqual(snapshot, {
+    load: 'connections@2026-11-01T00:00:00.000Z', kind: 'connections', capturedAt: '2026-11-01T00:00:00.000Z',
+    provenance: { source: 'connections-export', complete: true }, expectedRows: 300, received: 300, observed: 300, status: 'ready',
+  });
+  const legacy = workerConfig();
+  const { load: _legacy, ...plain } = loadParsed(legacy, ENV, parsed);
+  assert.deepEqual({ ...finished, load: undefined }, { ...plain, load: undefined }, 'the load answers what a load without metadata answers');
+  assert.deepEqual(stored(config), stored(legacy), 'and stores the same rows');
+  assert.deepEqual(history(config), [snapshot]);
+  assert.equal(snapshotDiff(config, { load: snapshot.load }).baseline, true);
+
+  const people = parsed.people.slice(2).map((p, i) => (i === 0 ? { ...p, first: 'Renamed' } : p));
+  const next = loadParsed(config, ENV, { ...parsed, people }, { snapshot: { capturedAt: '2026-11-08T09:30:00Z', complete: true } }) as Finished & { snapshot: SnapshotSummary };
+  assert.equal(next.snapshot.load, 'connections@2026-11-08T09:30:00.000Z');
+  const diff = snapshotDiff(config, { load: next.snapshot.load, limit: 100 });
+  assert.equal(diff.previous?.load, snapshot.load);
+  assert.deepEqual(diff.changes.map((c) => [c.type, c.url]).sort(), [
+    ['not-observed', parsed.people[0].url], ['not-observed', parsed.people[1].url], ['observation-changed', parsed.people[2].url],
+  ].sort());
+});
+
+test('snapshot: an unfinished, short or replaced load never records a capture, and a load without metadata records none', () => {
+  const config = workerConfig(200);
+  const { parsed } = exportOf(300);
+  const captures = () => stateOf(config).sql.all('SELECT id FROM snapshot_captures');
+  const first = beginCapture(config, parsed, CAPTURE);
+  for (const c of chunksOf('people', parsed.people, 100).slice(1)) loadRows(config, { load: first, ...c });
+  assert.throws(() => loadFinish(config, { load: first }), /has 200 of 300 people/);
+  assert.deepEqual(captures(), [], 'a short load reserves nothing');
+  const second = beginCapture(config, parsed, CAPTURE);
+  assert.throws(() => loadRows(config, { load: first, kind: 'people', at: 0, rows: parsed.people.slice(0, 1) }), /is not open/);
+  for (const c of allChunks(parsed, 100)) loadRows(config, { load: second, ...c });
+  assert.equal(loadFinish(config, { load: second }).done, false);
+  assert.deepEqual(history(config), [], 'a save in progress is not history');
+  assert.equal(finishAll(config, second).at(-1)!.done, true);
+  assert.equal(history(config).length, 1);
+
+  const legacy = workerConfig();
+  const answer = loadParsed(legacy, ENV, parsed);
+  assert.equal('snapshot' in answer, false);
+  assert.deepEqual(stateOf(legacy).sql.all('SELECT id FROM snapshot_captures'), []);
+  assert.deepEqual(loadStatus(config), { open: false });
+});
+
+test('snapshot: a save that fails mid-capture or in its last step resumes to one capture, ready only with the load', () => {
+  const storage = fakeDurableStorage();
+  const sql = durableSql(storage);
+  let failOn: RegExp | undefined;
+  const flaky = { ...sql, run: (query: string, ...params: Parameters<typeof sql.run>[1][]) => {
+    if (failOn?.test(query)) {
+      failOn = undefined;
+      throw new Error('refused by the test');
+    }
+    sql.run(query, ...params);
+  } };
+  const config: Config = { ...liveConfig(), dryRun: true, rowsPerCall: 200, state: { sql: flaky, files: sqlFiles(sql) } };
+  const { parsed } = exportOf(300);
+  const load = beginCapture(config, parsed, CAPTURE);
+  for (const c of allChunks(parsed, 100)) loadRows(config, { load, ...c });
+  failOn = /INSERT INTO snapshot_rows/;
+  assert.throws(() => finishAll(config, load), /refused by the test/);
+  failOn = /DROP TABLE load_inbox/;
+  assert.throws(() => finishAll(config, load), /refused by the test/);
+  assert.deepEqual(history(config), [], 'the failed last step left the capture open');
+  assert.equal(loadStatus(config).open, true);
+  const done = finishAll(config, load).at(-1) as Finished & { snapshot: SnapshotSummary };
+  assert.deepEqual([done.snapshot.received, done.snapshot.observed, done.snapshot.status], [300, 300, 'ready']);
+  assert.deepEqual(history(config), [done.snapshot]);
+  assert.equal(sql.all<{ n: number }>('SELECT COUNT(*) AS n FROM snapshot_rows')[0].n, 300);
+
+  const left = beginCapture(config, parsed, { capturedAt: '2026-11-02', complete: false });
+  for (const c of allChunks(parsed, 100)) loadRows(config, { load: left, ...c });
+  assert.equal(loadFinish(config, { load: left }).done, false);
+  loadParsed(config, ENV, parsed);
+  assert.deepEqual(history(config).map((c) => [c.capturedAt, c.provenance.complete]), [['2026-11-02T00:00:00.000Z', false], ['2026-11-01T00:00:00.000Z', true]], 'archive_load finishes the left save and its capture');
+});
+
+test('snapshot: capture metadata is explicit and checked before anything changes', async () => {
+  const config = workerConfig();
+  const { parsed, dir } = exportOf(3);
+  const open = begin(config, parsed);
+  for (const bad of [{ capturedAt: '2026-11-01' }, { complete: true }, { capturedAt: parsed.from, complete: 'yes' }, { ...CAPTURE, from: parsed.from }, { capturedAt: '2026-02-30', complete: true }, { capturedAt: '\ud800', complete: true }, null]) {
+    assert.throws(() => beginCapture(config, parsed, bad), /A snapshot/);
+    assert.throws(() => loadParsed(config, ENV, parsed, { snapshot: bad as never }), /A snapshot/);
+    await assert.rejects(archiveLoad({ path: join(dir, 'missing'), snapshot: bad as never }, config, ENV), /A snapshot/);
+  }
+  assert.equal(loadStatus(config).open && loadStatus(config).load, open, 'the open load was left as it was');
+  assert.deepEqual(history(config), []);
+  const out = await archiveLoad({ path: dir, snapshot: CAPTURE }, config, ENV);
+  assert.deepEqual(out.snapshot, history(config)[0]);
+  assert.equal((out.snapshot as SnapshotSummary).expectedRows, 3);
+});
+
+test('snapshot: a missing profile URL, a bad name or two names for one profile skip the capture with a reason, and the load still saves', async () => {
+  const csv = (rows: string[]) => parseExport(new Map([['connections.csv', `First Name,Last Name,URL,Email Address,Company,Position,Connected On\n${rows.join('\n')}\n`]]));
+  const row = (first: string, last: string, url: string) => `${first},${last},${url},,Alpha,Engineer,1 Jan 2022`;
+  const cases: [Parsed, string, number][] = [
+    [csv([row('Ada', 'One', 'https://www.linkedin.com/in/example-ada'), row('Bo', 'Two', '')]), 'profile-url', 1],
+    [csv([row('Cy', 'Three', 'https://www.linkedin.com/in/example-cy'), row('D'.repeat(250), 'Four', 'https://www.linkedin.com/in/example-d')]), 'name', 1],
+    [csv([row('Grace', 'One', 'https://www.linkedin.com/in/example-grace'), row('Grace', 'Two', 'https://www.linkedin.com/in/example-grace')]), 'name-conflict', 0],
+  ];
+  for (const [parsed, skipped, at] of cases) {
+    const config = workerConfig();
+    const plain = workerConfig();
+    const answer = loadParsed(config, ENV, parsed, { snapshot: CAPTURE });
+    const { load: _plain, ...legacy } = loadParsed(plain, ENV, parsed);
+    assert.deepEqual(answer, { ...legacy, load: answer.load, snapshot: { skipped, row: at } }, skipped);
+    assert.deepEqual(stored(config), stored(plain), skipped);
+    assert.deepEqual(stateOf(config).sql.all('SELECT seq FROM snapshot_captures'), [], `${skipped}: the reserved capture is gone`);
+    assert.equal((loadParsed(config, ENV, csv([]), { snapshot: CAPTURE }).snapshot as SnapshotSummary).status, 'ready', `${skipped}: the date is free again`);
+  }
+  const empty = loadParsed(workerConfig(), ENV, csv([]), { snapshot: CAPTURE }) as Finished & { snapshot: SnapshotSummary };
+  assert.deepEqual([empty.snapshot.expectedRows, empty.snapshot.status], [0, 'ready'], 'a genuinely empty complete export is a capture');
+});
+
+test('snapshot: a capture keeps marks, and a capture date already taken is refused before the load changes anything', async () => {
+  const config = workerConfig(200);
+  const { parsed, urls } = exportOf(300);
+  loadParsed(config, ENV, parsed);
+  assert.notEqual((await tool(config, 'connections_mark', { url: urls[3], action: 'keep' })).isError, true);
+  const marks = () => readConnections(config).filter((c) => c.mark !== undefined).map((c) => [c.url, c.mark]);
+  const events = removalEvents(config);
+  loadParsed(config, ENV, parsed, { snapshot: CAPTURE });
+  assert.deepEqual(marks(), [[urls[3], 'keep']]);
+  assert.deepEqual(removalEvents(config), events);
+
+  const open = begin(config, parsed);
+  assert.throws(() => beginCapture(config, parsed, CAPTURE), { message: "Linken already has a different connections snapshot captured at 2026-11-01T00:00:00.000Z. Use the capture's real time." });
+  assert.equal(loadStatus(config).open && loadStatus(config).load, open, 'the open load was left as it was');
+
+  const before = stored(config);
+  const late = { capturedAt: '2026-11-05', complete: true };
+  const load = beginCapture(config, parsed, late);
+  for (const c of allChunks(parsed, 100)) loadRows(config, { load, ...c });
+  snapshotBegin(config, { importId: crypto.randomUUID(), kind: 'connections', capturedAt: late.capturedAt, provenance: { source: 'manual-paste', complete: true }, expectedRows: 1 });
+  assert.throws(() => loadFinish(config, { load }), /already has a different connections snapshot/);
+  assert.deepEqual(loadStatus(config).open && loadStatus(config).saving, null, 'the save never started');
+  assert.deepEqual(stored(config).connections, before.connections);
+});
+
+test('snapshot: a malformed capture in the save record is named with the restore fix, and status and finish change nothing', () => {
+  const config = workerConfig(200);
+  const sql = stateOf(config).sql;
+  const { parsed } = exportOf(300);
+  const load = beginCapture(config, parsed, CAPTURE);
+  for (const c of allChunks(parsed, 100)) loadRows(config, { load, ...c });
+  assert.equal(loadFinish(config, { load }).done, false);
+  const saving = JSON.parse(metaOf(sql, 'load_saving')!);
+  const corrupt = (e: Error) => e instanceof StateCorruptError && /being saved .* is not what Linken wrote\. Restore linken\.db from a backup/.test(e.message);
+  for (const snapshot of ['x', 7, null, [], { load: 5 }, { load: 'x', extra: 1 }, { skipped: 'other', row: 0 }, { skipped: 'name', row: -1 }]) {
+    const raw = JSON.stringify({ ...saving, snapshot });
+    setMeta(sql, 'load_saving', raw);
+    const tables = () => ['connections', 'inbox', 'snapshot_captures', 'snapshot_rows', 'load_snapshot'].map((t) => sql.all(`SELECT * FROM ${t}`));
+    const before = tables();
+    assert.throws(() => loadStatus(config), corrupt, JSON.stringify(snapshot));
+    assert.throws(() => loadFinish(config, { load }), corrupt, JSON.stringify(snapshot));
+    assert.equal(metaOf(sql, 'load_saving'), raw);
+    assert.deepEqual(tables(), before);
+  }
+  assert.deepEqual(history(config), []);
 });

@@ -192,10 +192,32 @@ function captureFor(config: StateConfig, sql: Sql, load: string): Found {
   return found;
 }
 
-export function snapshotBegin(
-  config: StateConfig,
-  input: { importId: string; kind: SnapshotKind; capturedAt: string; provenance: SnapshotProvenance; expectedRows: number },
-): SnapshotSummary & { rowsPerCall: number } {
+type BeginInput = { importId: string; kind: SnapshotKind; capturedAt: string; provenance: SnapshotProvenance; expectedRows: number };
+const taken = (kind: SnapshotKind, at: string) => new LinkError(`Linken already has a different ${kind} snapshot captured at ${at}. Use the capture's real time.`);
+
+export function snapshotCaptureOf(v: unknown): { capturedAt: string; complete: boolean } | undefined {
+  if (v === undefined) return undefined;
+  if (!isObject(v) || Object.keys(v).sort().join() !== 'capturedAt,complete' || typeof v.complete !== 'boolean') {
+    throw new LinkError('A snapshot capture holds only capturedAt, the time the export was taken, and complete, true or false.');
+  }
+  return { capturedAt: timeOf(v.capturedAt), complete: v.complete };
+}
+
+export function snapshotObservation(url: string, name: string): Observation | 'profile-url' | 'name' {
+  if (url.length > URL_MAX || !url.isWellFormed() || profileOf(url) === undefined) return 'profile-url';
+  try {
+    return observationOf({ url, name }, 0);
+  } catch {
+    return 'name';
+  }
+}
+
+export function snapshotFree(config: StateConfig, sql: Sql, kind: SnapshotKind, capturedAt: string): void {
+  const at = timeOf(capturedAt);
+  if (captureOf(config, sql, idOf(kind, at)) !== undefined) throw taken(kind, at);
+}
+
+function beginOf(input: BeginInput) {
   const { kind, capturedAt, provenance, expectedRows } = isObject(input) ? input : ({} as Record<string, unknown>);
   const importId = importIdOf(isObject(input) ? input.importId : undefined);
   if (!isKind(kind)) throw new LinkError('A snapshot kind is connections or followers.');
@@ -204,25 +226,32 @@ export function snapshotBegin(
   const at = timeOf(capturedAt);
   if (!isCount(expectedRows)) throw new LinkError('A snapshot declares expectedRows: how many rows it will send, 0 or more.');
   if (expectedRows > SNAPSHOT_ROWS_MAX) throw new LinkError(`A snapshot holds at most 100,000 rows; this one declares ${expectedRows}. Linken stored nothing.`);
-  const source = provenance.source as SnapshotSource;
-  const sql = stateOf(config).sql;
-  const id = idOf(kind, at);
-  const summary = sql.transaction(() => {
-    const found = captureOf(config, sql, id);
-    if (found === undefined) {
-      sql.run(`INSERT INTO snapshot_captures (${COLUMNS}) VALUES (NULL, ?, ?, ?, ?, ?, ?, ?, 0, 0, 'open')`, id, importId, kind, at, source, provenance.complete ? 1 : 0, expectedRows);
-      return captureFor(config, sql, id).summary;
-    }
-    const was = found.summary;
-    if (found.importId !== importId || was.provenance.source !== source || was.provenance.complete !== provenance.complete || was.expectedRows !== expectedRows) {
-      throw new LinkError(`Linken already has a different ${kind} snapshot captured at ${at}. Use the capture's real time.`);
-    }
-    return was;
-  });
-  return { ...summary, rowsPerCall: SNAPSHOT_CHUNK_MAX };
+  return { importId, kind, at, source: provenance.source as SnapshotSource, complete: provenance.complete, expectedRows };
 }
 
-export function snapshotRows(config: StateConfig, input: { importId: string; load: string; at: number; observations: unknown[] }) {
+function beginIn(config: StateConfig, sql: Sql, { importId, kind, at, source, complete, expectedRows }: ReturnType<typeof beginOf>): SnapshotSummary {
+  const id = idOf(kind, at);
+  const found = captureOf(config, sql, id);
+  if (found === undefined) {
+    sql.run(`INSERT INTO snapshot_captures (${COLUMNS}) VALUES (NULL, ?, ?, ?, ?, ?, ?, ?, 0, 0, 'open')`, id, importId, kind, at, source, complete ? 1 : 0, expectedRows);
+    return captureFor(config, sql, id).summary;
+  }
+  const was = found.summary;
+  if (found.importId !== importId || was.provenance.source !== source || was.provenance.complete !== complete || was.expectedRows !== expectedRows) throw taken(kind, at);
+  return was;
+}
+
+export function snapshotBegin(config: StateConfig, input: BeginInput): SnapshotSummary & { rowsPerCall: number } {
+  const begin = beginOf(input);
+  const sql = stateOf(config).sql;
+  return { ...sql.transaction(() => beginIn(config, sql, begin)), rowsPerCall: SNAPSHOT_CHUNK_MAX };
+}
+
+export const snapshotBeginIn = (config: StateConfig, sql: Sql, input: BeginInput) => beginIn(config, sql, beginOf(input));
+
+type RowsInput = { importId: string; load: string; at: number; observations: unknown[] };
+
+function rowsOf(input: RowsInput) {
   const { at, observations } = isObject(input) ? input : ({} as Record<string, unknown>);
   const importId = importIdOf(isObject(input) ? input.importId : undefined);
   const load = loadOf(isObject(input) ? input.load : undefined);
@@ -236,50 +265,73 @@ export function snapshotRows(config: StateConfig, input: { importId: string; loa
     if (was && row.name && was !== row.name) throw conflict(at + i);
     names.set(row.url, was || row.name);
   }
-  const sql = stateOf(config).sql;
-  return sql.transaction(() => {
-    const { seq, summary } = ownedBy(captureFor(config, sql, load), importId);
-    if (at + rows.length > summary.expectedRows) throw new LinkError(`Snapshot ${summary.load} declared ${summary.expectedRows} rows, so a chunk ends by row ${summary.expectedRows}.`);
-    const result = (stored: number, received: number) => ({ load: summary.load, at, stored, repeated: stored === 0, received });
-    const held = sql.all<Observation>('SELECT url, name FROM snapshot_rows WHERE capture = ? AND pos >= ? AND pos < ? ORDER BY pos', seq, at, at + rows.length);
-    if (held.length === rows.length && held.every((r, i) => r.url === rows[i].url && r.name === rows[i].name)) return result(0, summary.received);
-    if (held.length > 0 || summary.status === 'ready') {
-      throw new LinkError(`Rows ${at} to ${at + rows.length - 1} of snapshot ${summary.load} overlap rows Linken already holds with other content. Send the same chunk again, or begin a new snapshot.`);
-    }
-    const known = new Map(sql.all<{ url: string; name: string | null }>(
-      `SELECT j.value AS url, (SELECT COALESCE(r.name, '') FROM snapshot_rows AS r WHERE r.capture = ? AND r.url = j.value ORDER BY r.name DESC LIMIT 1) AS name
-       FROM json_each(?) AS j`, seq, JSON.stringify([...names.keys()]),
-    ).filter((r) => r.name !== null).map((r) => [r.url, r.name]));
-    for (const [i, row] of rows.entries()) {
-      const was = known.get(row.url);
-      if (was && row.name && was !== row.name) throw conflict(at + i);
-    }
-    const per = Math.floor(MAX_BOUND / 4);
-    for (let i = 0; i < rows.length; i += per) {
-      const part = rows.slice(i, i + per);
-      sql.run(`INSERT INTO snapshot_rows (capture, pos, url, name) VALUES ${part.map(() => '(?, ?, ?, ?)').join(', ')}`, ...part.flatMap((r, j) => [seq, at + i + j, r.url, r.name]));
-    }
-    const fresh = [...names.keys()].filter((url) => !known.has(url)).length;
-    sql.run('UPDATE snapshot_captures SET received = received + ?, observed = observed + ? WHERE seq = ?', rows.length, fresh, seq);
-    return result(rows.length, summary.received + rows.length);
-  });
+  return { importId, load, at: at as number, rows, names };
 }
 
-export function snapshotFinish(config: StateConfig, input: { importId: string; load: string }): SnapshotSummary {
-  const importId = importIdOf(isObject(input) ? input.importId : undefined);
-  const load = loadOf(isObject(input) ? input.load : undefined);
+function rowsIn(config: StateConfig, sql: Sql, { importId, load, at, rows, names }: ReturnType<typeof rowsOf>) {
+  const { seq, summary } = ownedBy(captureFor(config, sql, load), importId);
+  if (at + rows.length > summary.expectedRows) throw new LinkError(`Snapshot ${summary.load} declared ${summary.expectedRows} rows, so a chunk ends by row ${summary.expectedRows}.`);
+  const result = (stored: number, received: number) => ({ load: summary.load, at, stored, repeated: stored === 0, received });
+  const held = sql.all<Observation>('SELECT url, name FROM snapshot_rows WHERE capture = ? AND pos >= ? AND pos < ? ORDER BY pos', seq, at, at + rows.length);
+  if (held.length === rows.length && held.every((r, i) => r.url === rows[i].url && r.name === rows[i].name)) return result(0, summary.received);
+  if (held.length > 0 || summary.status === 'ready') {
+    throw new LinkError(`Rows ${at} to ${at + rows.length - 1} of snapshot ${summary.load} overlap rows Linken already holds with other content. Send the same chunk again, or begin a new snapshot.`);
+  }
+  const known = new Map(sql.all<{ url: string; name: string | null }>(
+    `SELECT j.value AS url, (SELECT COALESCE(r.name, '') FROM snapshot_rows AS r WHERE r.capture = ? AND r.url = j.value ORDER BY r.name DESC LIMIT 1) AS name
+     FROM json_each(?) AS j`, seq, JSON.stringify([...names.keys()]),
+  ).filter((r) => r.name !== null).map((r) => [r.url, r.name]));
+  for (const [i, row] of rows.entries()) {
+    const was = known.get(row.url);
+    if (was && row.name && was !== row.name) throw conflict(at + i);
+  }
+  const per = Math.floor(MAX_BOUND / 4);
+  for (let i = 0; i < rows.length; i += per) {
+    const part = rows.slice(i, i + per);
+    sql.run(`INSERT INTO snapshot_rows (capture, pos, url, name) VALUES ${part.map(() => '(?, ?, ?, ?)').join(', ')}`, ...part.flatMap((r, j) => [seq, at + i + j, r.url, r.name]));
+  }
+  const fresh = [...names.keys()].filter((url) => !known.has(url)).length;
+  sql.run('UPDATE snapshot_captures SET received = received + ?, observed = observed + ? WHERE seq = ?', rows.length, fresh, seq);
+  return result(rows.length, summary.received + rows.length);
+}
+
+export function snapshotRows(config: StateConfig, input: RowsInput) {
+  const chunk = rowsOf(input);
   const sql = stateOf(config).sql;
-  return sql.transaction(() => {
-    const { seq, summary } = ownedBy(captureFor(config, sql, load), importId);
-    if (summary.status === 'ready') return summary;
-    if (summary.received !== summary.expectedRows) {
-      throw new LinkError(`Snapshot ${summary.load} has ${summary.received} of ${summary.expectedRows} rows. Send the missing chunks, then finish again. Nothing changed.`);
-    }
-    const last = sql.all<{ n: number | null }>('SELECT MAX(pos) AS n FROM snapshot_rows WHERE capture = ?', seq)[0].n;
-    if (last !== (summary.expectedRows === 0 ? null : summary.expectedRows - 1)) throw corrupt(config, summary.load);
-    sql.run("UPDATE snapshot_captures SET status = 'ready' WHERE seq = ?", seq);
-    return { ...summary, status: 'ready' as const };
-  });
+  return sql.transaction(() => rowsIn(config, sql, chunk));
+}
+
+export const snapshotRowsIn = (config: StateConfig, sql: Sql, input: RowsInput) => rowsIn(config, sql, rowsOf(input));
+
+type FinishInput = { importId: string; load: string };
+
+const finishOf = (input: FinishInput) => ({ importId: importIdOf(isObject(input) ? input.importId : undefined), load: loadOf(isObject(input) ? input.load : undefined) });
+
+function finishIn(config: StateConfig, sql: Sql, { importId, load }: ReturnType<typeof finishOf>): SnapshotSummary {
+  const { seq, summary } = ownedBy(captureFor(config, sql, load), importId);
+  if (summary.status === 'ready') return summary;
+  if (summary.received !== summary.expectedRows) {
+    throw new LinkError(`Snapshot ${summary.load} has ${summary.received} of ${summary.expectedRows} rows. Send the missing chunks, then finish again. Nothing changed.`);
+  }
+  const last = sql.all<{ n: number | null }>('SELECT MAX(pos) AS n FROM snapshot_rows WHERE capture = ?', seq)[0].n;
+  if (last !== (summary.expectedRows === 0 ? null : summary.expectedRows - 1)) throw corrupt(config, summary.load);
+  sql.run("UPDATE snapshot_captures SET status = 'ready' WHERE seq = ?", seq);
+  return { ...summary, status: 'ready' as const };
+}
+
+export function snapshotFinish(config: StateConfig, input: FinishInput): SnapshotSummary {
+  const finish = finishOf(input);
+  const sql = stateOf(config).sql;
+  return sql.transaction(() => finishIn(config, sql, finish));
+}
+
+export const snapshotFinishIn = (config: StateConfig, sql: Sql, input: FinishInput) => finishIn(config, sql, finishOf(input));
+
+export function snapshotDropIn(config: StateConfig, sql: Sql, input: FinishInput): void {
+  const { importId, load } = finishOf(input);
+  const { seq, summary } = ownedBy(captureFor(config, sql, load), importId);
+  if (summary.status !== 'open' || summary.received !== 0) throw corrupt(config, load);
+  sql.run('DELETE FROM snapshot_captures WHERE seq = ?', seq);
 }
 
 export function snapshotStatus(config: StateConfig, input: { load: string }): SnapshotSummary {

@@ -43,6 +43,7 @@ import { publishPost } from './publish.ts';
 import { registerNotificationTools } from './notifications.ts';
 import { repliesAdd, repliesMark, repliesNext, repliesSync } from './replies.ts';
 import { filesOf } from './state.ts';
+import { listSnapshots, snapshotDiff, snapshotStatus } from './snapshots.ts';
 import { auditProfileCoherence, computeTopVoiceRadar } from './topvoice.ts';
 import { appendOutcomeLedger } from './ui-rpg.ts';
 
@@ -177,8 +178,14 @@ function registerArchiveTools(deps: Deps): void {
   const { config, env } = deps;
   tool(deps, 'archive_load', {
     title: 'Load a LinkedIn data export',
-    description: 'Reads a LinkedIn data export, the .zip or its unpacked folder, rates every connection with the rules in rules/rater.default.json plus the optional LINKEN_RATER overlay, and saves the result under LINKEN_HOME, with the message threads waiting on the member for inbox_next. A zip is unpacked into LINKEN_HOME/archive. Returns counts by tier and by reason and the export date range. A newer export keeps earlier marks and states. When the export carries no company or no position for anyone, it keeps what an earlier load saved, rates nobody empty for the missing data, and returns a note. It does not contact LinkedIn and changes no connection.',
-    inputSchema: () => z.strictObject({ path: z.string().min(1).describe('Absolute path to the export .zip or to the unpacked folder.') }),
+    description: 'Reads a LinkedIn data export, the .zip or its unpacked folder, rates every connection with the rules in rules/rater.default.json plus the optional LINKEN_RATER overlay, and saves the result under LINKEN_HOME, with the message threads waiting on the member for inbox_next. A zip is unpacked into LINKEN_HOME/archive. Returns counts by tier and by reason and the export date range. A newer export keeps earlier marks and states. When the export carries no company or no position for anyone, it keeps what an earlier load saved, rates nobody empty for the missing data, and returns a note. Optional explicit snapshot metadata records connection history only after the full save; a skipped capture is reported. Capture time is never inferred from connection dates. It does not contact LinkedIn and changes no connection.',
+    inputSchema: () => z.strictObject({
+      path: z.string().min(1).describe('Absolute path to the export .zip or to the unpacked folder.'),
+      snapshot: z.strictObject({
+        capturedAt: z.string().min(1).max(24).describe('The actual export observation date, YYYY-MM-DD or UTC timestamp. Never infer it from connection dates or upload time.'),
+        complete: z.boolean().describe('True only for an explicitly complete, unfiltered connection export. False for a partial observation; never assume completeness.'),
+      }).optional().describe('Explicit capture evidence. Omit it to keep the existing import behavior without recording snapshot history.'),
+    }),
     annotations: { readOnlyHint: false, ...local },
   }, (input) => archiveLoad(input, config, env));
 
@@ -193,6 +200,37 @@ function registerArchiveTools(deps: Deps): void {
     }),
     annotations: { readOnlyHint: true, ...local },
   }, (input) => connectionsList(input, config));
+
+  tool(deps, 'snapshots_list', {
+    title: 'List snapshot history',
+    description: 'Returns a bounded page of completed local connection or follower observations with capture time and completeness. Open imports are excluded. This reads local history only and makes no LinkedIn request.',
+    inputSchema: () => z.strictObject({
+      kind: z.enum(['connections', 'followers']).describe('Keep connection and follower histories separate.'),
+      limit: z.number().int().min(1).max(100).optional().describe('Captures per page, 1 to 100; defaults to 50.'),
+      cursor: z.string().max(64).optional().describe('The nextCursor from the preceding page of this same kind.'),
+    }),
+    annotations: { readOnlyHint: true, ...local },
+  }, (input) => listSnapshots(config, input));
+
+  tool(deps, 'snapshot_status', {
+    title: 'Read snapshot import status',
+    description: 'Reads local snapshot progress, capture provenance and completeness by load ID. An open import is not a completed observation. It changes no marks or connections and sends nothing to LinkedIn.',
+    inputSchema: () => z.strictObject({
+      load: z.string().min(1).max(64).describe('The snapshot load ID returned by a capture or snapshots_list.'),
+    }),
+    annotations: { readOnlyHint: true, ...local },
+  }, (input) => ({ ...snapshotStatus(config, input) }));
+
+  tool(deps, 'snapshot_diff', {
+    title: 'Compare completed snapshots',
+    description: 'Compares a completed snapshot with the preceding observation of the same kind using bounded pages. A first capture is a baseline. Not-observed changes require both captures to be complete and never prove removal or unfollowing. It changes no marks or connections and contacts no LinkedIn service.',
+    inputSchema: () => z.strictObject({
+      load: z.string().min(1).max(64).describe('The completed snapshot load ID returned by snapshots_list.'),
+      limit: z.number().int().min(1).max(100).optional().describe('Changes per page, 1 to 100; defaults to 50. Continue while nextCursor exists, even after an empty page.'),
+      cursor: z.string().max(4096).optional().describe('The exact nextCursor from this same comparison. Restart without a cursor if its baseline changed.'),
+    }),
+    annotations: { readOnlyHint: true, ...local },
+  }, (input) => ({ ...snapshotDiff(config, input) }));
 }
 
 /** Registers connections_mark, connections_next and connections_check. */
