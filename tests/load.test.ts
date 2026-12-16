@@ -13,7 +13,7 @@ import { parseExport, readsFile, type Parsed, type Thread } from '../src/export.
 import { loadBegin, loadFinish, loadParsed, loadRows, loadStatus, type Finished, type Saved } from '../src/load.ts';
 import * as loadModule from '../src/load.ts';
 import { loadKeep, loadRules } from '../src/rater.ts';
-import { listSnapshots, snapshotBegin, snapshotDiff, type SnapshotSummary } from '../src/snapshots.ts';
+import { listSnapshots, snapshotBegin, snapshotDiff, snapshotStatus, type SnapshotSummary } from '../src/snapshots.ts';
 import { durableSql, filesOf, metaOf, readDoc, setMeta, sqlFiles, stateOf, StateCorruptError, writeDoc } from '../src/state.ts';
 import { readConnections, removalEvents } from '../src/store.ts';
 import { writeBigExport } from './big-export.ts';
@@ -375,6 +375,24 @@ const CAPTURE = { capturedAt: '2026-11-01', complete: true };
 const history = (config: Config) => listSnapshots(config, { kind: 'connections' }).captures;
 const beginCapture = (config: Config, parsed: Parsed, snapshot: unknown) =>
   loadBegin(config, ENV, { people: parsed.people.length, threads: parsed.threads.length, has: parsed.has, snapshot } as Parameters<typeof loadBegin>[2]).load;
+
+test('capability: the load namespace exposes the existing snapshot history reads and advertises them apart from capture', () => {
+  const capabilities = Reflect.get(loadModule, 'LOAD_CAPABILITIES');
+  const reads = { listSnapshots, snapshotStatus, snapshotDiff };
+  for (const [name, fn] of Object.entries(reads)) assert.equal(Reflect.get(loadModule, name), fn, `${name} is the snapshots.ts function itself`);
+  assert.deepEqual(capabilities, { snapshotCapture: true, snapshotHistory: true });
+  assert.equal(capabilities.snapshotHistory, Object.keys(reads).every((name) => typeof Reflect.get(loadModule, name) === 'function'));
+  assert.ok(Object.isFrozen(capabilities));
+  const unopened = { ...workerConfig(), get state(): never { throw new Error('storage opened'); } } as Config;
+  for (const [name, input, message] of [
+    ['listSnapshots', { kind: 'people' }, /connections or followers/],
+    ['listSnapshots', { kind: 'followers', limit: 101 }, /page limit/],
+    ['listSnapshots', { kind: 'connections', cursor: 'followers@2026-01-01T00:00:00.000Z' }, /history cursor/],
+    ['snapshotStatus', { load: 'nope' }, /load id/],
+    ['snapshotDiff', { load: 'connections@2026-01-01T00:00:00.000Z', limit: 0 }, /comparison limit/],
+    ['snapshotDiff', { load: 'connections@2026-01-01T00:00:00.000Z', cursor: '{}' }, /comparison cursor/],
+  ] as const) assert.throws(() => Reflect.get(loadModule, name)(unopened, input), message, `${name} rejects before storage opens`);
+});
 
 test('snapshot: a chunked load with explicit capture metadata turns ready only when its save ends, and the next load compares to it', (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW.getTime() });
