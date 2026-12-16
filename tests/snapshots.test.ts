@@ -206,6 +206,11 @@ test('only an exact LinkedIn profile path is a profile: lookalike hosts, dot or 
   assert.deepEqual(tables(config), held);
   snapshotRows(config, { importId: ID, load, at: 5, observations: [{ url: url('%41nn'), name: 'Ann Example' }, { url: url('bo') }] });
   assert.equal(snapshotStatus(config, { load }).observed, 3);
+  const greek = begin(config, '2026-01-02', 2).load;
+  snapshotRows(config, { importId: ID, load: greek, at: 0, observations: [{ url: on('in/AΣA') }] });
+  assert.equal(snapshotRows(config, { importId: ID, load: greek, at: 0, observations: [{ url: on('in/AΣ%41') }] }).repeated, true);
+  snapshotRows(config, { importId: ID, load: greek, at: 1, observations: [{ url: on('in/AΣ%41') }] });
+  assert.equal(snapshotFinish(config, { importId: ID, load: greek }).observed, 1);
 });
 
 test('a lone surrogate in a raw URL or name is refused before any write, the same way on an identical retry', () => {
