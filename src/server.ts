@@ -43,7 +43,7 @@ import { publishPost } from './publish.ts';
 import { registerNotificationTools } from './notifications.ts';
 import { repliesAdd, repliesMark, repliesNext, repliesSync } from './replies.ts';
 import { filesOf } from './state.ts';
-import { listSnapshots, snapshotDiff, snapshotStatus } from './snapshots.ts';
+import { listSnapshots, snapshotDiff, snapshotPaste, snapshotPasteBegin, snapshotPasteFinish, snapshotStatus } from './snapshots.ts';
 import { auditProfileCoherence, computeTopVoiceRadar } from './topvoice.ts';
 import { appendOutcomeLedger } from './ui-rpg.ts';
 
@@ -231,6 +231,40 @@ function registerArchiveTools(deps: Deps): void {
     }),
     annotations: { readOnlyHint: true, ...local },
   }, (input) => ({ ...snapshotDiff(config, input) }));
+
+  const importId = z.string().min(1).max(64).describe('A lowercase UUID v4 the caller creates once for this capture and reuses for every retry.');
+  const load = z.string().min(1).max(64).describe('The snapshot load ID that snapshot_begin returned.');
+  tool(deps, 'snapshot_begin', {
+    title: 'Begin a pasted snapshot',
+    description: 'Opens a local connection or follower capture that the member pastes in, with source manual-paste. The member states when the list was observed and whether it is complete; Linken never infers either. Retrying with the same importId and values returns the same capture. It changes no marks or connections and sends nothing to LinkedIn.',
+    inputSchema: () => z.strictObject({
+      importId,
+      kind: z.enum(['connections', 'followers']).describe('Which list the member copied.'),
+      capturedAt: z.string().min(1).max(24).describe('When the member observed the list, YYYY-MM-DD or a UTC timestamp. Never the paste time unless that is when it was observed.'),
+      complete: z.boolean().describe('True only when the member copied the whole, unfiltered list. False for a partial copy.'),
+      expectedRows: z.number().int().min(0).max(100_000).describe('How many non-blank rows the member will paste in total.'),
+    }),
+    annotations: { readOnlyHint: false, ...local },
+  }, (input) => snapshotPasteBegin(config, input));
+
+  tool(deps, 'snapshot_paste', {
+    title: 'Paste snapshot rows',
+    description: 'Adds up to 250 pasted rows to a capture from snapshot_begin. Each non-blank line is a LinkedIn profile URL alone, or a name, a tab and the URL. A bad line, a second name for one profile or an overlap refuses the whole paste and stores nothing. Sending the same rows at the same position again changes nothing. It sends nothing to LinkedIn.',
+    inputSchema: () => z.strictObject({
+      importId,
+      load,
+      at: z.number().int().min(0).describe('Position of the first pasted row: 0, then the running total stored.'),
+      text: z.string().min(1).max(131_072).describe('The pasted lines, at most 250 non-blank rows.'),
+    }),
+    annotations: { readOnlyHint: false, ...local },
+  }, (input) => snapshotPaste(config, input));
+
+  tool(deps, 'snapshot_finish', {
+    title: 'Finish a pasted snapshot',
+    description: 'Marks a capture from snapshot_begin ready once every expected row is stored, so it joins snapshots_list and snapshot_diff. A capture short of rows stays open and nothing changes. Export captures finish only through their own import. It sends nothing to LinkedIn.',
+    inputSchema: () => z.strictObject({ importId, load }),
+    annotations: { readOnlyHint: false, ...local },
+  }, (input) => ({ ...snapshotPasteFinish(config, input) }));
 }
 
 /** Registers connections_mark, connections_next and connections_check. */

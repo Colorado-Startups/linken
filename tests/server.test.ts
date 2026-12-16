@@ -15,7 +15,7 @@ import { call, rpc } from './rpc.ts';
 test('lists all tools cleanly, each with a title, a description and its annotations', async () => {
   const out = await rpc(liveConfig(), fakeLinkedIn().transport, 'tools/list');
   const tools = out.result.tools as { name: string; title: string; description: string; annotations: Record<string, unknown> }[];
-  assert.deepEqual(tools.map((tool) => tool.name), ['linken_status', 'post_publish', 'comment_create', 'archive_load', 'connections_list', 'snapshots_list', 'snapshot_status', 'snapshot_diff', 'connections_mark', 'connections_next', 'connections_check', 'connections_summary', 'connections_check_list', 'inbox_next', 'inbox_mark', 'reply_open', 'replies_sync', 'replies_add', 'replies_next', 'replies_mark', 'post_analyze', 'comment_analyze', 'people_suggest', 'people_mark', 'groups_list', 'groups_check', 'groups_mark', 'game_state', 'game_quests', 'game_topvoice', 'game_guide', 'game_act', 'analytics_sync', 'company_list', 'company_draft_analyze', 'company_post_publish', 'company_comments_next', 'company_analytics_sync', 'notifications_add', 'notifications_next', 'notifications_mark']);
+  assert.deepEqual(tools.map((tool) => tool.name), ['linken_status', 'post_publish', 'comment_create', 'archive_load', 'connections_list', 'snapshots_list', 'snapshot_status', 'snapshot_diff', 'snapshot_begin', 'snapshot_paste', 'snapshot_finish', 'connections_mark', 'connections_next', 'connections_check', 'connections_summary', 'connections_check_list', 'inbox_next', 'inbox_mark', 'reply_open', 'replies_sync', 'replies_add', 'replies_next', 'replies_mark', 'post_analyze', 'comment_analyze', 'people_suggest', 'people_mark', 'groups_list', 'groups_check', 'groups_mark', 'game_state', 'game_quests', 'game_topvoice', 'game_guide', 'game_act', 'analytics_sync', 'company_list', 'company_draft_analyze', 'company_post_publish', 'company_comments_next', 'company_analytics_sync', 'notifications_add', 'notifications_next', 'notifications_mark']);
   for (const tool of tools) {
     assert.ok(tool.title, `${tool.name} has a title`);
     assert.ok(tool.description.length > 40, `${tool.name} has a description`);
@@ -85,6 +85,87 @@ test('archive_load records discoverable snapshots through MCP only with explicit
   const invalid = await call(config, linkedin.transport, 'archive_load', { path: '/nonexistent-fictional-export', snapshot: { capturedAt: '2026-02-30', complete: true } });
   assert.equal(invalid.isError, true);
   assert.ok(!invalid.content[0].text.includes('/nonexistent-fictional-export'));
+  assert.equal(linkedin.calls.length, 0);
+});
+
+const profile = (slug: string) => `https://www.linkedin.com/in/example-${slug}`;
+const answer = async (config: ReturnType<typeof liveConfig>, linkedin: ReturnType<typeof fakeLinkedIn>, name: string, args: Record<string, unknown>) => {
+  const out = await call(config, linkedin.transport, name, args);
+  assert.notEqual(out.isError, true, out.content[0].text);
+  return JSON.parse(out.content[0].text);
+};
+
+test('manual paste tools take a follower capture to ready history and a comparison through the snapshot lifecycle', async () => {
+  const config = liveConfig();
+  const linkedin = fakeLinkedIn();
+  const names = ['snapshot_begin', 'snapshot_paste', 'snapshot_finish'];
+  const tools = (await rpc(config, linkedin.transport, 'tools/list')).result.tools.filter((tool: { name: string }) => names.includes(tool.name));
+  assert.deepEqual(tools.map((tool: { name: string }) => tool.name), names);
+  for (const tool of tools) {
+    assert.deepEqual(tool.annotations, { readOnlyHint: false, openWorldHint: false, destructiveHint: false });
+    assert.equal(tool.inputSchema.additionalProperties, false);
+  }
+  const capture = async (importId: string, capturedAt: string, complete: boolean, chunks: string[], rows: number) => {
+    const begun = await answer(config, linkedin, 'snapshot_begin', { importId, kind: 'followers', capturedAt, complete, expectedRows: rows });
+    assert.deepEqual([begun.provenance, begun.status, begun.rowsPerCall], [{ source: 'manual-paste', complete }, 'open', 250]);
+    let at = 0;
+    for (const text of chunks) {
+      const pasted = await answer(config, linkedin, 'snapshot_paste', { importId, load: begun.load, at, text });
+      assert.deepEqual(await answer(config, linkedin, 'snapshot_paste', { importId, load: begun.load, at, text }), { ...pasted, stored: 0, repeated: true }, 'an exact retry is a no-op');
+      at += pasted.stored;
+    }
+    return answer(config, linkedin, 'snapshot_finish', { importId, load: begun.load });
+  };
+  const first = await capture(crypto.randomUUID(), '2026-11-01', true, [`Ada Example\t${profile('ada')}\n\n${profile('bo')}\r\n`, `  Cy Example \t ${profile('cy')}  `], 3);
+  assert.deepEqual([first.load, first.status, first.observed], ['followers@2026-11-01T00:00:00.000Z', 'ready', 3]);
+  assert.equal((await answer(config, linkedin, 'snapshot_diff', { load: first.load })).baseline, true);
+  const second = await capture(crypto.randomUUID(), '2026-11-08', true, [`Ada Renamed\t${profile('ada')}\nCy Example\t${profile('CY')}`], 2);
+  const diff = await answer(config, linkedin, 'snapshot_diff', { load: second.load });
+  assert.deepEqual(diff.changes.map((c: { type: string; url: string }) => [c.type, c.url]), [['observation-changed', profile('ada')], ['not-observed', profile('bo')]]);
+  const partial = await capture(crypto.randomUUID(), '2026-11-09', false, [profile('dee')], 1);
+  const loose = await answer(config, linkedin, 'snapshot_diff', { load: partial.load });
+  assert.deepEqual([loose.absencesReported, loose.changes.map((c: { type: string }) => c.type)], [false, ['appeared']]);
+  assert.deepEqual((await answer(config, linkedin, 'snapshots_list', { kind: 'followers' })).captures.map((c: { load: string }) => c.load), [partial.load, second.load, first.load]);
+  assert.deepEqual((await answer(config, linkedin, 'snapshots_list', { kind: 'connections' })).captures, []);
+  assert.equal(linkedin.calls.length, 0);
+});
+
+test('manual paste tools refuse bad, partial, foreign or export-sourced input whole, never echo it, and change nothing', async () => {
+  const config = liveConfig();
+  const linkedin = fakeLinkedIn();
+  const importId = crypto.randomUUID();
+  const refused = async (name: string, args: Record<string, unknown>) => {
+    const out = await call(config, linkedin.transport, name, args);
+    assert.equal(out.isError, true, name);
+    assert.ok(!/example-|Fictional/.test(out.content[0].text), `${name} echoes no input`);
+    return out.content[0].text;
+  };
+  const begin = { importId, kind: 'followers', capturedAt: '2026-11-01', complete: true };
+  await refused('snapshot_begin', begin);
+  await refused('snapshot_begin', { ...begin, expectedRows: 100_001 });
+  const { load } = await answer(config, linkedin, 'snapshot_begin', { ...begin, expectedRows: 2 });
+  for (const text of [
+    `${profile('ada')}\nFictional Name Only`,
+    `Fictional One\t${profile('ada')}\nFictional Two\t${profile('ada')}`,
+    `Fictional\tExtra\t${profile('ada')}`,
+    `${profile('ada')}\nhttps://example.com/in/example-bo`,
+    Array.from({ length: 251 }, (_, i) => profile(String(i))).join('\n'),
+    '\n \n',
+  ]) await refused('snapshot_paste', { importId, load, at: 0, text });
+  await refused('snapshot_paste', { importId, load, at: 0, text: 'x'.repeat(131_073) });
+  await refused('snapshot_paste', { importId: crypto.randomUUID(), load, at: 0, text: profile('ada') });
+  assert.equal((await answer(config, linkedin, 'snapshot_status', { load })).received, 0, 'every refused chunk stored nothing');
+  await answer(config, linkedin, 'snapshot_paste', { importId, load, at: 0, text: profile('ada') });
+  await refused('snapshot_finish', { importId, load });
+  await refused('snapshot_finish', { importId: crypto.randomUUID(), load });
+
+  const exportId = crypto.randomUUID();
+  const exported = snapshotBegin(config, { importId: exportId, kind: 'connections', capturedAt: '2026-11-02', provenance: { source: 'connections-export', complete: true }, expectedRows: 0 });
+  assert.match(await refused('snapshot_paste', { importId: exportId, load: exported.load, at: 0, text: profile('ada') }), /snapshot_begin/);
+  assert.match(await refused('snapshot_finish', { importId: exportId, load: exported.load }), /snapshot_begin/);
+  await refused('snapshot_begin', { importId: exportId, kind: 'connections', capturedAt: '2026-11-02', complete: true, expectedRows: 0 });
+  const { rowsPerCall: _, ...open } = exported;
+  assert.deepEqual(await answer(config, linkedin, 'snapshot_status', { load: exported.load }), open, 'the export capture is untouched');
   assert.equal(linkedin.calls.length, 0);
 });
 

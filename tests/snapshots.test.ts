@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { listSnapshots, snapshotBegin, snapshotDiff, snapshotFinish, snapshotRows, snapshotStatus, type SnapshotChange } from '../src/snapshots.ts';
+import { listSnapshots, snapshotBegin, snapshotDiff, snapshotFinish, snapshotPaste, snapshotPasteBegin, snapshotPasteFinish, snapshotRows, snapshotStatus, type SnapshotChange } from '../src/snapshots.ts';
 import { closeState, durableSql, RECORD_FIX, sqlFiles, StateCorruptError, stateOf, type Sql, type StateConfig } from '../src/state.ts';
 import { appendEvent, writeConnections } from '../src/store.ts';
 import { fakeDurableStorage } from './fake-durable.ts';
@@ -351,6 +351,32 @@ test('a malformed or unknown load id and a corrupt stored id are answered with f
   snapshotFinish(config, { importId: ID, load });
   stateOf(config).sql.run('UPDATE snapshot_captures SET id = ? WHERE id = ?', marker, load);
   assert.throws(() => listSnapshots(config, { kind: 'connections' }), (e: Error) => e instanceof StateCorruptError && fixed(`A snapshot record in the Linken app does not hold what Linken wrote. ${RECORD_FIX}`)(e));
+});
+
+test('a CRLF paste takes a profile URL of exactly 256 characters, and the same rows with LF are an exact retry', () => {
+  const config = durable();
+  const long = url('a').padEnd(256, 'a');
+  const { load } = snapshotPasteBegin(config, { importId: ID, kind: 'followers', capturedAt: '2026-01-01', complete: true, expectedRows: 2 });
+  assert.equal(snapshotPaste(config, { importId: ID, load, at: 0, text: `${long}\r\nBo Example\t${url('bo')}\r\n` }).stored, 2);
+  assert.equal(snapshotPaste(config, { importId: ID, load, at: 0, text: `${long}\nBo Example\t${url('bo')}\n` }).repeated, true);
+  assert.deepEqual(tables(config).rows.map((r) => (r as { url: string }).url), [long, url('bo')]);
+  assert.equal(snapshotPasteFinish(config, { importId: ID, load }).status, 'ready');
+});
+
+test('pasted input is checked before any database opens: size, rows, tabs, profiles, load id and begin values', () => {
+  const cold = { home: join(tempDir(), 'home') };
+  const load = 'followers@2026-01-01T00:00:00.000Z';
+  for (const [text, message] of [
+    ['x'.repeat(131_073), /at most 131072 characters/],
+    [Array.from({ length: 251 }, (_, i) => url(i)).join('\n'), /at most 250 rows/],
+    [`PRIVATE-MARKER\ta\t${url('ann')}`, /^Row 3 holds more than one tab/],
+    [`${url('ann')}\nPRIVATE-MARKER`, /^Row 4 is not a LinkedIn profile URL/],
+    [' \n\t\n', /holds 1 to 250 rows/],
+  ] as const) assert.throws(() => snapshotPaste(cold, { importId: ID, load, at: 3, text }), (e: Error) => message.test(e.message) && !e.message.includes('PRIVATE-MARKER'));
+  assert.throws(() => snapshotPaste(cold, { importId: ID, load: 'PRIVATE-MARKER', at: 0, text: url('ann') }), /load id is not one Linken gives/);
+  assert.throws(() => snapshotPasteFinish(cold, { importId: ID, load: 'PRIVATE-MARKER' }), /load id is not one Linken gives/);
+  assert.throws(() => snapshotPasteBegin(cold, { importId: ID, kind: 'followers', capturedAt: '2026-01-01', complete: 'yes', expectedRows: 1 } as never), /complete true or false/);
+  assert.equal(existsSync(cold.home), false);
 });
 
 test('a malformed load id is refused before any database opens, so a cold or a Linken 1.2 home is left exactly as it was', () => {
