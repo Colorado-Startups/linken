@@ -1,0 +1,419 @@
+// SPDX-License-Identifier: Apache-2.0
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { listSnapshots, snapshotBegin, snapshotFinish, snapshotRows, snapshotStatus } from '../src/snapshots.ts';
+import { closeState, durableSql, RECORD_FIX, sqlFiles, StateCorruptError, stateOf, type Sql, type StateConfig } from '../src/state.ts';
+import { appendEvent, writeConnections } from '../src/store.ts';
+import { fakeDurableStorage } from './fake-durable.ts';
+import { liveConfig, tempDir } from './fake-linkedin.ts';
+
+const STORES: [string, () => StateConfig][] = [
+  ['node:sqlite', () => ({ home: join(tempDir(), 'home') })],
+  [
+    'Durable Object SQLite',
+    () => {
+      const sql = durableSql(fakeDurableStorage());
+      return { home: join(tempDir(), 'never'), state: { sql, files: sqlFiles(sql) } };
+    },
+  ],
+];
+
+const durable = () => STORES[1][1]();
+const url = (slug: string | number) => `https://www.linkedin.com/in/example-${slug}`;
+const people = (from: number, count: number) => Array.from({ length: count }, (_, i) => ({ url: url(from + i), name: `Person ${from + i}` }));
+const COMPLETE = { source: 'connections-export' as const, complete: true };
+const ID = '7d3f0c2a-5b1e-4c8d-9a6f-0e2b4c6d8f10';
+const begin = (config: StateConfig, capturedAt: string, expectedRows: number, extra: Record<string, unknown> = {}) =>
+  snapshotBegin(config, { kind: 'connections', capturedAt, provenance: COMPLETE, expectedRows, importId: ID, ...extra } as never);
+const tables = (config: StateConfig) => {
+  const { sql } = stateOf(config);
+  return { captures: sql.all('SELECT * FROM snapshot_captures ORDER BY seq'), rows: sql.all('SELECT * FROM snapshot_rows ORDER BY capture, pos') };
+};
+
+for (const [store, make] of STORES) {
+  test(`${store}: a complete capture takes chunks in any order, then finishes ready and listed`, () => {
+    const config = make();
+    const opened = begin(config, '2026-01-01T00:00:00Z', 4);
+    assert.deepEqual(opened, {
+      load: 'connections@2026-01-01T00:00:00.000Z', kind: 'connections', capturedAt: '2026-01-01T00:00:00.000Z', provenance: COMPLETE,
+      expectedRows: 4, received: 0, observed: 0, status: 'open', rowsPerCall: 250,
+    });
+    const { load } = opened;
+    assert.deepEqual(snapshotRows(config, { importId: ID, load, at: 2, observations: [{ url: url('cy') }, { url: url('dee'), name: 'Dee Example' }] }), { load, at: 2, stored: 2, repeated: false, received: 2 });
+    snapshotRows(config, { importId: ID, load, at: 0, observations: [
+      { url: ' HTTPS://LINKEDIN.COM/IN/Example-Ann/?trk=pasted#top ', name: '  Ann \n Example ' },
+      { url: url('bo') },
+    ] });
+    const { rowsPerCall, ...meta } = opened;
+    assert.equal(rowsPerCall, 250);
+    assert.deepEqual(snapshotStatus(config, { load }), { ...meta, received: 4, observed: 4 });
+    assert.deepEqual(listSnapshots(config, { kind: 'connections' }).captures, [], 'an open capture is not history yet');
+
+    const ready = snapshotFinish(config, { importId: ID, load });
+    assert.equal(ready.status, 'ready');
+    assert.deepEqual(listSnapshots(config, { kind: 'connections' }), { captures: [ready], nextCursor: null });
+    assert.deepEqual(stateOf(config).sql.all('SELECT pos, url, name FROM snapshot_rows ORDER BY pos').map((r) => ({ ...r })), [
+      { pos: 0, url: url('ann'), name: 'Ann Example' },
+      { pos: 1, url: url('bo'), name: null },
+      { pos: 2, url: url('cy'), name: null },
+      { pos: 3, url: url('dee'), name: 'Dee Example' },
+    ]);
+    if (!config.state) {
+      closeState(config.home);
+      assert.deepEqual(snapshotStatus(config, { load }), ready, 'the capture survives a reopen');
+    }
+  });
+}
+
+test('a repeated chunk or begin is idempotent, and a ready capture accepts only its exact content again', () => {
+  const config = durable();
+  const { load } = begin(config, '2026-01-01', 3);
+  const chunk = [{ url: url('ann'), name: 'Ann Example' }, { url: url('bo') }];
+  snapshotRows(config, { importId: ID, load, at: 0, observations: chunk });
+  const again = snapshotRows(config, { importId: ID, load, at: 0, observations: [{ url: `${url('Ann')}/`, name: ' Ann  Example' }, { url: url('bo') }] });
+  assert.deepEqual(again, { load, at: 0, stored: 0, repeated: true, received: 2 });
+  const before = tables(config);
+  assert.throws(() => snapshotRows(config, { importId: ID, load, at: 0, observations: [{ url: url('ann'), name: 'Ann Renamed' }, { url: url('bo') }] }), /overlap rows Linken already holds/);
+  assert.deepEqual(snapshotRows(config, { importId: ID, load, at: 0, observations: [chunk[0]] }), { load, at: 0, stored: 0, repeated: true, received: 2 });
+  assert.throws(() => snapshotRows(config, { importId: ID, load, at: 1, observations: [{ url: url('bo') }, { url: url('cy') }] }), /overlap rows Linken already holds/);
+  assert.deepEqual(tables(config), before);
+
+  snapshotRows(config, { importId: ID, load, at: 2, observations: [{ url: url('cy') }] });
+  const ready = snapshotFinish(config, { importId: ID, load });
+  assert.deepEqual(snapshotFinish(config, { importId: ID, load }), ready);
+  assert.deepEqual(begin(config, '2026-01-01T00:00:00.000Z', 3), { ...ready, rowsPerCall: 250 });
+  assert.equal(snapshotRows(config, { importId: ID, load, at: 2, observations: [{ url: url('cy') }] }).repeated, true);
+  const done = tables(config);
+  assert.throws(() => snapshotRows(config, { importId: ID, load, at: 2, observations: [{ url: url('dee') }] }), /overlap rows Linken already holds/);
+  assert.throws(() => begin(config, '2026-01-01', 4), /already has a different connections snapshot captured at 2026-01-01T00:00:00.000Z/);
+  assert.throws(() => begin(config, '2026-01-01', 3, { provenance: { source: 'manual-paste', complete: true } }), /already has a different/);
+  assert.deepEqual(tables(config), done);
+});
+
+test('omitted or overlapping chunks never count as complete, so a partial import cannot finish', () => {
+  const config = durable();
+  const { load } = begin(config, '2026-01-01', 5);
+  snapshotRows(config, { importId: ID, load, at: 0, observations: people(0, 2) });
+  snapshotRows(config, { importId: ID, load, at: 3, observations: people(3, 2) });
+  const before = tables(config);
+  assert.throws(() => snapshotFinish(config, { importId: ID, load }), /has 4 of 5 rows\. Send the missing chunks, then finish again\. Nothing changed\./);
+  assert.throws(() => snapshotRows(config, { importId: ID, load, at: 1, observations: people(1, 2) }), /overlap rows Linken already holds/);
+  assert.throws(() => snapshotRows(config, { importId: ID, load, at: 4, observations: people(4, 2) }), /declared 5 rows, so a chunk ends by row 5/);
+  assert.deepEqual(tables(config), before);
+  assert.equal(snapshotStatus(config, { load }).status, 'open');
+  snapshotRows(config, { importId: ID, load, at: 2, observations: people(2, 1) });
+  assert.equal(snapshotFinish(config, { importId: ID, load }).received, 5);
+  assert.throws(() => snapshotFinish(config, { importId: ID, load: 'connections@2026-01-02T00:00:00.000Z' }), /is not recorded here/);
+});
+
+test('invalid begin and chunk input is refused with nothing written', () => {
+  const config = durable();
+  const good = { importId: ID, kind: 'connections', capturedAt: '2026-01-01T00:00:00Z', provenance: COMPLETE, expectedRows: 1 };
+  const badBegins: [Record<string, unknown>, RegExp][] = [
+    [{ ...good, kind: 'members' }, /kind is connections or followers/],
+    [{ ...good, kind: 'followers' }, /followers snapshot comes from manual-paste/],
+    [{ ...good, provenance: { source: 'scraper', complete: true } }, /comes from connections-export or manual-paste/],
+    [{ ...good, provenance: { source: 'manual-paste' } }, /whether it is complete/],
+    [{ ...good, capturedAt: '2026-02-30' }, /capturedAt is YYYY-MM-DD or a UTC timestamp/],
+    [{ ...good, capturedAt: '2026-01-01T00:00:00+02:00' }, /UTC timestamp/],
+    [{ ...good, capturedAt: '2026-01-01T24:00:00Z' }, /UTC timestamp/],
+    [{ ...good, capturedAt: 1767225600000 }, /UTC timestamp/],
+    [{ ...good, expectedRows: -1 }, /declares expectedRows/],
+    [{ ...good, expectedRows: 1.5 }, /declares expectedRows/],
+    [{ ...good, expectedRows: 100_001 }, /holds at most 100,000 rows; this one declares 100001\. Linken stored nothing\./],
+  ];
+  for (const [input, message] of badBegins) assert.throws(() => snapshotBegin(config, input as never), message);
+  assert.deepEqual(tables(config), { captures: [], rows: [] });
+
+  const { load } = begin(config, '2026-01-01', 300);
+  const badChunks: [unknown, unknown, RegExp][] = [
+    [-1, people(0, 1), /starts at row 0 or later and holds 1 to 250 rows/],
+    [0, [], /holds 1 to 250 rows/],
+    [0, people(0, 251), /holds 1 to 250 rows/],
+    [0, [{ url: `${url('ann')}?${'x'.repeat(256)}` }], /Row 0 needs a profile URL of at most 256 characters/],
+    [0, [{ url: url('ann'), name: 'N'.repeat(201) }], /Row 0 has a name over 200 characters/],
+    [0, [{ url: url('ann'), name: 7 }], /Row 0 has a name that is not text/],
+    [0, [{ url: 'https://example.com/in/example-ann' }], /Row 0 is not a LinkedIn profile URL/],
+    [0, [{ url: `${url('ann')}/details` }], /Row 0 is not a LinkedIn profile URL/],
+    [0, [{ url: url('ann'), email: 'x' }], /Row 0 holds only a url and an optional name/],
+    [0, [...people(0, 3), { url: url(1), name: 'Someone Else' }], /Row 3 conflicts with an earlier row for the same profile/],
+  ];
+  for (const [at, observations, message] of badChunks) assert.throws(() => snapshotRows(config, { importId: ID, load, at, observations } as never), message);
+  const opened = tables(config);
+  assert.deepEqual(opened.rows, []);
+
+  snapshotRows(config, { importId: ID, load, at: 0, observations: [{ url: url('ann') }, { url: url('bo'), name: 'Bo Example' }] });
+  assert.equal(snapshotRows(config, { importId: ID, load, at: 2, observations: [{ url: url('ann'), name: 'Ann Example' }, { url: url('bo') }] }).received, 4);
+  assert.equal(snapshotStatus(config, { load }).observed, 2, 'non-conflicting duplicates merge into one observation');
+  const merged = tables(config);
+  assert.throws(() => snapshotRows(config, { importId: ID, load, at: 4, observations: [{ url: url('cy') }, { url: url('ann'), name: 'Ann Renamed' }] }), /Row 5 conflicts/);
+  assert.deepEqual(tables(config), merged, 'the whole conflicting chunk rolls back, its valid rows too');
+});
+
+test('independent same-time imports never blend: every write needs the begin importId, and a wrong or missing one changes nothing', () => {
+  const config = durable();
+  const [a, b] = ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'];
+  const { load } = begin(config, '2026-01-01', 2, { importId: a });
+  const unnamed = (error: Error) => !error.message.includes(b) && !error.message.includes(a);
+  assert.throws(() => begin(config, '2026-01-01', 2, { importId: b }), (e: Error) => /already has a different connections snapshot/.test(e.message) && unnamed(e));
+  snapshotRows(config, { importId: a, load, at: 0, observations: [{ url: url('ann') }] });
+  const before = tables(config);
+  for (const importId of [b, undefined, 'not-a-uuid', a.toUpperCase(), '7d3f0c2a-5b1e-1c8d-9a6f-0e2b4c6d8f10', 7]) {
+    assert.throws(() => snapshotRows(config, { importId, load, at: 1, observations: [{ url: url('bo') }] } as never), (e: Error) => /import/.test(e.message) && unnamed(e));
+    assert.throws(() => snapshotRows(config, { importId, load, at: 0, observations: [{ url: url('ann') }] } as never), /import/);
+    assert.throws(() => snapshotFinish(config, { importId, load } as never), /import/);
+  }
+  assert.throws(() => begin(config, '2026-01-02', 0, { importId: undefined }), /importId is a lowercase UUID v4/);
+  assert.throws(() => begin(config, '2026-01-02', 0, { importId: `${a}\n` }), /importId is a lowercase UUID v4/);
+  assert.deepEqual(tables(config), before);
+  assert.equal(snapshotRows(config, { importId: a, load, at: 0, observations: [{ url: url('ann') }] }).repeated, true);
+  snapshotRows(config, { importId: a, load, at: 1, observations: [{ url: url('bo') }] });
+  assert.equal(snapshotFinish(config, { importId: a, load }).status, 'ready');
+  assert.equal(begin(config, '2026-01-01', 2, { importId: a }).status, 'ready');
+  const ready = tables(config);
+  assert.throws(() => begin(config, '2026-01-01', 2, { importId: b }), /already has a different/);
+  assert.throws(() => snapshotRows(config, { importId: b, load, at: 0, observations: [{ url: url('ann') }] }), /different import/);
+  assert.throws(() => snapshotFinish(config, { importId: b, load }), /different import/);
+  assert.deepEqual(tables(config), ready);
+  assert.equal(listSnapshots(config, { kind: 'connections' }).captures.length, 1);
+});
+
+test('only an exact LinkedIn profile path is a profile: lookalike hosts, dot or encoded dot segments, bad escapes and backslashes are refused', () => {
+  const config = durable();
+  const { load } = begin(config, '2026-01-01', 7);
+  const on = (path: string) => `https://www.linkedin.com/${path}`;
+  const refused = [
+    on('in/..'), on('in/.'), on('in/%2e%2e'), on('in/%2E'), on('in/.%2e'), on('in/example-ann/..'), on('in/example-ann/%2e%2e'), on('in/x/../example-ann'),
+    'https://www.linkedin.com/in\\example-ann', 'https://www.linkedin.com\\in\\example-ann', `${url('ann')}\\`, `${url('ann')}%zz`, `${url('ann')}%2fx`, `${url('ann')}%5cx`, `${url('ann')}%2`,
+    'https://linkedin.com.example.org/in/example-ann', 'https://evil-linkedin.com/in/example-ann', 'https://www.linkedin.com@example.org/in/example-ann',
+    'https://user@www.linkedin.com/in/example-ann', 'https://www.linkedin.com:8443/in/example-ann', 'https://linkedin.com./in/example-ann',
+    'https://de.linkedin.com/in/example-ann', 'ftp://www.linkedin.com/in/example-ann', 'https://www.linkedin.com/in//example-ann', 'https://www.linkedin.com/company/example-ann',
+    on('in/%20'), ...['%20', '%09', '%00', '%7f', '%C2%85', '%c2%a0', '%e2%80%a8', 'a%0ab'].map((bad) => url(`ann${bad}`)),
+  ];
+  for (const raw of refused) assert.throws(() => snapshotRows(config, { importId: ID, load, at: 0, observations: [{ url: raw }] }), /Row 0 is not a LinkedIn profile URL/, raw);
+  assert.deepEqual(tables(config).rows, []);
+  assert.equal(snapshotStatus(config, { load }).received, 0);
+  snapshotRows(config, { importId: ID, load, at: 0, observations: [
+    { url: 'http://LinkedIn.com/IN/Example-Ann//?trk=x#top', name: 'Ann Example' }, { url: ` ${url('ann')}/ ` }, { url: url('%61nn') }, { url: url('%C3%A9') }, { url: url('\u00e9') },
+  ] });
+  assert.deepEqual(stateOf(config).sql.all('SELECT url FROM snapshot_rows ORDER BY pos').map((r) => r.url), [url('ann'), url('ann'), url('ann'), url('%c3%a9'), url('%c3%a9')]);
+  assert.equal(snapshotStatus(config, { load }).observed, 2);
+  const held = tables(config);
+  assert.throws(() => snapshotRows(config, { importId: ID, load, at: 5, observations: [{ url: url('bo') }, { url: on('in/%65xample-%41NN'), name: 'Ann Renamed' }] }), /Row 6 conflicts/);
+  assert.throws(() => snapshotRows(config, { importId: ID, load, at: 5, observations: [{ url: url('%C3%89'), name: 'E One' }, { url: url('\u00c9'), name: 'E Two' }] }), /Row 6 conflicts/);
+  assert.deepEqual(tables(config), held);
+  snapshotRows(config, { importId: ID, load, at: 5, observations: [{ url: url('%41nn'), name: 'Ann Example' }, { url: url('bo') }] });
+  assert.equal(snapshotStatus(config, { load }).observed, 3);
+  const greek = begin(config, '2026-01-02', 2).load;
+  snapshotRows(config, { importId: ID, load: greek, at: 0, observations: [{ url: on('in/AΣA') }] });
+  assert.equal(snapshotRows(config, { importId: ID, load: greek, at: 0, observations: [{ url: on('in/AΣ%41') }] }).repeated, true);
+  snapshotRows(config, { importId: ID, load: greek, at: 1, observations: [{ url: on('in/AΣ%41') }] });
+  assert.equal(snapshotFinish(config, { importId: ID, load: greek }).observed, 1);
+});
+
+test('a lone surrogate in a raw URL or name is refused before any write, the same way on an identical retry', () => {
+  const config = durable();
+  const { load } = begin(config, '2026-01-01', 2);
+  for (const row of [{ url: url('ann\ud800') }, { url: url('ann'), name: 'Ann \udc00Example' }, { url: url('ann'), name: '\ud83d' }]) {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      assert.throws(() => snapshotRows(config, { importId: ID, load, at: 0, observations: [row, { url: url('bo') }] }), /Row 0 has text that is not well-formed Unicode/);
+    }
+  }
+  assert.deepEqual(tables(config).rows, []);
+  const emoji = [{ url: url('ann'), name: 'Ann \ud83d\ude00' }, { url: url('bo') }];
+  snapshotRows(config, { importId: ID, load, at: 0, observations: emoji });
+  assert.equal(snapshotRows(config, { importId: ID, load, at: 0, observations: emoji }).repeated, true);
+});
+
+test('a write that fails mid-chunk lands none of the chunk', () => {
+  const inner = durableSql(fakeDurableStorage());
+  const failing: Sql = { ...inner, run: (query, ...params) => (query.startsWith('UPDATE snapshot_captures') ? (() => { throw new Error('stopped by the test'); })() : inner.run(query, ...params)) };
+  const config = { home: join(tempDir(), 'never'), state: { sql: failing, files: sqlFiles(inner) } };
+  const { load } = begin(config, '2026-01-01', 2);
+  assert.throws(() => snapshotRows(config, { importId: ID, load, at: 0, observations: people(0, 2) }), /stopped by the test/);
+  assert.deepEqual(inner.all('SELECT * FROM snapshot_rows'), []);
+});
+
+test('connections and followers keep independent histories, even at the same time', () => {
+  const config = durable();
+  const at = '2026-03-01T09:30:00.250Z';
+  const c = begin(config, at, 0);
+  const f = snapshotBegin(config, { importId: ID, kind: 'followers', capturedAt: at, provenance: { source: 'manual-paste', complete: true }, expectedRows: 1 });
+  assert.notEqual(c.load, f.load);
+  snapshotRows(config, { importId: ID, load: f.load, at: 0, observations: [{ url: url('ann') }] });
+  assert.throws(() => snapshotRows(config, { importId: ID, load: c.load, at: 0, observations: [{ url: url('ann') }] }), /declared 0 rows/);
+  snapshotFinish(config, { importId: ID, load: c.load });
+  snapshotFinish(config, { importId: ID, load: f.load });
+  assert.deepEqual(listSnapshots(config, { kind: 'connections' }).captures.map((s) => [s.load, s.observed]), [[c.load, 0]]);
+  assert.deepEqual(listSnapshots(config, { kind: 'followers' }).captures.map((s) => [s.load, s.observed]), [[f.load, 1]]);
+});
+
+test('history pages newest first by time and id, holds metadata only, and an older capture added later duplicates nothing', () => {
+  const config = durable();
+  const ready = (day: string) => {
+    const { load } = begin(config, day, 1);
+    snapshotRows(config, { importId: ID, load, at: 0, observations: [{ url: url(day), name: 'Pat Example' }] });
+    return snapshotFinish(config, { importId: ID, load }).load;
+  };
+  for (const day of ['2026-01-02', '2026-01-04', '2026-01-06', '2026-01-08']) ready(day);
+  begin(config, '2026-01-09', 1);
+  const first = listSnapshots(config, { kind: 'connections', limit: 2 });
+  assert.deepEqual(first.captures, ['08', '06'].map((day) => ({
+    load: `connections@2026-01-${day}T00:00:00.000Z`, kind: 'connections', capturedAt: `2026-01-${day}T00:00:00.000Z`,
+    provenance: COMPLETE, expectedRows: 1, received: 1, observed: 1, status: 'ready',
+  })));
+  ready('2026-01-05');
+  ready('2026-01-10');
+  const seen = [...first.captures.map((s) => s.capturedAt.slice(0, 10))];
+  for (let cursor = first.nextCursor; cursor !== null;) {
+    const page = listSnapshots(config, { kind: 'connections', limit: 2, cursor });
+    seen.push(...page.captures.map((s) => s.capturedAt.slice(0, 10)));
+    cursor = page.nextCursor;
+  }
+  assert.deepEqual(seen, ['2026-01-08', '2026-01-06', '2026-01-05', '2026-01-04', '2026-01-02']);
+  for (const limit of [0, 101, 1.5]) assert.throws(() => listSnapshots(config, { kind: 'connections', limit }), /limit is an integer from 1 to 100/);
+  for (const cursor of ['nope', 'followers@2026-01-08T00:00:00.000Z', 'connections@2026-01-08', 7]) {
+    assert.throws(() => listSnapshots(config, { kind: 'connections', cursor } as never), /cursor is the nextCursor of an earlier page of the same kind/);
+  }
+  assert.throws(() => listSnapshots(config, { kind: 'members' } as never), /kind is connections or followers/);
+});
+
+test('explicit incomplete provenance stays incomplete, and an empty capture finishes without touching connections or marks', () => {
+  const config = { ...liveConfig(), ...durable() };
+  writeConnections(config, [{
+    first: 'Ann', last: 'Example', url: url('ann'), email: '', company: 'Example Co', position: 'Engineer', connected: '2020-01-01',
+    sent: 0, received: 0, started: false, endorsed: false, invited: false, pitchFirst: false, keep: false,
+    mark: 'keep', tier: 'KEEP', reason: 'override', state: 'skipped', note: 'Fictional note',
+  }]);
+  appendEvent(config, { time: '2026-01-01T00:00:00.000Z', url: url('ann'), action: 'skipped' });
+  const { sql } = stateOf(config);
+  const owned = () => ({ connections: sql.all('SELECT * FROM connections'), events: sql.all('SELECT * FROM events'), docs: sql.all('SELECT * FROM docs'), meta: sql.all("SELECT * FROM meta WHERE key != 'schema'") });
+  const before = owned();
+
+  const partial = snapshotBegin(config, { importId: ID, kind: 'followers', capturedAt: '2026-01-02', provenance: { source: 'manual-paste', complete: false }, expectedRows: 1 });
+  snapshotRows(config, { importId: ID, load: partial.load, at: 0, observations: [{ url: url('bo') }] });
+  assert.deepEqual(snapshotFinish(config, { importId: ID, load: partial.load }).provenance, { source: 'manual-paste', complete: false });
+
+  const { rowsPerCall: _, ...empty } = begin(config, '2026-01-03', 0);
+  assert.deepEqual(snapshotFinish(config, { importId: ID, load: empty.load }), { ...empty, status: 'ready' });
+  assert.deepEqual(listSnapshots(config, { kind: 'connections' }).captures.map((s) => [s.received, s.observed, s.provenance.complete]), [[0, 0, true]]);
+  assert.deepEqual(owned(), before);
+});
+
+test('a corrupt capture record is named and nothing reads or changes past it', () => {
+  const config = durable();
+  const { sql } = stateOf(config);
+  const { load } = begin(config, '2026-01-01', 1);
+  snapshotRows(config, { importId: ID, load, at: 0, observations: [{ url: url('ann') }] });
+  const named = (error: Error) => error instanceof StateCorruptError && error.message.includes(`The snapshot "${load}" record in the Linken app does not hold what Linken wrote`);
+  const restore = "UPDATE snapshot_captures SET import_id = '7d3f0c2a-5b1e-4c8d-9a6f-0e2b4c6d8f10', status = 'open', complete = 1, received = 1, captured_at = '2026-01-01T00:00:00.000Z', source = 'connections-export', kind = 'connections' WHERE id = ?";
+  for (const corrupt of ["import_id = 'not-a-uuid'", "status = 'weird'", 'complete = 7', 'received = 2', "captured_at = '2026-01-01'", "source = 'manual-paste', kind = 'followers'"]) {
+    sql.run(`UPDATE snapshot_captures SET ${corrupt} WHERE id = ?`, load);
+    const broken = tables(config);
+    assert.throws(() => snapshotStatus(config, { load }), named, corrupt);
+    assert.throws(() => snapshotFinish(config, { importId: ID, load }), named, corrupt);
+    assert.throws(() => snapshotRows(config, { importId: ID, load, at: 0, observations: [{ url: url('ann') }] }), named, corrupt);
+    assert.deepEqual(tables(config), broken);
+    sql.run(restore, load);
+  }
+  sql.run("UPDATE snapshot_captures SET status = 'ready', received = 0 WHERE id = ?", load);
+  assert.throws(() => listSnapshots(config, { kind: 'connections' }), named);
+  sql.run(restore, load);
+  sql.run('DELETE FROM snapshot_rows');
+  assert.throws(() => snapshotFinish(config, { importId: ID, load }), named);
+  assert.equal(snapshotStatus(config, { load }).status, 'open');
+});
+
+test('a malformed or unknown load id and a corrupt stored id are answered with fixed words that echo neither', () => {
+  const config = durable();
+  const marker = 'PRIVATE-MARKER Pat Example https://www.linkedin.com/in/example-private';
+  const fixed = (text: string) => (error: Error) => error.message === text && !error.message.includes('PRIVATE-MARKER');
+  for (const load of [marker, `connections@${marker}`, 'connections@2026-01-01', 'members@2026-01-01T00:00:00.000Z', 42]) {
+    for (const call of [() => snapshotStatus(config, { load } as never), () => snapshotFinish(config, { importId: ID, load } as never), () => snapshotRows(config, { importId: ID, load, at: 0, observations: [{ url: url('ann') }] } as never)]) {
+      assert.throws(call, fixed('That snapshot load id is not one Linken gives. Use the load from snapshotBegin.'));
+    }
+  }
+  assert.throws(() => snapshotStatus(config, { load: 'followers@2026-01-02T00:00:00.000Z' }), fixed('That snapshot is not recorded here. Begin it first.'));
+  const { load } = begin(config, '2026-01-01', 0);
+  snapshotFinish(config, { importId: ID, load });
+  stateOf(config).sql.run('UPDATE snapshot_captures SET id = ? WHERE id = ?', marker, load);
+  assert.throws(() => listSnapshots(config, { kind: 'connections' }), (e: Error) => e instanceof StateCorruptError && fixed(`A snapshot record in the Linken app does not hold what Linken wrote. ${RECORD_FIX}`)(e));
+});
+
+test('a malformed load id is refused before any database opens, so a cold or a Linken 1.2 home is left exactly as it was', () => {
+  const [cold, legacy] = [join(tempDir(), 'home'), join(tempDir(), 'home')];
+  mkdirSync(legacy);
+  writeFileSync(join(legacy, 'connections.json'), JSON.stringify([{ first: 'Ann', url: url('ann') }]));
+  for (const config of [{ home: cold }, { home: legacy }]) {
+    for (const load of ['connections@2026-01-01', 'PRIVATE-MARKER', undefined]) {
+      for (const call of [() => snapshotStatus(config, { load } as never), () => snapshotFinish(config, { importId: ID, load } as never), () => snapshotRows(config, { importId: ID, load, at: 0, observations: [{ url: url('ann') }] } as never)]) {
+        assert.throws(call, (e: Error) => e.message === 'That snapshot load id is not one Linken gives. Use the load from snapshotBegin.');
+      }
+    }
+  }
+  assert.equal(existsSync(cold), false);
+  assert.deepEqual(readdirSync(legacy), ['connections.json']);
+});
+
+const counting = () => {
+  const inner = durableSql(fakeDurableStorage());
+  const seen = { statements: 0, plans: [] as string[] };
+  const watch = (query: string, params: (string | number | null)[]) => {
+    seen.statements += 1;
+    if (/^\s*(SELECT|UPDATE)/i.test(query) && query.includes('snapshot_')) seen.plans.push(...inner.all<{ detail: string }>(`EXPLAIN QUERY PLAN ${query}`, ...params).map((r) => r.detail));
+  };
+  const sql: Sql = {
+    all: (query, ...params) => (watch(query, params), inner.all(query, ...params)),
+    run: (query, ...params) => (watch(query, params), inner.run(query, ...params)),
+    transaction: (fn) => inner.transaction(fn),
+  };
+  return { seen, inner, config: { home: join(tempDir(), 'never'), state: { sql, files: sqlFiles(inner) } } };
+};
+
+test('huge raw names and overlong load ids are refused before any normalization or lookup, with nothing written', () => {
+  const { seen, inner, config } = counting();
+  const { load } = begin(config, '2026-01-01', 2);
+  const before = seen.statements;
+  for (const name of [' '.repeat(100_000), `${'\t'.repeat(790)}Ann Example`, 'N'.repeat(801)]) {
+    assert.throws(() => snapshotRows(config, { importId: ID, load, at: 0, observations: [{ url: url('ann'), name }] }), /Row 0 has a name over 800 characters before spaces are collapsed/);
+  }
+  const huge = `connections@${'9'.repeat(100_000)}`;
+  assert.throws(() => snapshotStatus(config, { load: huge }), /not one Linken gives/);
+  assert.throws(() => snapshotFinish(config, { importId: ID, load: huge }), /not one Linken gives/);
+  assert.throws(() => snapshotRows(config, { importId: ID, load: huge, at: 0, observations: [{ url: url('ann') }] }), /not one Linken gives/);
+  assert.throws(() => listSnapshots(config, { kind: 'connections', cursor: huge }), /cursor is the nextCursor/);
+  assert.equal(seen.statements - before, 0, 'no refused input reached SQL');
+  assert.deepEqual(inner.all('SELECT * FROM snapshot_rows'), []);
+  assert.equal(snapshotStatus(config, { load }).received, 0);
+  assert.equal(snapshotRows(config, { importId: ID, load, at: 0, observations: [{ url: url('ann'), name: `${' '.repeat(780)}Ann  Example ` }] }).stored, 1);
+});
+
+test('at 5,000 rows every chunk, retry, finish and list runs the same few indexed statements however many rows came before', () => {
+  const { seen, config } = counting();
+  for (let minute = 0; minute < 60; minute += 1) snapshotFinish(config, { importId: ID, load: begin(config, `2025-01-01T00:${String(minute).padStart(2, '0')}:00Z`, 0).load });
+  const rows = people(0, 5000);
+  const { load } = begin(config, '2026-01-01', rows.length);
+  const statementsOf = (fn: () => unknown) => {
+    const n = seen.statements;
+    fn();
+    return seen.statements - n;
+  };
+  const chunks = Array.from({ length: 20 }, (_, c) => statementsOf(() => snapshotRows(config, { importId: ID, load, at: c * 250, observations: rows.slice(c * 250, (c + 1) * 250) })));
+  const retry = statementsOf(() => snapshotRows(config, { importId: ID, load, at: 4750, observations: rows.slice(4750) }));
+  const finish = statementsOf(() => snapshotFinish(config, { importId: ID, load }));
+  const list = statementsOf(() => listSnapshots(config, { kind: 'connections', limit: 100 }));
+  assert.deepEqual(new Set(chunks), new Set([chunks[0]]), 'each chunk runs the same statements');
+  assert.ok(chunks[0] <= 14, `a chunk runs ${chunks[0]} statements`);
+  assert.ok(retry <= 3 && finish <= 4 && list <= 2, `retry ${retry}, finish ${finish}, list ${list}`);
+  assert.deepEqual(seen.plans.filter((p) => /^SCAN snapshot_|TEMP B-TREE/.test(p)), [], 'no snapshot query scans a table or sorts');
+  assert.equal(listSnapshots(config, { kind: 'connections', limit: 1 }).captures[0].observed, 5000);
+});
+
+test('the snapshot core has no static Node-only import', () => {
+  const source = readFileSync(new URL('../src/snapshots.ts', import.meta.url), 'utf8');
+  const imports = [...source.matchAll(/^import\s.*?from\s+'([^']+)'/gms)].map((match) => match[1]);
+  assert.ok(imports.length > 0);
+  assert.deepEqual(imports.filter((name) => name.startsWith('node:')), []);
+});

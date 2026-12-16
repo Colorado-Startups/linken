@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  closeState,
   durableSql,
   ledgerLines,
   migrate,
@@ -24,7 +25,8 @@ import {
 } from '../src/state.ts';
 import { haltPath } from '../src/connections.ts';
 import { loadRules } from '../src/rater.ts';
-import { readConnections, removalEvents, writeConnections } from '../src/store.ts';
+import { snapshotBegin, snapshotStatus } from '../src/snapshots.ts';
+import { appendEvent, readConnections, removalEvents, writeConnections } from '../src/store.ts';
 import { writeInbox } from '../src/inbox.ts';
 import { assertMode, fakeLinkedIn, liveConfig, tempDir } from './fake-linkedin.ts';
 import { fail, fakeDurableStorage } from './fake-durable.ts';
@@ -85,9 +87,9 @@ for (const [store, make] of STORES) {
     migrate(sql);
     migrate(sql);
     assert.equal(readDoc(config, 'kept', () => null), 'yes');
-    assert.deepEqual(sql.all("SELECT key, value FROM meta WHERE key = 'schema'").map((row) => ({ ...row })), [{ key: 'schema', value: '3' }]);
+    assert.deepEqual(sql.all("SELECT key, value FROM meta WHERE key = 'schema'").map((row) => ({ ...row })), [{ key: 'schema', value: '4' }]);
     const tables = sql.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name");
-    assert.deepEqual(tables.map((t) => t.name), ['connections', 'docs', 'events', 'files', 'game_beacons', 'game_events', 'game_profile', 'game_quests', 'inbox', 'inbox_marks', 'ledger', 'meta']);
+    assert.deepEqual(tables.map((t) => t.name), ['connections', 'docs', 'events', 'files', 'game_beacons', 'game_events', 'game_profile', 'game_quests', 'inbox', 'inbox_marks', 'ledger', 'meta', 'snapshot_captures', 'snapshot_rows']);
   });
 
   test(`${store}: a record that is not JSON throws StateCorruptError naming it, and is left as it was`, () => {
@@ -98,6 +100,43 @@ for (const [store, make] of STORES) {
     const where = config.state ? 'the Linken app' : join(config.home, 'linken.db');
     assert.throws(() => readDoc(config, 'board', () => null), (error: Error) => error instanceof StateCorruptError && error.message === `The "board" record in ${where} is not readable JSON. ${RECORD_FIX}`);
     assert.deepEqual(sql.all<{ body: string }>("SELECT body FROM docs WHERE name = 'board'").map((row) => row.body), ['{broken']);
+  });
+}
+
+for (const store of ['node:sqlite', 'Durable Object SQLite']) {
+  test(`${store}: a version 3 database with marked connections, events and documents opens as version 4 with nothing lost`, () => {
+    const home = join(tempDir(), 'home');
+    const storage = fakeDurableStorage();
+    const open = () => {
+      if (store === 'node:sqlite') return { ...liveConfig(), home };
+      const sql = durableSql(fakeDurableStorage(storage.db));
+      return { ...liveConfig(), home: join(tempDir(), 'never'), state: { sql, files: sqlFiles(sql) } };
+    };
+    const config = open();
+    writeConnections(config, [{
+      first: 'Ann', last: 'Example', url: 'https://www.linkedin.com/in/example-ann', email: '', company: 'Example Co', position: 'Engineer',
+      connected: '2020-01-01', sent: 0, received: 0, started: false, endorsed: false, invited: false, pitchFirst: false, keep: false,
+      mark: 'keep', tier: 'KEEP', reason: 'override', state: 'skipped', note: 'Fictional note',
+    }]);
+    appendEvent(config, { time: '2026-01-01T00:00:00.000Z', url: 'https://www.linkedin.com/in/example-ann', action: 'skipped' });
+    writeDoc(config, 'export-profile', { headline: 'Fictional headline' });
+    const old = stateOf(config).sql;
+    for (const statement of ['DROP TABLE snapshot_rows', 'DROP TABLE snapshot_captures', "UPDATE meta SET value = '3' WHERE key = 'schema'"]) old.run(statement);
+    const held = (sql: typeof old) => ['connections', 'events', 'docs', 'inbox', 'ledger'].map((table) => sql.all(`SELECT * FROM ${table}`).map((row) => ({ ...row })));
+    const before = held(old);
+    assert.deepEqual(old.all("SELECT name FROM sqlite_master WHERE name LIKE 'snapshot%'"), []);
+    if (store === 'node:sqlite') closeState(home);
+
+    const reopened = open();
+    const { sql } = stateOf(reopened);
+    assert.notEqual(sql, old);
+    assert.deepEqual(sql.all("SELECT value FROM meta WHERE key = 'schema'").map((row) => row.value), ['4']);
+    assert.deepEqual(sql.all("SELECT name FROM sqlite_master WHERE name LIKE 'snapshot%' ORDER BY name").map((row) => row.name), ['snapshot_captures', 'snapshot_captures_history', 'snapshot_rows', 'snapshot_rows_url']);
+    assert.deepEqual(held(sql), before);
+    assert.deepEqual(readConnections(reopened).map((c) => [c.mark, c.state, c.note]), [['keep', 'skipped', 'Fictional note']]);
+    const { load } = snapshotBegin(reopened, { importId: crypto.randomUUID(), kind: 'connections', capturedAt: '2026-01-02', provenance: { source: 'connections-export', complete: true }, expectedRows: 0 });
+    assert.equal(snapshotStatus(reopened, { load }).status, 'open');
+    assert.deepEqual(held(sql), before);
   });
 }
 

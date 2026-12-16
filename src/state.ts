@@ -57,7 +57,7 @@ export class StateCorruptError extends LinkError {
   }
 }
 
-// Schema version 3. Each statement runs on its own: a Durable Object's exec takes one at a time. Version 2 adds the
+// Schema version 4. Each statement runs on its own: a Durable Object's exec takes one at a time. Version 2 adds the
 // connections and events tables (src/store.ts) and the inbox tables (src/inbox.ts). Version 3 adds the game tables
 // (src/game.ts). Each owner moves a version 1 database's documents into its tables on first use (moveDocs).
 const SCHEMA = [
@@ -99,13 +99,19 @@ const SCHEMA = [
     region TEXT NOT NULL, xp INTEGER NOT NULL, stat TEXT NOT NULL, hearts_delta INTEGER NOT NULL DEFAULT 0, detail TEXT)`,
   'CREATE INDEX IF NOT EXISTS game_events_day ON game_events (day, kind, seq)',
   'CREATE INDEX IF NOT EXISTS game_events_region ON game_events (region, seq)',
+  `CREATE TABLE IF NOT EXISTS snapshot_captures (
+    seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, import_id TEXT NOT NULL, kind TEXT NOT NULL, captured_at TEXT NOT NULL, source TEXT NOT NULL,
+    complete INTEGER NOT NULL, expected INTEGER NOT NULL, received INTEGER NOT NULL, observed INTEGER NOT NULL, status TEXT NOT NULL)`,
+  'CREATE INDEX IF NOT EXISTS snapshot_captures_history ON snapshot_captures (kind, status, captured_at, id)',
+  'CREATE TABLE IF NOT EXISTS snapshot_rows (capture INTEGER NOT NULL, pos INTEGER NOT NULL, url TEXT NOT NULL, name TEXT, PRIMARY KEY (capture, pos))',
+  'CREATE INDEX IF NOT EXISTS snapshot_rows_url ON snapshot_rows (capture, url, name)',
 ];
 
 /** Creates the tables when they are missing. Safe to run on every open. */
 export function migrate(sql: Sql): void {
   sql.transaction(() => {
     for (const statement of SCHEMA) sql.run(statement);
-    sql.run("INSERT INTO meta (key, value) VALUES ('schema', '3') ON CONFLICT (key) DO UPDATE SET value = excluded.value");
+    sql.run("INSERT INTO meta (key, value) VALUES ('schema', '4') ON CONFLICT (key) DO UPDATE SET value = excluded.value");
   });
 }
 
