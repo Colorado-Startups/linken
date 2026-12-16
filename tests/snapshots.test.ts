@@ -452,7 +452,7 @@ test('a malformed, cross-kind or foreign comparison cursor is refused in fixed w
   const bad = [
     'PRIVATE-MARKER', '{', '7', 'null', '[]', cursor({ v: 2 }), cursor({ extra: 1 }), cursor({ load: 'connections@2026-01-04T00:00:00.000Z' }),
     cursor({ previous: 'followers@2026-01-01T00:00:00.000Z' }), cursor({ previous: load }), cursor({ previous: 'connections@2026-01-05T00:00:00.000Z' }),
-    cursor({ after: 'PRIVATE-MARKER' }), cursor({ after: url('Ann') }), cursor({ after: 7 }), cursor({ after: url(`a${'b'.repeat(5000)}`) }), 7,
+    cursor({ after: 'PRIVATE-MARKER' }), cursor({ after: url('Ann') }), cursor({ after: url('\uD800') }), cursor({ after: url('\uDC00') }), cursor({ after: 7 }), cursor({ after: url(`a${'b'.repeat(5000)}`) }), 7,
   ];
   for (const c of bad) {
     assert.throws(() => snapshotDiff({ home: cold }, { load, cursor: c } as never), (e: Error) => e.message === BAD_CURSOR && !e.message.includes('PRIVATE'), String(c).slice(0, 60));
@@ -469,7 +469,7 @@ test('a corrupt profile, name or record in either compared capture fails closed 
   const b = capture(config, '2026-01-02', [{ url: url('ann'), name: 'Ann' }]);
   const fixed = (load: string) => (e: Error) => e instanceof StateCorruptError && e.message === `The snapshot "${load}" record in the Linken app does not hold what Linken wrote. ${RECORD_FIX}`;
   const rows = 'UPDATE snapshot_rows SET url = ?, name = ? WHERE capture = (SELECT seq FROM snapshot_captures WHERE id = ?)';
-  for (const [bad, name] of [['PRIVATE-MARKER', 'Ann'], [url('Ann'), 'Ann'], [url('%61nn'), 'Ann'], [url('ann'), ' PRIVATE-MARKER '], [url('ann'), ''], [url('ann'), 'A  B'], [url('ann'), 'P'.repeat(201)]]) {
+  for (const [bad, name] of [['', 'Ann'], ['PRIVATE-MARKER', 'Ann'], [url('Ann'), 'Ann'], [url('%61nn'), 'Ann'], [url('ann'), ' PRIVATE-MARKER '], [url('ann'), ''], [url('ann'), 'A  B'], [url('ann'), 'P'.repeat(201)]]) {
     for (const load of [a, b]) {
       sql.run(rows, bad, name, load);
       const broken = held(config);

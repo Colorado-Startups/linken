@@ -49,8 +49,8 @@ const MAX_BOUND = 100;
 const DIFF_KEYS = 250;
 const CURSOR_MAX = 4096;
 const BAD_CURSOR = 'That snapshot comparison cursor is not one Linken gave for this comparison. Start again without a cursor.';
-const KEYS = `WITH RECURSIVE keys(url) AS (
-  SELECT (SELECT url FROM snapshot_rows WHERE capture = ? AND url > ? ORDER BY url LIMIT 1)
+const keysQuery = (after: boolean) => `WITH RECURSIVE keys(url) AS (
+  SELECT (SELECT url FROM snapshot_rows WHERE capture = ?${after ? ' AND url > ?' : ''} ORDER BY url LIMIT 1)
   UNION ALL SELECT (SELECT url FROM snapshot_rows WHERE capture = ? AND url > keys.url ORDER BY url LIMIT 1) FROM keys WHERE url IS NOT NULL LIMIT ?)
 SELECT url, (SELECT name FROM snapshot_rows WHERE capture = ? AND url = keys.url ORDER BY name DESC LIMIT 1) AS name FROM keys WHERE url IS NOT NULL`;
 const PROFILE_PATH = /^\/in\/([^/\s]+)$/i;
@@ -118,7 +118,7 @@ function isLoadId(v: unknown): v is string {
 }
 
 function profileOf(raw: string): string | undefined {
-  if (raw.includes('\\')) return undefined;
+  if (!raw.isWellFormed() || raw.includes('\\')) return undefined;
   const text = raw.trim().replace(/[?#].*$/, '').replace(/\/+$/, '');
   let parsed: URL;
   try {
@@ -306,8 +306,8 @@ export function listSnapshots(config: StateConfig, input: { kind: SnapshotKind; 
 
 const isStoredName = (v: unknown) => v === null || (typeof v === 'string' && v !== '' && v.length <= NAME_MAX && v.isWellFormed() && v.trim().replace(/\s+/g, ' ') === v);
 
-function keysOf(config: StateConfig, sql: Sql, side: { seq: number; id: string }, after: string): { keys: Map<string, string | null>; full: boolean; last: string | undefined } {
-  const rows = sql.all<Observation>(KEYS, side.seq, after, side.seq, DIFF_KEYS, side.seq);
+function keysOf(config: StateConfig, sql: Sql, side: { seq: number; id: string }, after?: string): { keys: Map<string, string | null>; full: boolean; last: string | undefined } {
+  const rows = sql.all<Observation>(keysQuery(after !== undefined), side.seq, ...(after === undefined ? [] : [after]), side.seq, DIFF_KEYS, side.seq);
   if (rows.some((r) => typeof r.url !== 'string' || profileOf(r.url) !== r.url || !isStoredName(r.name))) throw corrupt(config, side.id);
   return { keys: new Map(rows.map((r) => [r.url, r.name])), full: rows.length === DIFF_KEYS, last: rows.at(-1)?.url };
 }
@@ -347,8 +347,8 @@ export function snapshotDiff(config: StateConfig, input: { load: string; limit?:
     if (prior === undefined) return { current, previous: null, baseline: true, absencesReported: false, changes: [], scanned: 0, nextCursor: null };
     const previous = summaryOf(config, prior);
     const absencesReported = current.provenance.complete && previous.provenance.complete;
-    const now = keysOf(config, sql, { seq, id: current.load }, from?.after ?? '');
-    const was = keysOf(config, sql, { seq: prior.seq, id: previous.load }, from?.after ?? '');
+    const now = keysOf(config, sql, { seq, id: current.load }, from?.after);
+    const was = keysOf(config, sql, { seq: prior.seq, id: previous.load }, from?.after);
     const bound = [now, was].filter((side) => side.full).map((side) => side.last!).sort()[0];
     const ordered = [...new Set([...now.keys.keys(), ...was.keys.keys()])].filter((key) => bound === undefined || key <= bound).sort();
     const union = ordered.slice(0, DIFF_KEYS);
