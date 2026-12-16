@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { listSnapshots, snapshotBegin, snapshotDiff, snapshotFinish, snapshotPaste, snapshotPasteBegin, snapshotPasteFinish, snapshotRows, snapshotStatus, type SnapshotChange } from '../src/snapshots.ts';
+import { inspectSnapshotRecovery, listSnapshots, snapshotBegin, snapshotDiff, snapshotFinish, snapshotPaste, snapshotPasteBegin, snapshotPasteFinish, snapshotRows, snapshotStatus, type SnapshotChange } from '../src/snapshots.ts';
 import { closeState, durableSql, RECORD_FIX, sqlFiles, StateCorruptError, stateOf, type Sql, type StateConfig } from '../src/state.ts';
 import { appendEvent, writeConnections } from '../src/store.ts';
 import { fakeDurableStorage } from './fake-durable.ts';
@@ -300,7 +300,7 @@ test('explicit incomplete provenance stays incomplete, and an empty capture fini
   }]);
   appendEvent(config, { time: '2026-01-01T00:00:00.000Z', url: url('ann'), action: 'skipped' });
   const { sql } = stateOf(config);
-  const owned = () => ({ connections: sql.all('SELECT * FROM connections'), events: sql.all('SELECT * FROM events'), docs: sql.all('SELECT * FROM docs'), meta: sql.all("SELECT * FROM meta WHERE key != 'schema'") });
+  const owned = () => ({ connections: sql.all('SELECT * FROM connections'), events: sql.all('SELECT * FROM events'), docs: sql.all('SELECT * FROM docs'), meta: sql.all("SELECT * FROM meta WHERE key != 'schema' AND key NOT LIKE 'snapshot_recovery_%'") });
   const before = owned();
 
   const partial = snapshotBegin(config, { importId: ID, kind: 'followers', capturedAt: '2026-01-02', provenance: { source: 'manual-paste', complete: false }, expectedRows: 1 });
@@ -521,10 +521,11 @@ test('a corrupt profile, name or record in either compared capture fails closed 
 
 const counting = () => {
   const inner = durableSql(fakeDurableStorage());
-  const seen = { statements: 0, plans: [] as string[] };
+  const seen = { statements: 0, plans: [] as string[], queries: [] as string[] };
   const watch = (query: string, params: (string | number | null)[]) => {
     seen.statements += 1;
-    if (/^\s*(SELECT|UPDATE|WITH)/i.test(query) && query.includes('snapshot_')) seen.plans.push(...inner.all<{ detail: string }>(`EXPLAIN QUERY PLAN ${query}`, ...params).map((r) => r.detail));
+    seen.queries.push(query);
+    if (/^\s*(SELECT|UPDATE|WITH)/i.test(query) && (query.includes('snapshot_') || query.includes('FROM meta'))) seen.plans.push(...inner.all<{ detail: string }>(`EXPLAIN QUERY PLAN ${query}`, ...params).map((r) => r.detail));
   };
   const sql: Sql = {
     all: (query, ...params) => (watch(query, params), inner.all(query, ...params)),
@@ -533,6 +534,217 @@ const counting = () => {
   };
   return { seen, inner, config: { home: join(tempDir(), 'never'), state: { sql, files: sqlFiles(inner) } } };
 };
+
+const paste = (config: StateConfig, kind: 'connections' | 'followers', capturedAt: string, expectedRows = 0) =>
+  snapshotPasteBegin(config, { importId: ID, kind, capturedAt, complete: true, expectedRows });
+const recoveryKey = (load: string) => `snapshot_recovery_${load}`;
+
+test('recovery inspection: a historical manual capture is fresh from its first host commit', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-02-01T00:00:00Z') });
+  const config = durable();
+  const opened = paste(config, 'followers', '2020-01-01', 2);
+  assert.deepEqual(inspectSnapshotRecovery(config, { kind: 'followers' }), {
+    kind: 'followers',
+    captures: [{
+      load: opened.load, source: 'manual-paste', phase: 'open',
+      counts: { expectedRows: 2, received: 0, observed: 0 }, age: 'fresh',
+      recovery: { generation: 1, revision: 0, lastActualProgressHostTime: '2026-02-01T00:00:00.000Z', receivedAtRevision: 0 },
+    }],
+    nextCursor: null,
+    exportMarkers: { loadOpen: false, loadSaving: false },
+  });
+});
+
+test('recovery inspection stays fresh one millisecond before a day and is stale at exactly a day', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-02-01T00:00:00Z') });
+  const config = durable();
+  paste(config, 'followers', '2026-01-01');
+  const age = () => inspectSnapshotRecovery(config, { kind: 'followers' }).captures[0].age;
+  t.mock.timers.tick(24 * 60 * 60 * 1000 - 1);
+  assert.equal(age(), 'fresh');
+  t.mock.timers.tick(1);
+  assert.equal(age(), 'stale');
+});
+
+test('recovery inspection fails closed for missing, corrupt or future metadata and never backfills it', (t) => {
+  const start = Date.parse('2026-02-01T00:00:00Z');
+  t.mock.timers.enable({ apis: ['Date'], now: start });
+  const config = durable();
+  const { sql } = stateOf(config);
+  const legacy = paste(config, 'followers', '2026-01-01', 1).load;
+  const corrupt = paste(config, 'followers', '2026-01-02', 1).load;
+  const mismatched = paste(config, 'followers', '2026-01-04', 1).load;
+  const huge = paste(config, 'followers', '2026-01-05').load;
+  sql.run('DELETE FROM meta WHERE key = ?', recoveryKey(legacy));
+  sql.run('UPDATE meta SET value = ? WHERE key = ?', 'null', recoveryKey(corrupt));
+  sql.run('UPDATE meta SET value = ? WHERE key = ?', 'x'.repeat(129), recoveryKey(huge));
+  const valid = sql.all<{ value: string }>('SELECT value FROM meta WHERE key = ?', recoveryKey(mismatched))[0].value;
+  sql.run('UPDATE meta SET value = ? WHERE key = ?', valid.replace('"n":0', '"n":1'), recoveryKey(mismatched));
+  t.mock.timers.setTime(Date.parse('2027-02-01T00:00:00Z'));
+  const future = paste(config, 'followers', '2026-01-03').load;
+  t.mock.timers.setTime(start);
+  snapshotPaste(config, { importId: ID, load: legacy, at: 0, text: url('legacy') });
+  snapshotPaste(config, { importId: ID, load: corrupt, at: 0, text: url('corrupt') });
+  const by = new Map(inspectSnapshotRecovery(config, { kind: 'followers', limit: 10 }).captures.map((capture) => [capture.load, capture]));
+  assert.equal(by.get(legacy)?.age, 'unknown');
+  assert.equal(by.get(legacy)?.recovery, null);
+  assert.equal(by.get(corrupt)?.age, 'unknown');
+  assert.equal(by.get(corrupt)?.recovery, null);
+  assert.equal(by.get(mismatched)?.age, 'unknown');
+  assert.equal(by.get(mismatched)?.recovery, null);
+  assert.equal(by.get(huge)?.age, 'unknown');
+  assert.equal(by.get(huge)?.recovery, null);
+  assert.equal(by.get(future)?.age, 'unknown');
+  assert.deepEqual(sql.all('SELECT value FROM meta WHERE key = ?', recoveryKey(legacy)), []);
+  assert.deepEqual(sql.all<{ value: string }>('SELECT value FROM meta WHERE key = ?', recoveryKey(corrupt)).map((row) => row.value), ['null']);
+});
+
+test('manual recovery begin metadata rolls back with the capture on a fault', () => {
+  const inner = durableSql(fakeDurableStorage());
+  const sql: Sql = {
+    ...inner,
+    run: (query, ...params) => {
+      if (query.startsWith('INSERT INTO meta') && typeof params[0] === 'string' && params[0].startsWith('snapshot_recovery_') && params[0] !== 'snapshot_recovery_generation') throw new Error('meta fault');
+      inner.run(query, ...params);
+    },
+  };
+  const config = { home: join(tempDir(), 'never'), state: { sql, files: sqlFiles(inner) } };
+  assert.throws(() => paste(config, 'followers', '2026-01-01'), /meta fault/);
+  assert.deepEqual(inner.all('SELECT * FROM snapshot_captures'), []);
+  assert.deepEqual(inner.all("SELECT key, value FROM meta WHERE key LIKE 'snapshot_recovery_%'"), []);
+});
+
+test('manual recovery metadata advances only for novel rows and rolls back with the chunk', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-02-01T00:00:00Z') });
+  const inner = durableSql(fakeDurableStorage());
+  let failMeta = false;
+  let failCapture = false;
+  const sql: Sql = {
+    ...inner,
+    run: (query, ...params) => {
+      if (failMeta && query.startsWith('INSERT INTO meta') && typeof params[0] === 'string' && params[0].startsWith('snapshot_recovery_')) throw new Error('meta fault');
+      if (failCapture && query.startsWith('UPDATE snapshot_captures')) throw new Error('capture fault');
+      inner.run(query, ...params);
+    },
+  };
+  const config = { home: join(tempDir(), 'never'), state: { sql, files: sqlFiles(inner) } };
+  const input = { importId: ID, kind: 'followers' as const, capturedAt: '2026-01-01', complete: true, expectedRows: 4 };
+  const { load } = snapshotPasteBegin(config, input);
+  const meta = () => inner.all('SELECT key, value FROM meta WHERE key = ?', recoveryKey(load)).map((row) => ({ ...row }));
+  const rows = () => inner.all('SELECT pos, url, name FROM snapshot_rows ORDER BY pos').map((row) => ({ ...row }));
+  const recovery = () => inspectSnapshotRecovery(config, { kind: 'followers' }).captures[0]?.recovery ?? null;
+  const begun = { generation: 1, revision: 0, lastActualProgressHostTime: '2026-02-01T00:00:00.000Z', receivedAtRevision: 0 };
+  assert.deepEqual(recovery(), begun);
+  t.mock.timers.tick(1000);
+  snapshotPasteBegin(config, input);
+  assert.deepEqual(recovery(), begun, 'an exact begin retry does not refresh the clock, revision or generation');
+
+  t.mock.timers.tick(1000);
+  const firstAt = new Date().toISOString();
+  const text = `${url('ann')}\nBo Example\t${url('bo')}\n`;
+  snapshotPaste(config, { importId: ID, load, at: 0, text });
+  const first = { generation: 1, revision: 1, lastActualProgressHostTime: firstAt, receivedAtRevision: 2 };
+  assert.deepEqual(recovery(), first);
+  t.mock.timers.tick(1000);
+  assert.equal(snapshotPaste(config, { importId: ID, load, at: 0, text }).repeated, true);
+  assert.deepEqual(recovery(), first, 'an exact row replay does not refresh the clock, revision or generation');
+
+  const beforeMeta = meta();
+  const beforeRows = rows();
+  const chunk = `${url('cy')}\n${url('dee')}\n`;
+  for (const [flag, message] of [['meta', 'meta fault'], ['capture', 'capture fault']] as const) {
+    if (flag === 'meta') failMeta = true;
+    else failCapture = true;
+    assert.throws(() => snapshotPaste(config, { importId: ID, load, at: 2, text: chunk }), new Error(message));
+    assert.deepEqual(meta(), beforeMeta, `${flag} fault leaves metadata unchanged`);
+    assert.deepEqual(rows(), beforeRows, `${flag} fault leaves rows unchanged`);
+    assert.equal(snapshotStatus(config, { load }).received, 2);
+    failMeta = false;
+    failCapture = false;
+  }
+
+  t.mock.timers.tick(1000);
+  const secondAt = new Date().toISOString();
+  snapshotPaste(config, { importId: ID, load, at: 2, text: chunk });
+  assert.deepEqual(recovery(), { generation: 1, revision: 2, lastActualProgressHostTime: secondAt, receivedAtRevision: 4 });
+  const doneMeta = meta();
+  snapshotPasteFinish(config, { importId: ID, load });
+  assert.deepEqual(meta(), doneMeta, 'finishing a ready capture does not rewrite recovery metadata');
+  assert.deepEqual(inspectSnapshotRecovery(config, { kind: 'followers' }).captures, [], 'a ready capture is not an open recovery candidate');
+});
+
+test('recovery inspection pages only open captures of their kind, stably and with indexed bounded statements', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-02-01T00:00:00Z') });
+  const { seen, config } = counting();
+  const made = ['2026-01-02', '2026-01-01', '2026-01-03'].map((day) => paste(config, 'followers', day).load);
+  snapshotPasteFinish(config, { importId: ID, load: paste(config, 'followers', '2026-01-04').load });
+  paste(config, 'connections', '2026-01-01');
+  const start = seen.statements;
+  seen.plans.length = 0;
+  const page = (cursor?: string) => inspectSnapshotRecovery(config, { kind: 'followers', limit: 1, ...(cursor === undefined ? {} : { cursor }) });
+  const first = page();
+  assert.deepEqual(page(), first, 'a read-only retry replays exactly');
+  const second = page(first.nextCursor!);
+  const third = page(second.nextCursor!);
+  assert.deepEqual([first, second, third].map((p) => p.captures.map((capture) => capture.load)), [[made[1]], [made[0]], [made[2]]]);
+  assert.equal(new Set([first, second, third].flatMap((p) => p.captures.map((capture) => capture.recovery?.generation))).size, 3, 'each open capture keeps its own generation');
+  assert.equal(third.nextCursor, null);
+  assert.ok(seen.statements - start <= 16, `${seen.statements - start} statements for four pages of one`);
+  assert.deepEqual(seen.plans.filter((plan) => /^SCAN (snapshot_|meta)|TEMP B-TREE/.test(plan)), [], 'no inspection query scans or sorts');
+});
+
+test('recovery inspection defaults to twenty, accepts one hundred and refuses bad input', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-02-01T00:00:00Z') });
+  const config = durable();
+  for (let second = 0; second < 21; second += 1) paste(config, 'followers', `2026-01-01T00:00:${String(second).padStart(2, '0')}Z`);
+  const first = inspectSnapshotRecovery(config, { kind: 'followers' });
+  assert.equal(first.captures.length, 20);
+  assert.equal(first.nextCursor, first.captures.at(-1)?.load);
+  const rest = inspectSnapshotRecovery(config, { kind: 'followers', cursor: first.nextCursor! });
+  assert.equal(rest.captures.length, 1);
+  assert.equal(rest.nextCursor, null);
+  assert.equal(inspectSnapshotRecovery(config, { kind: 'followers', limit: 100 }).captures.length, 21);
+  for (const limit of [0, 101, 1.5]) assert.throws(() => inspectSnapshotRecovery(config, { kind: 'followers', limit }), /inspection limit is an integer from 1 to 100/);
+  assert.throws(() => inspectSnapshotRecovery(config, { kind: 'members' } as never), /kind is connections or followers/);
+  assert.throws(() => inspectSnapshotRecovery(config, { kind: 'followers', cursor: first.captures[0].load.replace('followers', 'connections') }), /inspection cursor is the nextCursor of an earlier page of the same kind/);
+  const cold = { home: join(tempDir(), 'home') };
+  for (const input of [{ kind: 'members' }, { kind: 'followers', limit: 0 }, { kind: 'followers', cursor: 'PRIVATE-MARKER' }]) assert.throws(() => inspectSnapshotRecovery(cold, input as never));
+  assert.equal(existsSync(cold.home), false, 'bad inspection input is refused before a database opens');
+});
+
+test('recovery inspection keeps export captures inspect-only and markers raw without owner or member data', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-02-01T00:00:00Z') });
+  const { seen, config } = counting();
+  const manualLoad = paste(config, 'followers', '2026-01-01', 1).load;
+  snapshotPaste(config, { importId: ID, load: manualLoad, at: 0, text: `Pat Example\t${url('ann')}` });
+  const exportLoad = snapshotBegin(config, { importId: ID, kind: 'connections', capturedAt: '2026-01-02', provenance: COMPLETE, expectedRows: 1 }).load;
+  const { sql } = stateOf(config);
+  const put = (key: string, value: string) => sql.run('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value', key, value);
+  put('load_open', 'PRIVATE-MARKER {not json');
+  put('load_saving', 'null');
+  const beforeQueries = seen.queries.length;
+  const page = inspectSnapshotRecovery(config, { kind: 'connections' });
+  const followerPage = inspectSnapshotRecovery(config, { kind: 'followers' });
+  assert.deepEqual(page.captures, [{
+    load: exportLoad, source: 'connections-export', phase: 'open',
+    counts: { expectedRows: 1, received: 0, observed: 0 }, age: 'unknown', recovery: null,
+  }]);
+  assert.deepEqual(page.exportMarkers, { loadOpen: true, loadSaving: true });
+  const used = seen.queries.slice(beforeQueries);
+  assert.deepEqual(sql.all('SELECT key FROM meta WHERE key = ?', recoveryKey(exportLoad)), [], 'an export capture writes no manual recovery metadata');
+  assert.deepEqual(used.filter((query) => !/^\s*SELECT/i.test(query)), [], 'inspection is read-only');
+  assert.deepEqual(used.filter((query) => /COUNT|load_connections|load_inbox|load_snapshot|snapshot_rows/i.test(query)), [], 'inspection never counts staging or observation rows');
+  const exposed = JSON.stringify([page, followerPage]);
+  for (const secret of [ID, 'Pat Example', 'example-ann', 'PRIVATE-MARKER']) assert.equal(exposed.includes(secret), false, `${secret} escaped`);
+
+  sql.run('DELETE FROM meta WHERE key = ?', 'load_open');
+  for (const value of ['null', '{corrupt', JSON.stringify({ done: 0, total: 0 })]) {
+    put('load_saving', value);
+    assert.deepEqual(inspectSnapshotRecovery(config, { kind: 'connections' }).exportMarkers, { loadOpen: false, loadSaving: true });
+  }
+  sql.run('DELETE FROM meta WHERE key = ?', 'load_saving');
+  assert.deepEqual(inspectSnapshotRecovery(config, { kind: 'connections' }).exportMarkers, { loadOpen: false, loadSaving: false });
+});
 
 test('huge raw names and overlong load ids are refused before any normalization or lookup, with nothing written', () => {
   const { seen, inner, config } = counting();
