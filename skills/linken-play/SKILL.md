@@ -37,7 +37,7 @@ flowchart LR
 | `slaying_trolls` | `trolls_ravine` | 3-step `comment_analyze`, spotting bait traps, calm wit for onlookers |
 | `warm_allies` | `bridge_of_allies` | Own-export ally discovery via `Connections.csv`, zero cold scraping |
 | `safe_pace_terms` | `guild_citadel` | Daily pace caps (25/50/80), Keychain isolation, warning halt file |
-| `pairing_ai_companion` | `whispering_inbox` | Connecting any of the 13+ verified MCP hosts (`src/hosts.ts`) |
+| `pairing_ai_companion` | `whispering_inbox` | Choosing one of the 13+ documented MCP host routes (`src/hosts.ts`) |
 
 ## Core Rules
 
@@ -128,11 +128,11 @@ Respect daily pace caps, isolate Keychain credentials, and halt immediately on a
 Connect Claude, OpenAI Codex, xAI Grok, Antigravity, Copilot, Devin, Cursor, Windsurf, Zed, OpenCode, Goose, Ollama, or LM Studio over standard MCP.
 
 **Steps**
-1. Choose your host from AI_HOSTS and run its verified CLI, JSON, YAML, or deeplink recipe from buildHostRecipes.
+1. Choose your host from AI_HOSTS and use its documented CLI, JSON, YAML, or deeplink recipe from buildHostRecipes. Recipe and schema checks are not buyer-host proof.
 2. Run linken_status to confirm connection health and load your voice guide (voice.md) and mission context (mission.json).
 3. Rehearse one full flow with LINKEN_DRY_RUN=1 before your first live post so every gate is familiar.
 
 **Checklist**
-- Host points to npx -y @colorado-startups/linken or your Linken MCP URL
+- Use the source, installed, or verified published-version command in docs/setup-hosts.md, or the MCP URL for a deployment you control
 - Voice guide and mission file reviewed in LINKEN_HOME
 - Dry-run rehearsal completed with zero live network writes
