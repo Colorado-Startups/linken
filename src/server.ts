@@ -3,7 +3,7 @@
 // signed-in member. Every request goes through a transport: the host app at LINKEN_HOST when set (src/host.ts, the
 // Linken App desktop app on macOS/Windows or an OSS Linken host), else LINKEN_HELPER_CMD starts the trusted
 // helper. The helper receives the token from the process that starts it. In the supported setup that is a key tool,
-// so the token goes from the Keychain to the key tool to the helper and never enters this server. A host holds the
+// so the token goes from the platform credential store to the key tool to the helper and never enters this server. A host holds the
 // token in its own process and runs the helper's code there. Two rules hold in
 // the code. Every tool handler first calls refuseToken: with a non-empty LINKEDIN_ACCESS_TOKEN in the server's own
 // environment it returns a tool error, live or in a dry run, before any gate or helper command starts. And every
