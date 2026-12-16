@@ -1,6 +1,6 @@
 ---
 name: linken-play
-description: Guide members through Lightbringer's Codex RPG progression, 60-second LinkedIn playbooks, Top Voice beacon scoring, and verified 13-host MCP pairing. Use when asked to play the LinkedIn game, read a Codex guide, check quests or Golden Hour, or pair Linken with an AI host.
+description: Guide members through Lightbringer's Codex RPG progression, 60-second LinkedIn playbooks, Top Voice beacon scoring, and documented 13-host MCP setup. Use when asked to play the LinkedIn game, read a Codex guide, check quests or Golden Hour, or pair Linken with an AI host.
 ---
 
 # Lightbringer's Codex: Play LinkedIn as an RPG

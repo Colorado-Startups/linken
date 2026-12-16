@@ -49,7 +49,7 @@ This page says what Linken is, what it does, and what it will not do.
 
 Durable public acceptance for the three large workstreams. Every state is an explicit requirement or a dated fact, never a claim rounded upward. `Merged` means merged into this repository's default branch in unreleased source; nothing here is released until the release gates below prove it.
 
-### Snapshot history (public card 339185607)
+### Snapshot history
 
 Merged primitives (`#286` to `#292`, in unreleased source):
 
@@ -67,24 +67,24 @@ Open contracts:
 
 | Contract | State | Acceptance requirement |
 | --- | --- | --- |
-| S1 · Diagnose and resume an interrupted import | Primitives merged; contract open | Read-only inspection shows the source, reliable progress, and whether the original importer can retry, without exposing ownership identifiers; corrupt, future, legacy, and inconsistent records remain unknown; no mutation through inspection |
-| S2 · Abandon an eligible manual import | Planned, not implemented | An authorized importer abandons one eligible manual import only; the transaction rechecks owner, source, state, generation/revision, count, age, and raw save marker; refusal changes nothing; no age-only sweeper |
+| [S1 · Diagnose and resume an interrupted import](https://github.com/orgs/Colorado-Startups/projects/9?pane=issue&itemId=339185607) | Primitives merged; contract open | Read-only inspection shows the source, reliable progress, and whether the original importer can retry, without exposing ownership identifiers; corrupt, future, legacy, and inconsistent records remain unknown; no mutation through inspection |
+| [S2 · Abandon an eligible manual import](https://github.com/orgs/Colorado-Startups/projects/9?pane=issue&itemId=344737365) | Planned, not implemented | An authorized importer abandons one eligible manual import only; the transaction rechecks owner, source, state, generation/revision, count, age, and raw save marker; refusal changes nothing; no age-only sweeper |
 
-### Release proof (public card 339185571)
+### Release proof
 
 | Gate | State | Acceptance requirement |
 | --- | --- | --- |
-| R1 · Identify and exercise the installable candidate | Open requirement | A clean pack and install reports the intended version and real tools/skills; released `v1.5.2` carries 38 tools while current source carries 44, so the selected artifact is measured, not assumed; real advertised host/OS handshakes, not recipes; exercises valid-empty versus unreadable archive, manual paste/retry, separate histories, baseline, bounded pair pagination, and old-core refusal; paste/history regression already implemented in source is exercised, not newly built |
-| R2 · Deliver a runnable free Linux game | Open requirement | From a clean Linux environment a user installs, launches, plays, updates or recovers, and removes it by the documented route; `.mcpb` packaging, a Worker health-smoke, or successful packaging alone do not satisfy this gate |
-| R3 · Install from npm and discover the same version in Registry | Open requirement | After a frozen, proven identity with no retag: `npm view @colorado-startups/linken@<version>` resolves and a clean install initializes; then `io.github.Colorado-Startups/linken` resolves in the Official MCP Registry at that exact version; no Registry claim before npm resolves |
+| [R1 · Identify and exercise the installable candidate](https://github.com/orgs/Colorado-Startups/projects/9?pane=issue&itemId=339185571) | Open requirement | A clean pack and install reports the intended version and real tools/skills; released `v1.5.2` carries 38 tools while current source carries 44, so the selected artifact is measured, not assumed; real advertised host/OS handshakes, not recipes; exercises valid-empty versus unreadable archive, manual paste/retry, separate histories, baseline, bounded pair pagination, and old-core refusal; paste/history regression already implemented in source is exercised, not newly built |
+| [R2 · Deliver a runnable free Linux game](https://github.com/orgs/Colorado-Startups/projects/9?pane=issue&itemId=344737375) | Open requirement | From a clean Linux environment a user installs, launches, plays, updates or recovers, and removes it by the documented route; `.mcpb` packaging, a Worker health-smoke, or successful packaging alone do not satisfy this gate |
+| [R3 · Install from npm and discover the same version in Registry](https://github.com/orgs/Colorado-Startups/projects/9?pane=issue&itemId=344737387) | Open requirement | After a frozen, proven identity with no retag: `npm view @colorado-startups/linken@<version>` resolves and a clean install initializes; then `io.github.Colorado-Startups/linken` resolves in the Official MCP Registry at that exact version; no Registry claim before npm resolves |
 
-### Portability (public card 343786379)
+### Portability
 
 | Contract | State | Acceptance requirement |
 | --- | --- | --- |
-| P1 · Establish eligibility and consent | Open requirement, not implemented | Rechecks the official third-party route, EEA rule, verified business/Page association, the actual `r_dma_portability_3rd_party` grant, supported OAuth, consent, and revocation; demonstrates eligible and unavailable outcomes; official routes only, never scraping |
-| P2 · Import an authorized official baseline | Planned | Ingests one documented domain into bounded, provenance-labelled observations; valid, partial, malformed, duplicate, and retry cases pass; no change to marks/notes; no fabricated completeness |
-| P3 · Apply changes only within consent | Planned | Resumes a changelog inside the documented consent window, stops at expiry or revocation, and explains the manual fallback; no unlimited history, no inference of disconnect or unfollow |
+| [P1 · Establish eligibility and consent](https://github.com/orgs/Colorado-Startups/projects/9?pane=issue&itemId=343786379) | Open requirement, not implemented | Rechecks the official third-party route, EEA rule, verified business/Page association, the actual `r_dma_portability_3rd_party` grant, supported OAuth, consent, and revocation; demonstrates eligible and unavailable outcomes; official routes only, never scraping |
+| [P2 · Import an authorized official baseline](https://github.com/orgs/Colorado-Startups/projects/9?pane=issue&itemId=344737368) | Planned | Ingests one documented domain into bounded, provenance-labelled observations; valid, partial, malformed, duplicate, and retry cases pass; no change to marks/notes; no fabricated completeness |
+| [P3 · Apply changes only within consent](https://github.com/orgs/Colorado-Startups/projects/9?pane=issue&itemId=344737370) | Planned | Resumes a changelog inside the documented consent window, stops at expiry or revocation, and explains the manual fallback; no unlimited history, no inference of disconnect or unfollow |
 
 ## 7 · Changing this spec
 
