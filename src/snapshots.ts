@@ -349,7 +349,7 @@ export function snapshotPasteBegin(config: StateConfig, input: { importId: strin
 export function snapshotPaste(config: StateConfig, input: { importId: string; load: string; at: number; text: string }) {
   const { importId, load, at, text } = isObject(input) ? input : ({} as Record<string, unknown>);
   if (typeof text !== 'string' || text.length > PASTE_MAX) throw new LinkError(`Pasted text is at most ${PASTE_MAX} characters. Paste fewer rows at a time.`);
-  const lines = text.split('\n').filter((line) => line.trim() !== '');
+  const lines = text.split(/\r?\n/).filter((line) => line.trim() !== '');
   if (lines.length > SNAPSHOT_CHUNK_MAX) throw new LinkError(`A paste holds at most ${SNAPSHOT_CHUNK_MAX} rows. Linken stored nothing.`);
   const start = isCount(at) ? at : 0;
   const observations = lines.map((line, i) => {

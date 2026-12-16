@@ -353,6 +353,16 @@ test('a malformed or unknown load id and a corrupt stored id are answered with f
   assert.throws(() => listSnapshots(config, { kind: 'connections' }), (e: Error) => e instanceof StateCorruptError && fixed(`A snapshot record in the Linken app does not hold what Linken wrote. ${RECORD_FIX}`)(e));
 });
 
+test('a CRLF paste takes a profile URL of exactly 256 characters, and the same rows with LF are an exact retry', () => {
+  const config = durable();
+  const long = url('a').padEnd(256, 'a');
+  const { load } = snapshotPasteBegin(config, { importId: ID, kind: 'followers', capturedAt: '2026-01-01', complete: true, expectedRows: 2 });
+  assert.equal(snapshotPaste(config, { importId: ID, load, at: 0, text: `${long}\r\nBo Example\t${url('bo')}\r\n` }).stored, 2);
+  assert.equal(snapshotPaste(config, { importId: ID, load, at: 0, text: `${long}\nBo Example\t${url('bo')}\n` }).repeated, true);
+  assert.deepEqual(tables(config).rows.map((r) => (r as { url: string }).url), [long, url('bo')]);
+  assert.equal(snapshotPasteFinish(config, { importId: ID, load }).status, 'ready');
+});
+
 test('pasted input is checked before any database opens: size, rows, tabs, profiles, load id and begin values', () => {
   const cold = { home: join(tempDir(), 'home') };
   const load = 'followers@2026-01-01T00:00:00.000Z';
