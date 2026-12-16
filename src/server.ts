@@ -529,7 +529,7 @@ function registerGameTools(deps: Deps): void {
 
   tool(deps, 'game_guide', {
     title: 'Read Codex guides and host recipes',
-    description: 'Lists all six 60-second Lightbringer\'s Codex playbooks plus verified 13+ host MCP pairing recipes, or returns the full steps and checklist for one guide id without touching LinkedIn.',
+    description: 'Lists all six 60-second Lightbringer\'s Codex playbooks plus documented 13+ host MCP pairing recipes, or returns the full steps and checklist for one guide id without touching LinkedIn.',
     inputSchema: () => z.strictObject({
       id: GuideId.optional().describe('Optional Codex guide id to expand in full.'),
       mcpUrl: z.string().max(400).optional().describe('Optional Linken App /mcp URL used when formatting host connector recipes.'),

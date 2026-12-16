@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// The MCP contract: two tools with titles and annotations, tight described inputs, and every failure a tool error
+// The MCP contract: tools with titles and annotations, tight described inputs, and every failure a tool error
 // (never an exception through the MCP transport). Drives the real server in process, with a fake LinkedIn transport
 // or a fake helper process behind it.
 import { test } from 'node:test';
@@ -20,6 +20,10 @@ test('lists all tools cleanly, each with a title, a description and its annotati
     assert.ok(tool.title, `${tool.name} has a title`);
     assert.ok(tool.description.length > 40, `${tool.name} has a description`);
   }
+  const guide = tools.find((tool) => tool.name === 'game_guide');
+  assert.ok(guide);
+  assert.match(guide.description, /documented 13\+ host MCP pairing recipes/);
+  assert.doesNotMatch(guide.description, /verified.*host/i);
   const [status, publish] = tools;
   const online = new Set(['linken_status', 'post_publish', 'comment_create', 'reply_open', 'replies_sync', 'analytics_sync', 'company_post_publish', 'company_comments_next', 'company_analytics_sync']);
   for (const tool of tools.filter((t) => !online.has(t.name))) assert.equal(tool.annotations.openWorldHint, false, `${tool.name} does not touch LinkedIn`);
