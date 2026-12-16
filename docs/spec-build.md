@@ -21,7 +21,7 @@ flowchart LR
 | Your gates | `LINKEN_GATES`: your own checks run before any write |
 | Word lists | `rules/rater.default.json`, your `~/.linken/rater.json` |
 | Skills | `8` skills (`linken-post`, `linken-inbox`, `linken-replies`, `linken-cleanup`, `linken-grow`, `linken-groups`, `linken-company`, `linken-play`) in `.agents/skills/`, `skills/`, plugin manifests, and MCP `skills/list` |
-| Game & HUD | Schema v4 SQLite (`src/game.ts`), Top Voice Radar (`src/topvoice.ts`), and sunlit Canvas HUD (`ui/` via `node src/cli.ts ui` in a checkout or `linken ui` after package installation) |
+| Game & HUD | Schema v4 SQLite (`src/state.ts`), game rules (`src/game.ts`), Top Voice Radar (`src/topvoice.ts`), and sunlit Canvas HUD (`ui/` via `node src/cli.ts ui` in a checkout or `linken ui` after package installation) |
 | Tests | `tests/` (including `< 5 ms` CPU budget & HUD static-check tests), run in CI |
 | Scores | [Quality page](https://colorado-startups.github.io/linken/) |
 
