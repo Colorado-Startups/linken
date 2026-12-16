@@ -1,11 +1,11 @@
 ---
 name: linken
-description: Publish, reply, triage inbox, clean up connections, grow allies, steward groups, run Company Pages, and play Lightbringer's Codex on LinkedIn across 13+ MCP hosts behind your human Publish gate.
+description: Publish, reply, triage inbox, clean up connections, grow allies, steward groups, run Company Pages, and play Lightbringer's Codex on LinkedIn across 13+ documented MCP host integrations behind your human Publish gate.
 ---
 
 # Linken: LinkedIn MCP Entrypoint
 
-Linken exposes 44 MCP tools, 8 workflow skills, and the Lightbringer's Realm HUD (`npx linken ui`) over standard stdio (`npx -y @colorado-startups/linken`) and remote Streamable HTTP (`server.json` -> `io.github.Colorado-Startups/linken`). Every post, comment, and media upload waits for your explicit click in the approval dialog.
+Linken exposes MCP tools, 8 workflow skills, and the Lightbringer's Realm HUD (`node src/cli.ts ui` in a source checkout or `linken ui` after package installation) over standard stdio (`node /absolute/path/to/linken/src/cli.ts` in a checkout, or `npx -y @colorado-startups/linken` only after scoped package publication) and remote Streamable HTTP (`server.json` -> `io.github.Colorado-Startups/linken`). Every post, comment, and media upload waits for your explicit click in the approval dialog.
 
 ```mermaid
 flowchart LR
@@ -29,7 +29,7 @@ flowchart LR
 | `linken-company` | Manage Company Pages in Terms-safe guided or API mode behind Publish | `company_list`, `company_draft_analyze`, `company_post_publish`, `company_comments_next`, `company_analytics_sync` |
 | `linken-play` | Play Lightbringer's Codex RPG quests, Top Voice radar, and 60s guides | `game_state`, `game_act`, `game_guide`, `game_topvoice`, `game_quests` |
 
-## 13+ Supported AI Platforms (`src/hosts.ts` & `docs/setup-hosts.md`)
+## 13+ Documented AI Platforms (`src/hosts.ts` & `docs/setup-hosts.md`)
 
 | Platform | Transport / Config | Notes |
 | --- | --- | --- |
@@ -46,6 +46,8 @@ flowchart LR
 | **Goose Desktop / CLI** | `~/.config/goose/config.yaml` (`extensions.linken`) | `goose://extension` deeplink + `uri:` |
 | **Ollama / Open WebUI** | `~/.ollama/mcp_config.json` (`ollmcp`) or Open WebUI External Tools | Local open-weight models |
 | **LM Studio / AnythingLLM** | `~/.lmstudio/mcp.json` or `anythingllm_mcp_servers.json` | Local open-weight models |
+
+Documented platform coverage means configuration recipes plus schema and MCP `initialize` handshake checks. It is not a claim that every host, operating system, and buyer environment combination has run end to end.
 
 ## Security & Platform Policy
 

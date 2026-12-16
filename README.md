@@ -1,8 +1,8 @@
-# Linken `v1.5.2`: The Lightbringer's Realm
+# Linken: The Lightbringer's Realm
 
 <p align="center"><img src="ui/assets/art/hero-linken.png" alt="Linken hero character in stitched cobalt tunic, cap, and leather gauntlets" width="320"></p>
 
-Host-agnostic LinkedIn MCP server (`44` tools, `8` skills) and local sunlit game HUD (`linken ui`) for 13+ AI platforms including Claude, OpenAI/Codex, xAI/Grok, Antigravity, Copilot, Devin, Cursor, Windsurf, Zed, OpenCode, Goose, Ollama, and LM Studio. Nothing publishes until you click Publish in your own approval dialog.
+Host-agnostic LinkedIn MCP server, workflow skills, and local sunlit game HUD with documented recipes for 13+ AI platforms including Claude, OpenAI/Codex, xAI/Grok, Antigravity, Copilot, Devin, Cursor, Windsurf, Zed, OpenCode, Goose, Ollama, and LM Studio. Nothing publishes until you click Publish in your own approval dialog.
 
 | Beacon Forge | Troll Arena | Bridge of Allies | Inbox & Notifications | Codex & Radar |
 | --- | --- | --- | --- | --- |
@@ -10,11 +10,20 @@ Host-agnostic LinkedIn MCP server (`44` tools, `8` skills) and local sunlit game
 
 ```mermaid
 flowchart LR
-  H["13+ AI Hosts (Claude, OpenAI, xAI, Antigravity, Copilot, Devin, Cursor, Windsurf, Zed, OpenCode, Goose, Ollama, LM Studio)"] -->|stdio or /mcp OAuth| S["Linken source (44 MCP tools + 3D Diorama HUD)"]
+  H["13+ AI Hosts (Claude, OpenAI, xAI, Antigravity, Copilot, Devin, Cursor, Windsurf, Zed, OpenCode, Goose, Ollama, LM Studio)"] -->|stdio or /mcp OAuth| S["Linken MCP server + 3D Diorama HUD"]
   S -->|LINKEN_GATES + auto-XP| G["Gates + Lightbringer's Realm Engine"]
-  G -->|LINKEN_HELPER_CMD| K["Trusted Helper + Keychain / Secret Service"]
+  G -->|LINKEN_HELPER_CMD| K["Trusted Helper + runtime-owner secret store"]
   K -->|Publish dialog = yes| L["LinkedIn REST API"]
 ```
+
+## Release and source status
+
+| Artifact | MCP tool surface |
+|---|---|
+| Released `v1.5.2` tag | `38` tools |
+| This source checkout | `44` tools, including `6` snapshot-history tools not in `v1.5.2` |
+
+The scoped npm package is `@colorado-startups/linken`. Commands that use `npx -y @colorado-startups/linken` apply after that package is published and available; a source checkout runs `node src/cli.ts` instead. Linken does not claim ownership of the unscoped `linken` npm name.
 
 ## Try it in 2 minutes
 
@@ -32,7 +41,7 @@ macOS or Linux with Node 26 or newer (`./install.sh` installs to `~/.local` with
 | --- | --- |
 | 1 | `git clone https://github.com/Colorado-Startups/linken && cd linken && npm ci && ./install.sh` |
 | 2 | Create a LinkedIn app on a Page you administer, add its 2 products, generate a token, then run `linken-token`: [docs/setup.md](docs/setup.md) |
-| 3 | Connect `npx -y @colorado-startups/linken` (or `/abs/path/src/cli.ts`) in your MCP host and ask it to call `linken_status` |
+| 3 | Connect `node /absolute/path/to/linken/src/cli.ts` from this checkout (or `npx -y @colorado-startups/linken` only when the scoped package is published and available) in your MCP host and ask it to call `linken_status` |
 
 | Learned the hard way | Do |
 | --- | --- |
@@ -60,7 +69,7 @@ A first capture is a baseline. Missing observations never mark anyone removed or
 | Approval | Every post, comment, and file upload waits for your dialog click |
 | Halt | `~/.linken/halt` stops writes and queues immediately |
 | Pace | Local-date daily caps, sitting caps, and random delays |
-| Local | Token stays in macOS Keychain, Linux `secret-tool`, or `~/.config/linken/token` (`600`); data and `.agents/skills/` stay local |
+| Credential boundary | Token stays in macOS Keychain, Linux `secret-tool`, the documented `~/.config/linken/token` chmod-600 fallback, or a deployment owner's secret store; data and `.agents/skills/` stay under the runtime owner's control |
 | Proof | Nobody is removed on stale CSV rows; the live profile decides |
 
 ## Links

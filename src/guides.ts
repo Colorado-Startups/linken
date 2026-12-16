@@ -120,14 +120,14 @@ export const CODEX_GUIDES: readonly CodexGuide[] = [
     title: 'Pairing Your AI Companion',
     region: 'whispering_inbox',
     readSeconds: 60,
-    summary: 'Connect Linken over standard MCP to any supported AI desktop host or coding agent in one minute.',
+    summary: 'Connect Linken over standard MCP using a documented host route and verify the selected installed artifact.',
     steps: [
-      'Choose your host from AI_HOSTS and run its verified CLI, JSON, YAML, or deeplink recipe from buildHostRecipes.',
+      'Choose your host from AI_HOSTS and use its documented CLI, JSON, YAML, or deeplink recipe from buildHostRecipes. Recipe and schema checks are not buyer-host proof.',
       'Run linken_status to confirm connection health and load your voice guide (voice.md) and mission context (mission.json).',
       'Rehearse one full flow with LINKEN_DRY_RUN=1 before your first live post so every gate is familiar.',
     ],
     checklist: [
-      'Host points to npx -y @colorado-startups/linken or your Linken MCP URL',
+      'Use the source, installed, or verified published-version command in docs/setup-hosts.md, or the MCP URL for a deployment you control',
       'Voice guide and mission file reviewed in LINKEN_HOME',
       'Dry-run rehearsal completed with zero live network writes',
     ],

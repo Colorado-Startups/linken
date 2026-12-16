@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: Apache-2.0
 # SessionStart hook for the Claude Code plugin. A plugin install is a git checkout with no node_modules, so this puts
-# the server's two production dependencies in the plugin's data folder, which survives plugin updates. It runs
+# the server's production dependencies in the plugin's data folder, which survives plugin updates. It runs
 # `npm ci` only when the lockfile changed, with install scripts off. It never touches a token or the trusted helper.
 # Usage: deps.sh <plugin root> <plugin data folder>
 set -u

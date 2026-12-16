@@ -3,7 +3,7 @@ blank_issues_enabled: false
 contact_links:
   - name: An idea
     url: https://github.com/Colorado-Startups/linken/discussions/categories/ideas
-    about: Start in Discussions; an accepted idea becomes an issue.
+    about: Start in Discussions; an accepted feature becomes a project-board card, not an issue.
   - name: Security vulnerability
     url: https://github.com/Colorado-Startups/linken/security/advisories/new
     about: Report it privately. Do not open a public issue.

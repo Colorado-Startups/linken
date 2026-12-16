@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: Apache-2.0
-// Host-agnostic Linken CLI entry (`npx linken` / `linken serve` / `--version` / `--help`).
+// Host-agnostic Linken CLI entry. A source checkout runs `node src/cli.ts`; an installed package exposes `linken`, `linken serve`, `linken ui`, `--version`, and `--help`.
 import { readFileSync, realpathSync } from 'node:fs';
 import { configFrom } from './core.ts';
 import { startServer } from './server.ts';

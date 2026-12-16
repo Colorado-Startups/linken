@@ -60,7 +60,7 @@ test('CODEX_GUIDES provides all six 60-second playbooks mapped to valid regions'
   assert.throws(() => getGuide('unknown_guide'), LinkError);
 });
 
-test('AI_HOSTS covers all 13+ verified platforms and excludes China-hosted AI platforms', () => {
+test('AI_HOSTS covers all 13+ documented platforms and excludes China-hosted AI platforms', () => {
   assert.ok(AI_HOSTS.length >= 13, `expected at least 13 hosts, got ${AI_HOSTS.length}`);
   assert.deepEqual(
     [...AI_HOSTS.map((h) => h.id)].sort(),
@@ -74,7 +74,7 @@ test('AI_HOSTS covers all 13+ verified platforms and excludes China-hosted AI pl
   }
 });
 
-test('buildHostRecipes emits official-doc-verified recipes for all 13+ hosts', () => {
+test('buildHostRecipes emits recipes derived from official host docs for all 13+ hosts', () => {
   const url = 'https://worker.example.dev/mcp';
   const recipes = buildHostRecipes(url);
   assert.ok(recipes.length >= 13);
