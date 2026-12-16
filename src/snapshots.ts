@@ -48,6 +48,7 @@ const PAGE_MAX = 100;
 const MAX_BOUND = 100;
 const DIFF_KEYS = 250;
 const CURSOR_MAX = 4096;
+const PASTE_MAX = 131_072;
 const BAD_CURSOR = 'That snapshot comparison cursor is not one Linken gave for this comparison. Start again without a cursor.';
 const keysQuery = (after: boolean) => `WITH RECURSIVE keys(url) AS (
   SELECT (SELECT url FROM snapshot_rows WHERE capture = ?${after ? ' AND url > ?' : ''} ORDER BY url LIMIT 1)
@@ -333,6 +334,44 @@ export function snapshotDropIn(config: StateConfig, sql: Sql, input: FinishInput
   const { seq, summary } = ownedBy(captureFor(config, sql, load), importId);
   if (summary.status !== 'open' || summary.received !== 0) throw corrupt(config, load);
   sql.run('DELETE FROM snapshot_captures WHERE seq = ?', seq);
+}
+
+function manualIn(config: StateConfig, sql: Sql, load: string): void {
+  const { summary } = captureFor(config, sql, load);
+  if (summary.provenance.source !== 'manual-paste') throw new LinkError(`Snapshot ${summary.load} was not begun with snapshot_begin, so it takes no pasted rows and is finished by its own import. Nothing changed.`);
+}
+
+export function snapshotPasteBegin(config: StateConfig, input: { importId: string; kind: SnapshotKind; capturedAt: string; complete: boolean; expectedRows: number }) {
+  const { importId, kind, capturedAt, complete, expectedRows } = isObject(input) ? input : ({} as Record<string, unknown>);
+  return snapshotBegin(config, { importId, kind, capturedAt, provenance: { source: 'manual-paste', complete }, expectedRows } as BeginInput);
+}
+
+export function snapshotPaste(config: StateConfig, input: { importId: string; load: string; at: number; text: string }) {
+  const { importId, load, at, text } = isObject(input) ? input : ({} as Record<string, unknown>);
+  if (typeof text !== 'string' || text.length > PASTE_MAX) throw new LinkError(`Pasted text is at most ${PASTE_MAX} characters. Paste fewer rows at a time.`);
+  const lines = text.split('\n').filter((line) => line.trim() !== '');
+  if (lines.length > SNAPSHOT_CHUNK_MAX) throw new LinkError(`A paste holds at most ${SNAPSHOT_CHUNK_MAX} rows. Linken stored nothing.`);
+  const start = isCount(at) ? at : 0;
+  const observations = lines.map((line, i) => {
+    const parts = line.split('\t');
+    if (parts.length > 2) throw new LinkError(`Row ${start + i} holds more than one tab. Paste a name, a tab and the profile URL, or the URL alone. Linken stored nothing.`);
+    return parts.length === 2 ? { name: parts[0], url: parts[1] } : { url: parts[0] };
+  });
+  const chunk = rowsOf({ importId, load, at, observations } as RowsInput);
+  const sql = stateOf(config).sql;
+  return sql.transaction(() => {
+    manualIn(config, sql, chunk.load);
+    return rowsIn(config, sql, chunk);
+  });
+}
+
+export function snapshotPasteFinish(config: StateConfig, input: FinishInput): SnapshotSummary {
+  const finish = finishOf(input);
+  const sql = stateOf(config).sql;
+  return sql.transaction(() => {
+    manualIn(config, sql, finish.load);
+    return finishIn(config, sql, finish);
+  });
 }
 
 export function snapshotStatus(config: StateConfig, input: { load: string }): SnapshotSummary {

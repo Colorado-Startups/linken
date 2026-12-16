@@ -306,3 +306,35 @@ test('snapshot comparison pages of a 5,000-row pair and of 100,000 duplicate row
   judge(t, over);
   assert.deepEqual(snapshotDiff(config, { load: same }).scanned, 2);
 });
+
+test('manual snapshot paste stores 5,000 followers in bounded MCP requests within the CPU budget', async (t) => {
+  await loading;
+  const importId = crypto.randomUUID();
+  const costs: Record<string, number[]> = { begin: [], paste: [], retry: [], finish: [] };
+  const timed = async (label: string, name: string, args: Record<string, unknown>) => {
+    const json = JSON.stringify(args);
+    const start = cpu();
+    const out = await tool(name, JSON.parse(json));
+    JSON.stringify(out);
+    costs[label].push(cpu() - start);
+    return out;
+  };
+  const { load, rowsPerCall } = await timed('begin', 'snapshot_begin', {
+    importId, kind: 'followers', capturedAt: '2026-03-01', complete: true, expectedRows: big.urls.length,
+  });
+  for (let at = 0; at < big.urls.length; at += rowsPerCall) {
+    const text = big.urls.slice(at, at + rowsPerCall).map((url, i) => `Sample ${at + i}\t${url}`).join('\n');
+    const args = { importId, load, at, text };
+    const saved = await timed('paste', 'snapshot_paste', args);
+    assert.equal(saved.stored, rowsPerCall);
+    assert.equal((await timed('retry', 'snapshot_paste', args)).repeated, true);
+  }
+  const ready = await timed('finish', 'snapshot_finish', { importId, load });
+  const over: string[] = [];
+  for (const [label, list] of Object.entries(costs)) {
+    t.diagnostic(`${label.padEnd(14)} ${list.length} calls: ${summary(list)}`);
+    over.push(...overBudget(label, list));
+  }
+  judge(t, over);
+  assert.deepEqual([ready.status, ready.received, ready.observed], ['ready', 5000, 5000]);
+});
