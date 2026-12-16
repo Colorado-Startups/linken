@@ -28,7 +28,7 @@ import { levelOf } from '../../src/levels.ts';
 import { loadBegin, loadFinish, loadRows } from '../../src/load.ts';
 import { scoreCandidate, missionTerms } from '../../src/grow.ts';
 import { loadRules } from '../../src/rater.ts';
-import { listSnapshots, snapshotBegin, snapshotFinish, snapshotRows, snapshotStatus } from '../../src/snapshots.ts';
+import { listSnapshots, snapshotBegin, snapshotDiff, snapshotFinish, snapshotRows, snapshotStatus } from '../../src/snapshots.ts';
 import { durableSql, sqlFiles } from '../../src/state.ts';
 import { allyCandidates, appendEvent, readConnections } from '../../src/store.ts';
 import { writeBigExport } from '../big-export.ts';
@@ -259,4 +259,42 @@ test('a 5,000-row snapshot capture takes chunks of 250 rows beside 5,000 stored 
   t.diagnostic(`chunk first five mean ${meanOf(chunks.slice(0, 5)).toFixed(2)} ms, last five mean ${meanOf(chunks.slice(-5)).toFixed(2)} ms`);
   judge(t, over);
   assert.deepEqual([ready.status, ready.received, ready.observed, chunks.length], ['ready', 5000, 5000, 20]);
+});
+
+test('snapshot comparison pages of a 5,000-row pair and of 100,000 duplicate rows each stay within the CPU budget', async (t) => {
+  await loading;
+  const importId = '5c0e1a2b-3d4f-4a6b-8c9d-0e1f2a3b4c5d';
+  const followers = (day: string, rows: { url: string; name?: string }[]) => {
+    const { load } = snapshotBegin(config, { importId, kind: 'followers', capturedAt: day, provenance: { source: 'manual-paste', complete: true }, expectedRows: rows.length });
+    for (let at = 0; at < rows.length; at += 250) snapshotRows(config, { importId, load, at, observations: rows.slice(at, at + 250) });
+    return snapshotFinish(config, { importId, load }).load;
+  };
+  const people = big.urls.map((url, i) => ({ url, name: `Sample ${i}` }));
+  const dups = Array.from({ length: 100_000 }, (_, i) => people[i % 2]);
+  followers('2026-02-01', people);
+  const changed = followers('2026-02-02', people.map((p, i) => (i % 10 === 0 ? { url: p.url } : p)).filter((_, i) => i % 25 !== 1));
+  const heavy = followers('2026-02-03', dups);
+  const same = followers('2026-02-04', dups);
+  const pagesOf = (load: string) => {
+    const costs: number[] = [];
+    for (let cursor: string | undefined; ;) {
+      const start = cpu();
+      const page = snapshotDiff(config, { load, limit: 100, cursor });
+      costs.push(cpu() - start);
+      if (page.nextCursor === null) return costs;
+      cursor = page.nextCursor;
+    }
+  };
+  const runs: [string, number[]][] = [
+    ['5,000-row pair, pages of 100', pagesOf(changed)],
+    ['100,000 duplicates after 5,000', pagesOf(heavy)],
+    ['100,000 duplicates twice', await costsOf(async () => snapshotDiff(config, { load: same }))],
+  ];
+  const over: string[] = [];
+  for (const [label, costs] of runs) {
+    t.diagnostic(`${label.padEnd(32)} ${costs.length} calls: ${summary(costs)}`);
+    over.push(...overBudget(label, costs));
+  }
+  judge(t, over);
+  assert.deepEqual(snapshotDiff(config, { load: same }).scanned, 2);
 });
