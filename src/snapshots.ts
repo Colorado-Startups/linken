@@ -112,8 +112,8 @@ function profileOf(raw: string): string | undefined {
   } catch {
     return undefined;
   }
-  if (slug === undefined || decoded === '.' || decoded === '..' || /[/\\]/.test(decoded) || !PROFILE_PATH.test(parsed.pathname)) return undefined;
-  return `${PROFILE_ORIGIN}${parsed.pathname.toLowerCase()}`;
+  if (slug === undefined || decoded === '.' || decoded === '..' || /[/\\\s\p{Cc}]/u.test(decoded) || !PROFILE_PATH.test(parsed.pathname)) return undefined;
+  return `${PROFILE_ORIGIN}/in/${encodeURIComponent(decoded.toLowerCase()).toLowerCase()}`;
 }
 
 function observationOf(row: unknown, pos: number): Observation {
@@ -157,9 +157,13 @@ function ownedBy(found: Found, importId: string): Found {
   return found;
 }
 
-function captureFor(config: StateConfig, sql: Sql, load: unknown): Found {
-  if (!isLoadId(load)) throw new LinkError('That snapshot load id is not one Linken gives. Use the load from snapshotBegin.');
-  const found = captureOf(config, sql, load);
+function loadOf(v: unknown): string {
+  if (!isLoadId(v)) throw new LinkError('That snapshot load id is not one Linken gives. Use the load from snapshotBegin.');
+  return v;
+}
+
+function captureFor(config: StateConfig, sql: Sql, load: string): Found {
+  const found = captureOf(config, sql, loadOf(load));
   if (found === undefined) throw new LinkError('That snapshot is not recorded here. Begin it first.');
   return found;
 }
@@ -195,8 +199,9 @@ export function snapshotBegin(
 }
 
 export function snapshotRows(config: StateConfig, input: { importId: string; load: string; at: number; observations: unknown[] }) {
-  const { load, at, observations } = isObject(input) ? input : ({} as Record<string, unknown>);
+  const { at, observations } = isObject(input) ? input : ({} as Record<string, unknown>);
   const importId = importIdOf(isObject(input) ? input.importId : undefined);
+  const load = loadOf(isObject(input) ? input.load : undefined);
   if (!isCount(at) || !Array.isArray(observations) || observations.length === 0 || observations.length > SNAPSHOT_CHUNK_MAX) {
     throw new LinkError(`A snapshot chunk starts at row 0 or later and holds 1 to ${SNAPSHOT_CHUNK_MAX} rows.`);
   }
@@ -238,9 +243,10 @@ export function snapshotRows(config: StateConfig, input: { importId: string; loa
 
 export function snapshotFinish(config: StateConfig, input: { importId: string; load: string }): SnapshotSummary {
   const importId = importIdOf(isObject(input) ? input.importId : undefined);
+  const load = loadOf(isObject(input) ? input.load : undefined);
   const sql = stateOf(config).sql;
   return sql.transaction(() => {
-    const { seq, summary } = ownedBy(captureFor(config, sql, input.load), importId);
+    const { seq, summary } = ownedBy(captureFor(config, sql, load), importId);
     if (summary.status === 'ready') return summary;
     if (summary.received !== summary.expectedRows) {
       throw new LinkError(`Snapshot ${summary.load} has ${summary.received} of ${summary.expectedRows} rows. Send the missing chunks, then finish again. Nothing changed.`);
@@ -253,7 +259,8 @@ export function snapshotFinish(config: StateConfig, input: { importId: string; l
 }
 
 export function snapshotStatus(config: StateConfig, input: { load: string }): SnapshotSummary {
-  return captureFor(config, stateOf(config).sql, isObject(input) ? input.load : undefined).summary;
+  const load = loadOf(isObject(input) ? input.load : undefined);
+  return captureFor(config, stateOf(config).sql, load).summary;
 }
 
 export function listSnapshots(config: StateConfig, input: { kind: SnapshotKind; limit?: number; cursor?: string }): { captures: SnapshotSummary[]; nextCursor: string | null } {

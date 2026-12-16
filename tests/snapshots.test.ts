@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { listSnapshots, snapshotBegin, snapshotFinish, snapshotRows, snapshotStatus } from '../src/snapshots.ts';
 import { closeState, durableSql, RECORD_FIX, sqlFiles, StateCorruptError, stateOf, type Sql, type StateConfig } from '../src/state.ts';
 import { appendEvent, writeConnections } from '../src/store.ts';
@@ -182,7 +182,7 @@ test('independent same-time imports never blend: every write needs the begin imp
 
 test('only an exact LinkedIn profile path is a profile: lookalike hosts, dot or encoded dot segments, bad escapes and backslashes are refused', () => {
   const config = durable();
-  const { load } = begin(config, '2026-01-01', 4);
+  const { load } = begin(config, '2026-01-01', 7);
   const on = (path: string) => `https://www.linkedin.com/${path}`;
   const refused = [
     on('in/..'), on('in/.'), on('in/%2e%2e'), on('in/%2E'), on('in/.%2e'), on('in/example-ann/..'), on('in/example-ann/%2e%2e'), on('in/x/../example-ann'),
@@ -190,14 +190,22 @@ test('only an exact LinkedIn profile path is a profile: lookalike hosts, dot or 
     'https://linkedin.com.example.org/in/example-ann', 'https://evil-linkedin.com/in/example-ann', 'https://www.linkedin.com@example.org/in/example-ann',
     'https://user@www.linkedin.com/in/example-ann', 'https://www.linkedin.com:8443/in/example-ann', 'https://linkedin.com./in/example-ann',
     'https://de.linkedin.com/in/example-ann', 'ftp://www.linkedin.com/in/example-ann', 'https://www.linkedin.com/in//example-ann', 'https://www.linkedin.com/company/example-ann',
+    on('in/%20'), ...['%20', '%09', '%00', '%7f', '%C2%85', '%c2%a0', '%e2%80%a8', 'a%0ab'].map((bad) => url(`ann${bad}`)),
   ];
   for (const raw of refused) assert.throws(() => snapshotRows(config, { importId: ID, load, at: 0, observations: [{ url: raw }] }), /Row 0 is not a LinkedIn profile URL/, raw);
   assert.deepEqual(tables(config).rows, []);
+  assert.equal(snapshotStatus(config, { load }).received, 0);
   snapshotRows(config, { importId: ID, load, at: 0, observations: [
-    { url: 'http://LinkedIn.com/IN/Example-Ann//?trk=x#top' }, { url: ` ${url('ann')}/ ` }, { url: url('%C3%A9') }, { url: url('\u00e9') },
+    { url: 'http://LinkedIn.com/IN/Example-Ann//?trk=x#top', name: 'Ann Example' }, { url: ` ${url('ann')}/ ` }, { url: url('%61nn') }, { url: url('%C3%A9') }, { url: url('\u00e9') },
   ] });
-  assert.deepEqual(stateOf(config).sql.all('SELECT url FROM snapshot_rows ORDER BY pos').map((r) => r.url), [url('ann'), url('ann'), url('%c3%a9'), url('%c3%a9')]);
+  assert.deepEqual(stateOf(config).sql.all('SELECT url FROM snapshot_rows ORDER BY pos').map((r) => r.url), [url('ann'), url('ann'), url('ann'), url('%c3%a9'), url('%c3%a9')]);
   assert.equal(snapshotStatus(config, { load }).observed, 2);
+  const held = tables(config);
+  assert.throws(() => snapshotRows(config, { importId: ID, load, at: 5, observations: [{ url: url('bo') }, { url: on('in/%65xample-%41NN'), name: 'Ann Renamed' }] }), /Row 6 conflicts/);
+  assert.throws(() => snapshotRows(config, { importId: ID, load, at: 5, observations: [{ url: url('%C3%89'), name: 'E One' }, { url: url('\u00c9'), name: 'E Two' }] }), /Row 6 conflicts/);
+  assert.deepEqual(tables(config), held);
+  snapshotRows(config, { importId: ID, load, at: 5, observations: [{ url: url('%41nn'), name: 'Ann Example' }, { url: url('bo') }] });
+  assert.equal(snapshotStatus(config, { load }).observed, 3);
 });
 
 test('a lone surrogate in a raw URL or name is refused before any write, the same way on an identical retry', () => {
@@ -327,6 +335,21 @@ test('a malformed or unknown load id and a corrupt stored id are answered with f
   snapshotFinish(config, { importId: ID, load });
   stateOf(config).sql.run('UPDATE snapshot_captures SET id = ? WHERE id = ?', marker, load);
   assert.throws(() => listSnapshots(config, { kind: 'connections' }), (e: Error) => e instanceof StateCorruptError && fixed(`A snapshot record in the Linken app does not hold what Linken wrote. ${RECORD_FIX}`)(e));
+});
+
+test('a malformed load id is refused before any database opens, so a cold or a Linken 1.2 home is left exactly as it was', () => {
+  const [cold, legacy] = [join(tempDir(), 'home'), join(tempDir(), 'home')];
+  mkdirSync(legacy);
+  writeFileSync(join(legacy, 'connections.json'), JSON.stringify([{ first: 'Ann', url: url('ann') }]));
+  for (const config of [{ home: cold }, { home: legacy }]) {
+    for (const load of ['connections@2026-01-01', 'PRIVATE-MARKER', undefined]) {
+      for (const call of [() => snapshotStatus(config, { load } as never), () => snapshotFinish(config, { importId: ID, load } as never), () => snapshotRows(config, { importId: ID, load, at: 0, observations: [{ url: url('ann') }] } as never)]) {
+        assert.throws(call, (e: Error) => e.message === 'That snapshot load id is not one Linken gives. Use the load from snapshotBegin.');
+      }
+    }
+  }
+  assert.equal(existsSync(cold), false);
+  assert.deepEqual(readdirSync(legacy), ['connections.json']);
 });
 
 const counting = () => {
