@@ -484,6 +484,8 @@ test('snapshot: a missing profile URL, a bad name or two names for one profile s
     [csv([row('Ada', 'One', 'https://www.linkedin.com/in/example-ada'), row('Bo', 'Two', '')]), 'profile-url', 1],
     [csv([row('Cy', 'Three', 'https://www.linkedin.com/in/example-cy'), row('D'.repeat(250), 'Four', 'https://www.linkedin.com/in/example-d')]), 'name', 1],
     [csv([row('Grace', 'One', 'https://www.linkedin.com/in/example-grace'), row('Grace', 'Two', 'https://www.linkedin.com/in/example-grace')]), 'name-conflict', 0],
+    [csv([row('Eve', 'Five', 'https://www.linkedin.com/in/example-eve'), row('Fay', 'Six', `http://linkedin.com/in/example-${'a'.repeat(224)}`)]), 'profile-url', 1],
+    [csv([row('Gil', 'Seven', `https://www.linkedin.com/in/example-${'é'.repeat(40)}`)]), 'profile-url', 0],
   ];
   for (const [parsed, skipped, at] of cases) {
     const config = workerConfig();

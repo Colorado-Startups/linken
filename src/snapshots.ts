@@ -137,7 +137,8 @@ function profileOf(raw: string): string | undefined {
     return undefined;
   }
   if (slug === undefined || decoded === '.' || decoded === '..' || /[/\\\s\p{Cc}]/u.test(decoded) || !PROFILE_PATH.test(parsed.pathname)) return undefined;
-  return `${PROFILE_ORIGIN}/in/${encodeURIComponent(decoded.toLowerCase()).toLowerCase()}`;
+  const profile = `${PROFILE_ORIGIN}/in/${encodeURIComponent(decoded.toLowerCase()).toLowerCase()}`;
+  return profile.length > URL_MAX ? undefined : profile;
 }
 
 function observationOf(row: unknown, pos: number): Observation {
