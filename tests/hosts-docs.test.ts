@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 
 const HOSTS_DOC = new URL('../docs/setup-hosts.md', import.meta.url);
 
-test('docs/setup-hosts.md covers all 13+ verified hosts with valid JSON and YAML blocks', () => {
+test('docs/setup-hosts.md covers all 13+ documented hosts with valid JSON and YAML blocks', () => {
   const md = readFileSync(HOSTS_DOC, 'utf8');
   assert.equal(/\bharvey\b/i.test(md), false, 'Linken host docs exclude legal-only Harvey');
   assert.equal(md.includes('\u2014'), false, 'docs/setup-hosts.md must avoid em dashes');

@@ -1,12 +1,17 @@
 # Linken Linux Desktop App (Apache-2.0)
 
-Free open-source Tauri 2 desktop shell for Ubuntu, Debian (`.deb`), and portable Linux (`.AppImage`), providing a self-contained setup and control UI (`desktop-linux/dist/`) and delegating native security boundaries to `character-kit-core`.
+Free open-source Tauri 2 desktop shell for Ubuntu, Debian (`.deb`), and portable Linux (`.AppImage`), providing a self-contained setup and control UI (`desktop-linux/dist/`) and delegating native security boundaries to `character-kit-core`. This page documents source builds only; it does not claim that a Linux binary download is currently attached to a release.
 
-| Artifact | Target | Architecture | Source / Command |
+| Artifact | Target | Architecture | How obtained |
 |---|---|---|---|
-| **AppImage** | Portable x86_64 and arm64 Linux | `x64`, `arm64` | [GitHub Releases](https://github.com/Colorado-Startups/linken/releases) |
-| **Debian Package** | Ubuntu 22.04+ / Debian 12+ | `amd64`, `arm64` | `sudo apt install ./Linken_*.deb` |
+| **AppImage** | Portable x86_64 and arm64 Linux | `x64`, `arm64` | Build from source below; no release binary is claimed here |
+| **Debian Package** | Ubuntu 22.04+ / Debian 12+ | `amd64`, `arm64` | Build from source below; no release binary is claimed here |
 | **Local Tests** | Rust 1.94+ | host | `cargo +1.94.0 test --locked --manifest-path desktop-linux/src-tauri/Cargo.toml` |
+
+| Proof boundary | Meaning |
+|---|---|
+| Post-tag shell evidence `#282` | A Worker health-smoke check, not proof of the full Linux desktop game/HUD flow |
+| Full Linux proof still required | Install, launch, approve or cancel in the UI, play the game/HUD path, update, recover, and remove it as a Linux user would |
 
 ## Architecture
 
@@ -35,7 +40,7 @@ sudo apt-get install -y --no-install-recommends \
 cargo +1.94.0 test --locked --manifest-path desktop-linux/src-tauri/Cargo.toml
 ```
 
-3. Build `.deb` and `.AppImage` bundles:
+3. Build the `.deb` and `.AppImage` targets configured in `desktop-linux/src-tauri/tauri.conf.json`:
 
 ```bash
 cd desktop-linux

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Verified December 2026 AI host catalog and MCP connection recipe builder across 13+ AI platforms.
+// December 2026 AI host catalog and MCP connection recipe builder across 13+ AI platforms. Recipes derive from official host documentation; they are recipe and schema proof, not end-to-end testing on every host.
 // Pure data with zero static or dynamic node:* imports so Cloudflare Workers and browser bundles load it unchanged.
 
 import { AI_CLIENTS, renderClientRecipe, type AiClientEntry } from '@colorado-startups/character-kit/registry';
@@ -105,13 +105,13 @@ function toHostInfo(entry: AiClientEntry): HostInfo {
     supportsRemoteOAuth: entry.transports.includes('streamable-http'),
     supportsStdio: entry.transports.includes('stdio'),
     skillsDiscovery: entry.docUrl,
-    notes: `Verified MCP host doc (${entry.checkedAt})`,
+    notes: `Official MCP host doc, checked ${entry.checkedAt}`,
   };
 }
 
 export const AI_HOSTS: readonly HostInfo[] = KIT_HOSTS.map(toHostInfo);
 
-/** Builds official-doc-verified MCP connection recipes for all 13+ supported hosts. */
+/** Builds MCP connection recipes derived from official host documentation for all 13+ supported hosts. */
 export function buildHostRecipes(mcpUrl?: string): HostRecipe[] {
   const url = normalizeUrl(mcpUrl);
   const safeUrl = inlineUrl(url);

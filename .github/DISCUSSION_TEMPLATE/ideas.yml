@@ -4,7 +4,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        One idea per discussion. A maintainer turns an accepted idea into an issue labeled `idea: accepted`.
+        One idea per discussion. A maintainer turns an accepted idea into a board card with a session mini-plan, never an issue.
   - type: textarea
     id: problem
     attributes:
