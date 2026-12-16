@@ -22,6 +22,23 @@ export interface SnapshotSummary {
   status: 'open' | 'ready';
 }
 
+export interface SnapshotChange {
+  type: 'appeared' | 'not-observed' | 'observation-changed';
+  url: string;
+  before: { name: string | null } | null;
+  after: { name: string | null } | null;
+}
+
+export interface SnapshotDiff {
+  current: SnapshotSummary;
+  previous: SnapshotSummary | null;
+  baseline: boolean;
+  absencesReported: boolean;
+  changes: SnapshotChange[];
+  scanned: number;
+  nextCursor: string | null;
+}
+
 export const SNAPSHOT_CHUNK_MAX = 250;
 export const SNAPSHOT_ROWS_MAX = 100_000;
 const URL_MAX = 256;
@@ -30,6 +47,13 @@ const RAW_NAME_MAX = 800;
 const LOAD_MAX = 64;
 const PAGE_MAX = 100;
 const MAX_BOUND = 100;
+const DIFF_KEYS = 250;
+const CURSOR_MAX = 4096;
+const BAD_CURSOR = 'That snapshot comparison cursor is not one Linken gave for this comparison. Start again without a cursor.';
+const KEYS = `WITH RECURSIVE keys(url) AS (
+  SELECT (SELECT url FROM snapshot_rows WHERE capture = ? AND url > ? ORDER BY url LIMIT 1)
+  UNION ALL SELECT (SELECT url FROM snapshot_rows WHERE capture = ? AND url > keys.url ORDER BY url LIMIT 1) FROM keys WHERE url IS NOT NULL LIMIT ?)
+SELECT url, (SELECT name FROM snapshot_rows WHERE capture = ? AND url = keys.url ORDER BY name DESC LIMIT 1) AS name FROM keys WHERE url IS NOT NULL`;
 const PROFILE_PATH = /^\/in\/([^/\s]+)$/;
 const PROFILE_HOSTS = ['linkedin.com', 'www.linkedin.com'];
 const PROFILE_ORIGIN = 'https://www.linkedin.com';
@@ -278,4 +302,70 @@ export function listSnapshots(config: StateConfig, input: { kind: SnapshotKind; 
     );
   const captures = page.slice(0, limit as number).map((row) => summaryOf(config, row));
   return { captures, nextCursor: page.length > (limit as number) ? captures.at(-1)!.load : null };
+}
+
+const isStoredName = (v: unknown) => v === null || (typeof v === 'string' && v !== '' && v.length <= NAME_MAX && v.isWellFormed() && v.trim().replace(/\s+/g, ' ') === v);
+
+function keysOf(config: StateConfig, sql: Sql, side: { seq: number; id: string }, after: string): { keys: Map<string, string | null>; full: boolean; last: string | undefined } {
+  const rows = sql.all<Observation>(KEYS, side.seq, after, side.seq, DIFF_KEYS, side.seq);
+  if (rows.some((r) => typeof r.url !== 'string' || profileOf(r.url) !== r.url || !isStoredName(r.name))) throw corrupt(config, side.id);
+  return { keys: new Map(rows.map((r) => [r.url, r.name])), full: rows.length === DIFF_KEYS, last: rows.at(-1)?.url };
+}
+
+function cursorOf(load: string, raw: unknown): { previous: string; after: string } | undefined {
+  if (raw === undefined) return undefined;
+  if (typeof raw !== 'string' || raw.length > CURSOR_MAX) throw new LinkError(BAD_CURSOR);
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    throw new LinkError(BAD_CURSOR);
+  }
+  if (!isObject(value) || Object.keys(value).sort().join() !== 'after,load,previous,v' || value.v !== 1 || value.load !== load) throw new LinkError(BAD_CURSOR);
+  const { previous, after } = value;
+  const kind = load.slice(0, load.indexOf('@') + 1);
+  if (!isLoadId(previous) || !previous.startsWith(kind) || previous.slice(kind.length) >= load.slice(kind.length) || typeof after !== 'string' || profileOf(after) !== after) {
+    throw new LinkError(BAD_CURSOR);
+  }
+  return { previous, after };
+}
+
+export function snapshotDiff(config: StateConfig, input: { load: string; limit?: number; cursor?: string }): SnapshotDiff {
+  const load = loadOf(isObject(input) ? input.load : undefined);
+  const limit = isObject(input) && input.limit !== undefined ? input.limit : 50;
+  if (!Number.isSafeInteger(limit) || (limit as number) < 1 || (limit as number) > PAGE_MAX) throw new LinkError(`A snapshot comparison limit is an integer from 1 to ${PAGE_MAX}.`);
+  const from = cursorOf(load, isObject(input) ? input.cursor : undefined);
+  const sql = stateOf(config).sql;
+  return sql.transaction(() => {
+    const { seq, summary: current } = captureFor(config, sql, load);
+    if (current.status !== 'ready') throw new LinkError(`Snapshot ${current.load} is still open. Finish it before comparing.`);
+    const prior = sql.all<Row>(
+      `SELECT ${COLUMNS} FROM snapshot_captures WHERE kind = ? AND status = 'ready' AND (captured_at, id) < (?, ?) ORDER BY captured_at DESC, id DESC LIMIT 1`,
+      current.kind, current.capturedAt, current.load,
+    )[0];
+    if (from !== undefined && from.previous !== prior?.id) throw new LinkError('The capture before this one changed since the first page. Start the comparison again without a cursor.');
+    if (prior === undefined) return { current, previous: null, baseline: true, absencesReported: false, changes: [], scanned: 0, nextCursor: null };
+    const previous = summaryOf(config, prior);
+    const absencesReported = current.provenance.complete && previous.provenance.complete;
+    const now = keysOf(config, sql, { seq, id: current.load }, from?.after ?? '');
+    const was = keysOf(config, sql, { seq: prior.seq, id: previous.load }, from?.after ?? '');
+    const bound = [now, was].filter((side) => side.full).map((side) => side.last!).sort()[0];
+    const ordered = [...new Set([...now.keys.keys(), ...was.keys.keys()])].filter((key) => bound === undefined || key <= bound).sort();
+    const union = ordered.slice(0, DIFF_KEYS);
+    const changes: SnapshotChange[] = [];
+    let scanned = 0;
+    for (const url of union) {
+      if (changes.length >= (limit as number)) break;
+      scanned += 1;
+      const after = now.keys.has(url) ? { name: now.keys.get(url)! } : null;
+      const before = was.keys.has(url) ? { name: was.keys.get(url)! } : null;
+      if (before === null) changes.push({ type: 'appeared', url, before, after });
+      else if (after === null) {
+        if (absencesReported) changes.push({ type: 'not-observed', url, before, after });
+      } else if (before.name !== after.name) changes.push({ type: 'observation-changed', url, before, after });
+    }
+    const more = scanned < ordered.length || bound !== undefined;
+    const nextCursor = more ? JSON.stringify({ v: 1, load, previous: previous.load, after: union[scanned - 1] }) : null;
+    return { current, previous, baseline: false, absencesReported, changes, scanned, nextCursor };
+  });
 }

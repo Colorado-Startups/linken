@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { listSnapshots, snapshotBegin, snapshotFinish, snapshotRows, snapshotStatus } from '../src/snapshots.ts';
+import { listSnapshots, snapshotBegin, snapshotDiff, snapshotFinish, snapshotRows, snapshotStatus, type SnapshotChange } from '../src/snapshots.ts';
 import { closeState, durableSql, RECORD_FIX, sqlFiles, StateCorruptError, stateOf, type Sql, type StateConfig } from '../src/state.ts';
 import { appendEvent, writeConnections } from '../src/store.ts';
 import { fakeDurableStorage } from './fake-durable.ts';
@@ -352,12 +352,137 @@ test('a malformed load id is refused before any database opens, so a cold or a L
   assert.deepEqual(readdirSync(legacy), ['connections.json']);
 });
 
+const capture = (config: StateConfig, day: string, rows: { url: string; name?: string }[], { kind = 'connections', complete = true } = {}) => {
+  const provenance = { source: kind === 'followers' ? 'manual-paste' : 'connections-export', complete };
+  const { load } = snapshotBegin(config, { importId: ID, kind, capturedAt: day, provenance, expectedRows: rows.length } as never);
+  for (let at = 0; at < rows.length; at += 250) snapshotRows(config, { importId: ID, load, at, observations: rows.slice(at, at + 250) });
+  return snapshotFinish(config, { importId: ID, load }).load;
+};
+const named = (name: string | null) => ({ name });
+const held = (config: StateConfig) => ({ ...tables(config), ...Object.fromEntries(['connections', 'events', 'docs'].map((t) => [t, stateOf(config).sql.all(`SELECT * FROM ${t}`)])) });
+
+for (const [store, make] of STORES) {
+  test(`${store}: the first ready capture is a baseline, then neutral changes by profile, with marks and captures untouched`, () => {
+    const config = { ...liveConfig(), ...make() };
+    writeConnections(config, [{
+      first: 'Ann', last: 'Example', url: url('ann'), email: '', company: 'Example Co', position: 'Engineer', connected: '2020-01-01',
+      sent: 0, received: 0, started: false, endorsed: false, invited: false, pitchFirst: false, keep: false,
+      mark: 'keep', tier: 'KEEP', reason: 'override', state: 'skipped', note: 'Fictional note',
+    }]);
+    const first = capture(config, '2026-01-01', [{ url: url('ann'), name: 'Ann' }, { url: url('bo') }, { url: url('cy'), name: 'Cy' }, { url: url('dee'), name: 'Dee' }]);
+    const second = capture(config, '2026-01-02', [{ url: url('ann'), name: 'Ann' }, { url: url('bo'), name: 'Bo' }, { url: url('cy') }, { url: url('ee'), name: 'Ee' }]);
+    const before = held(config);
+    assert.deepEqual(snapshotDiff(config, { load: first }), {
+      current: snapshotStatus(config, { load: first }), previous: null, baseline: true, absencesReported: false, changes: [], scanned: 0, nextCursor: null,
+    });
+    assert.deepEqual(snapshotDiff(config, { load: second }), {
+      current: snapshotStatus(config, { load: second }), previous: snapshotStatus(config, { load: first }), baseline: false, absencesReported: true, scanned: 5, nextCursor: null,
+      changes: [
+        { type: 'observation-changed', url: url('bo'), before: named(null), after: named('Bo') },
+        { type: 'observation-changed', url: url('cy'), before: named('Cy'), after: named(null) },
+        { type: 'not-observed', url: url('dee'), before: named('Dee'), after: null },
+        { type: 'appeared', url: url('ee'), before: null, after: named('Ee') },
+      ],
+    });
+    assert.deepEqual(held(config), before);
+  });
+}
+
+test('incomplete or open captures never invent losses, kinds stay independent, and aliases merge with the known name winning', () => {
+  const config = durable();
+  const base = capture(config, '2026-01-01', [{ url: url('ann'), name: 'Ann' }, { url: url('bo'), name: 'Bo' }]);
+  capture(config, '2026-01-02', [{ url: url('zed'), name: 'Zed' }], { kind: 'followers' });
+  begin(config, '2026-01-03', 1);
+  const partial = capture(config, '2026-01-04', [{ url: url('%61nn') }, { url: url('ann'), name: 'Ann' }, { url: url('ann') }, { url: url('cy') }], { complete: false });
+  const full = capture(config, '2026-01-05', [{ url: url('cy') }]);
+  const later = snapshotDiff(config, { load: partial });
+  assert.deepEqual([later.previous?.load, later.absencesReported, later.scanned], [base, false, 3]);
+  assert.deepEqual(later.changes, [{ type: 'appeared', url: url('cy'), before: null, after: named(null) }]);
+  assert.deepEqual(snapshotDiff(config, { load: full }).changes, [], 'an incomplete earlier capture cannot prove ann left');
+  assert.equal(snapshotDiff(config, { load: full }).absencesReported, false);
+  const zed = snapshotDiff(config, { load: 'followers@2026-01-02T00:00:00.000Z' });
+  assert.deepEqual([zed.baseline, zed.previous], [true, null]);
+  assert.throws(() => snapshotDiff(config, { load: 'connections@2026-01-03T00:00:00.000Z' }), /still open\. Finish it before comparing/);
+});
+
+const BAD_CURSOR = 'That snapshot comparison cursor is not one Linken gave for this comparison. Start again without a cursor.';
+
+test('tiny pages and empty continuations walk every key once, replay exactly, and stay bound to their pair', () => {
+  const config = durable();
+  const rows = people(0, 600);
+  const a = capture(config, '2026-01-01', rows);
+  const b = capture(config, '2026-01-03', [...rows.map((r, i) => (i === 10 ? { ...r, name: 'Renamed' } : r)).filter((_, i) => i !== 300), { url: url('zz') }]);
+  const pages: ReturnType<typeof snapshotDiff>[] = [];
+  for (let cursor: string | undefined; ;) {
+    const page = snapshotDiff(config, { load: b, limit: 1, cursor });
+    assert.deepEqual(snapshotDiff(config, { load: b, limit: 1, cursor }), page, 'a retry replays exactly');
+    pages.push(page);
+    if (page.nextCursor === null) break;
+    cursor = page.nextCursor;
+  }
+  assert.deepEqual(pages.flatMap((p) => p.changes), [
+    { type: 'observation-changed', url: url(10), before: named('Person 10'), after: named('Renamed') },
+    { type: 'not-observed', url: url(300), before: named('Person 300'), after: null },
+    { type: 'appeared', url: url('zz'), before: null, after: named(null) },
+  ] satisfies SnapshotChange[]);
+  assert.equal(pages.reduce((n, p) => n + p.scanned, 0), 601);
+  assert.ok(pages.every((p) => p.changes.length <= 1 && p.scanned <= 250 && p.previous?.load === a));
+  assert.ok(pages.some((p) => p.changes.length === 0 && p.nextCursor !== null), 'an unchanged run still moves on');
+
+  const resume = pages[1].nextCursor!;
+  capture(config, '2026-01-04', [{ url: url('new') }]);
+  capture(config, '2025-12-31', [{ url: url('old') }]);
+  capture(config, '2026-01-02', [{ url: url('zed') }], { kind: 'followers' });
+  assert.deepEqual(snapshotDiff(config, { load: b, limit: 1, cursor: resume }), pages[2], 'a newer capture, an older one outside the pair, or another kind leaves the pair alone');
+  assert.throws(() => snapshotDiff(config, { load: 'connections@2026-01-04T00:00:00.000Z', cursor: resume }), (e: Error) => e.message === BAD_CURSOR);
+  capture(config, '2026-01-02', [{ url: url('late') }]);
+  assert.throws(() => snapshotDiff(config, { load: b, limit: 1, cursor: resume }), (e: Error) => e.message === 'The capture before this one changed since the first page. Start the comparison again without a cursor.');
+  assert.equal(snapshotDiff(config, { load: b }).previous?.load, 'connections@2026-01-02T00:00:00.000Z');
+});
+
+test('a malformed, cross-kind or foreign comparison cursor is refused in fixed words before any database opens', () => {
+  const cold = join(tempDir(), 'home');
+  const load = 'connections@2026-01-03T00:00:00.000Z';
+  const cursor = (fields: Record<string, unknown>) => JSON.stringify({ v: 1, load, previous: 'connections@2026-01-01T00:00:00.000Z', after: url('ann'), ...fields });
+  const bad = [
+    'PRIVATE-MARKER', '{', '7', 'null', '[]', cursor({ v: 2 }), cursor({ extra: 1 }), cursor({ load: 'connections@2026-01-04T00:00:00.000Z' }),
+    cursor({ previous: 'followers@2026-01-01T00:00:00.000Z' }), cursor({ previous: load }), cursor({ previous: 'connections@2026-01-05T00:00:00.000Z' }),
+    cursor({ after: 'PRIVATE-MARKER' }), cursor({ after: url('Ann') }), cursor({ after: 7 }), cursor({ after: url(`a${'b'.repeat(5000)}`) }), 7,
+  ];
+  for (const c of bad) {
+    assert.throws(() => snapshotDiff({ home: cold }, { load, cursor: c } as never), (e: Error) => e.message === BAD_CURSOR && !e.message.includes('PRIVATE'), String(c).slice(0, 60));
+  }
+  for (const limit of [0, 101, 1.5, '5']) assert.throws(() => snapshotDiff({ home: cold }, { load, limit } as never), /comparison limit is an integer from 1 to 100/);
+  assert.throws(() => snapshotDiff({ home: cold }, { load: 'PRIVATE-MARKER' }), (e: Error) => !e.message.includes('PRIVATE') && /not one Linken gives/.test(e.message));
+  assert.equal(existsSync(cold), false);
+});
+
+test('a corrupt profile, name or record in either compared capture fails closed in fixed words and changes nothing', () => {
+  const config = durable();
+  const { sql } = stateOf(config);
+  const a = capture(config, '2026-01-01', [{ url: url('ann'), name: 'Ann' }]);
+  const b = capture(config, '2026-01-02', [{ url: url('ann'), name: 'Ann' }]);
+  const fixed = (load: string) => (e: Error) => e instanceof StateCorruptError && e.message === `The snapshot "${load}" record in the Linken app does not hold what Linken wrote. ${RECORD_FIX}`;
+  const rows = 'UPDATE snapshot_rows SET url = ?, name = ? WHERE capture = (SELECT seq FROM snapshot_captures WHERE id = ?)';
+  for (const [bad, name] of [['PRIVATE-MARKER', 'Ann'], [url('Ann'), 'Ann'], [url('%61nn'), 'Ann'], [url('ann'), ' PRIVATE-MARKER '], [url('ann'), ''], [url('ann'), 'A  B'], [url('ann'), 'P'.repeat(201)]]) {
+    for (const load of [a, b]) {
+      sql.run(rows, bad, name, load);
+      const broken = held(config);
+      assert.throws(() => snapshotDiff(config, { load: b }), fixed(load), `${bad} ${name}`);
+      assert.deepEqual(held(config), broken);
+      sql.run(rows, url('ann'), 'Ann', load);
+    }
+  }
+  sql.run('UPDATE snapshot_captures SET complete = 7 WHERE id = ?', a);
+  assert.throws(() => snapshotDiff(config, { load: b }), fixed(a));
+});
+
 const counting = () => {
   const inner = durableSql(fakeDurableStorage());
   const seen = { statements: 0, plans: [] as string[] };
   const watch = (query: string, params: (string | number | null)[]) => {
     seen.statements += 1;
-    if (/^\s*(SELECT|UPDATE)/i.test(query) && query.includes('snapshot_')) seen.plans.push(...inner.all<{ detail: string }>(`EXPLAIN QUERY PLAN ${query}`, ...params).map((r) => r.detail));
+    if (/^\s*(SELECT|UPDATE|WITH)/i.test(query) && query.includes('snapshot_')) seen.plans.push(...inner.all<{ detail: string }>(`EXPLAIN QUERY PLAN ${query}`, ...params).map((r) => r.detail));
   };
   const sql: Sql = {
     all: (query, ...params) => (watch(query, params), inner.all(query, ...params)),
@@ -404,6 +529,27 @@ test('at 5,000 rows every chunk, retry, finish and list runs the same few indexe
   assert.ok(retry <= 3 && finish <= 4 && list <= 2, `retry ${retry}, finish ${finish}, list ${list}`);
   assert.deepEqual(seen.plans.filter((p) => /^SCAN snapshot_|TEMP B-TREE/.test(p)), [], 'no snapshot query scans a table or sorts');
   assert.equal(listSnapshots(config, { kind: 'connections', limit: 1 }).captures[0].observed, 5000);
+});
+
+test('every comparison page runs four indexed statements and never walks duplicate rows, however many there are', () => {
+  const { seen, config } = counting();
+  const dups = Array.from({ length: 3000 }, (_, i) => ({ url: url(i % 2 ? 'ann' : 'bo') }));
+  capture(config, '2026-01-01', people(0, 600));
+  const b = capture(config, '2026-01-02', dups);
+  const c = capture(config, '2026-01-03', dups);
+  seen.plans.length = 0;
+  const [start, pages] = [seen.statements, [] as ReturnType<typeof snapshotDiff>[]];
+  for (let cursor: string | undefined; ;) {
+    pages.push(snapshotDiff(config, { load: b, limit: 100, cursor }));
+    if (pages.at(-1)!.nextCursor === null) break;
+    cursor = pages.at(-1)!.nextCursor!;
+  }
+  assert.equal(pages.flatMap((p) => p.changes).filter((x) => x.type === 'not-observed').length, 600);
+  assert.ok(seen.statements - start <= 4 * pages.length, `${seen.statements - start} statements for ${pages.length} pages`);
+  assert.deepEqual(seen.plans.filter((p) => /^SCAN snapshot_|TEMP B-TREE/.test(p)), [], 'no comparison query scans snapshot rows or sorts');
+  assert.ok(seen.plans.some((p) => /SEARCH snapshot_rows USING COVERING INDEX snapshot_rows_url/.test(p)));
+  const same = snapshotDiff(config, { load: c });
+  assert.deepEqual([same.changes, same.scanned, same.nextCursor], [[], 2, null]);
 });
 
 test('the snapshot core has no static Node-only import', () => {
