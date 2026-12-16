@@ -11,6 +11,7 @@ import { archiveLoad } from '../src/archive.ts';
 import type { Config } from '../src/core.ts';
 import { parseExport, readsFile, type Parsed, type Thread } from '../src/export.ts';
 import { loadBegin, loadFinish, loadParsed, loadRows, loadStatus, type Finished, type Saved } from '../src/load.ts';
+import * as loadModule from '../src/load.ts';
 import { loadKeep, loadRules } from '../src/rater.ts';
 import { listSnapshots, snapshotBegin, snapshotDiff, type SnapshotSummary } from '../src/snapshots.ts';
 import { durableSql, filesOf, metaOf, readDoc, setMeta, sqlFiles, stateOf, StateCorruptError, writeDoc } from '../src/state.ts';
@@ -379,6 +380,9 @@ test('snapshot: a chunked load with explicit capture metadata turns ready only w
   t.mock.timers.enable({ apis: ['Date'], now: NOW.getTime() });
   const config = workerConfig(200);
   const { parsed } = exportOf(300);
+  const capabilities = Reflect.get(loadModule, 'LOAD_CAPABILITIES');
+  assert.equal(capabilities?.snapshotCapture, true, 'a namespace import discovers capture support before using it');
+  assert.ok(Object.isFrozen(capabilities), 'no caller can change what this core advertises');
   const load = beginCapture(config, parsed, CAPTURE);
   for (const c of allChunks(parsed, 100)) loadRows(config, { load, ...c });
   let answer: Saved | Finished;
