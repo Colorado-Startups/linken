@@ -210,7 +210,7 @@ test('tools/build-npm.ts output runs cleanly inside a simulated node_modules dir
     await gotTwo;
     child.stdin.end();
     assert.equal(await done, 0);
-    assert.equal((responses[1] as { result: { tools: unknown[] } }).result.tools.length, 38);
+    assert.equal((responses[1] as { result: { tools: unknown[] } }).result.tools.length, 41);
   } finally {
     rmSync(simRoot, { recursive: true, force: true });
   }

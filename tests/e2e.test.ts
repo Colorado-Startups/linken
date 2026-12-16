@@ -72,7 +72,7 @@ before(async () => {
   ledger = ledgerLines({ home: join(dir, 'home') }).map((line) => JSON.parse(line));
 }, { timeout: 20_000 });
 
-test('over stdio the server answers initialize, then tools/list returns exactly the seventeen tools', () => {
+test('over stdio the server answers initialize, then tools/list returns all forty-one tools', () => {
   assert.equal(initialize.result.protocolVersion, '2025-11-25');
   assert.equal(initialize.result.serverInfo.name, 'linken');
   assert.match(initialize.result.instructions, /Call linken_status first/);
@@ -86,7 +86,7 @@ test('over stdio the server answers initialize, then tools/list returns exactly 
       { name: 'post_publish', annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true } },
     ],
   );
-  assert.equal(tools.result.tools.length, 38);
+  assert.equal(tools.result.tools.length, 41);
 });
 
 test('a text post: two specs reach the helper, one ledger line, and every stdout line is JSON-RPC', () => {

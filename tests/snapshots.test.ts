@@ -227,6 +227,17 @@ test('a lone surrogate in a raw URL or name is refused before any write, the sam
   assert.equal(snapshotRows(config, { importId: ID, load, at: 0, observations: emoji }).repeated, true);
 });
 
+test('a raw URL within 256 characters whose canonical form is longer is refused before any row is stored', () => {
+  const config = durable();
+  const { load } = begin(config, '2026-01-01', 2);
+  for (const raw of [`http://linkedin.com/in/example-${'a'.repeat(224)}`, `https://www.linkedin.com/in/example-${'é'.repeat(40)}`]) {
+    assert.ok(raw.length <= 256, 'the raw URL fits');
+    assert.throws(() => snapshotRows(config, { importId: ID, load, at: 0, observations: [{ url: url('bo') }, { url: raw }] }), { message: 'Row 1 is not a LinkedIn profile URL.' });
+  }
+  assert.deepEqual(tables(config).rows, []);
+  assert.equal(snapshotStatus(config, { load }).received, 0);
+});
+
 test('a write that fails mid-chunk lands none of the chunk', () => {
   const inner = durableSql(fakeDurableStorage());
   const failing: Sql = { ...inner, run: (query, ...params) => (query.startsWith('UPDATE snapshot_captures') ? (() => { throw new Error('stopped by the test'); })() : inner.run(query, ...params)) };

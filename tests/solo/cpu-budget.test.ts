@@ -191,7 +191,7 @@ test(`a rules change rebuilds levels and matches ${ROWS_PER_CALL} rows a call, w
   assert.equal(readConnections(config).length, 5000);
 });
 
-test(`a new export loads in chunks of ${ROWS_PER_CALL / 2} rows as the app sends them, each within the CPU budget`, async (t) => {
+for (const capture of [false, true]) test(`a new export loads in chunks of ${ROWS_PER_CALL / 2} rows ${capture ? 'with' : 'without'} snapshot capture, each within the CPU budget`, async (t) => {
   await loading;
   // The app parses the export on the device. Each call here starts from its JSON request body, as the Worker's does.
   const parsed = parseExport(new Map(readdirSync(big.dir).filter((n) => readsFile(n.toLowerCase())).map((n) => [n.toLowerCase(), readFileSync(join(big.dir, n), 'utf8')])));
@@ -204,7 +204,10 @@ test(`a new export loads in chunks of ${ROWS_PER_CALL / 2} rows as the app sends
     costs[label].push(cpu() - start);
     return out;
   };
-  const { load, rows_per_call: size } = timed('begin', { people: parsed.people.length, threads: parsed.threads.length, has: parsed.has }, (input) => loadBegin(config, env, input));
+  const { load, rows_per_call: size } = timed('begin', {
+    people: parsed.people.length, threads: parsed.threads.length, has: parsed.has,
+    ...(capture ? { snapshot: { capturedAt: now.toISOString(), complete: true } } : {}),
+  }, (input) => loadBegin(config, env, input));
   assert.equal(size, ROWS_PER_CALL / 2);
   for (const [kind, rows] of [['people', parsed.people], ['threads', parsed.threads]] as const) {
     for (let at = 0; at < rows.length; at += size!) timed(`${kind} chunk`, { load, kind, at, rows: rows.slice(at, at + size!) }, (input) => loadRows(config, input));
@@ -220,6 +223,11 @@ test(`a new export loads in chunks of ${ROWS_PER_CALL / 2} rows as the app sends
   }
   judge(t, over);
   assert.equal(saved.connections, 5000);
+  if (capture) {
+    assert.ok(saved.snapshot && 'status' in saved.snapshot);
+    assert.equal(saved.snapshot.status, 'ready');
+    assert.equal(saved.snapshot.observed, 5000);
+  }
   const kept = readConnections(config).filter((c) => big.urls.slice(10, 13).includes(c.url));
   assert.deepEqual(kept.map((c) => [c.mark, c.tier]), [['keep', 'KEEP'], ['keep', 'KEEP'], ['keep', 'KEEP']]);
   assert.equal((await tool('connections_summary')).capacity.active > 0, true);
