@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { LinkError } from './errors.ts';
-import { RECORD_FIX, stateOf, StateCorruptError, storeWhere, type Sql, type StateConfig } from './state.ts';
+import { metaOf, RECORD_FIX, SAVING, setMeta, stateOf, StateCorruptError, storeWhere, type Sql, type StateConfig } from './state.ts';
 
 export type SnapshotKind = 'connections' | 'followers';
 export type SnapshotSource = 'connections-export' | 'manual-paste';
@@ -38,6 +38,37 @@ export interface SnapshotDiff {
   nextCursor: string | null;
 }
 
+export type SnapshotRecoveryAge = 'fresh' | 'stale' | 'unknown';
+
+export interface SnapshotRecoveryMetadata {
+  generation: number;
+  revision: number;
+  lastActualProgressHostTime: string;
+  receivedAtRevision: number;
+}
+
+export interface SnapshotRecoveryInput {
+  kind: SnapshotKind;
+  limit?: number;
+  cursor?: string;
+}
+
+export interface SnapshotRecoveryCapture {
+  load: string;
+  source: SnapshotSource;
+  phase: 'open';
+  counts: { expectedRows: number; received: number; observed: number };
+  age: SnapshotRecoveryAge;
+  recovery: SnapshotRecoveryMetadata | null;
+}
+
+export interface SnapshotRecoveryInspection {
+  kind: SnapshotKind;
+  captures: SnapshotRecoveryCapture[];
+  nextCursor: string | null;
+  exportMarkers: { loadOpen: boolean; loadSaving: boolean };
+}
+
 export const SNAPSHOT_CHUNK_MAX = 250;
 export const SNAPSHOT_ROWS_MAX = 100_000;
 const URL_MAX = 256;
@@ -49,6 +80,11 @@ const MAX_BOUND = 100;
 const DIFF_KEYS = 250;
 const CURSOR_MAX = 4096;
 const PASTE_MAX = 131_072;
+const RECOVERY_STALE_MS = 24 * 60 * 60 * 1000;
+const LOAD_OPEN = 'load_open';
+const RECOVERY_KEY = 'snapshot_recovery_';
+const RECOVERY_GENERATION = 'snapshot_recovery_generation';
+const RECOVERY_VALUE_MAX = 128;
 const BAD_CURSOR = 'That snapshot comparison cursor is not one Linken gave for this comparison. Start again without a cursor.';
 const keysQuery = (after: boolean) => `WITH RECURSIVE keys(url) AS (
   SELECT (SELECT url FROM snapshot_rows WHERE capture = ?${after ? ' AND url > ?' : ''} ORDER BY url LIMIT 1)
@@ -111,6 +147,50 @@ const isCanonicalTime = (value: unknown) => {
     return false;
   }
 };
+
+const recoveryKey = (load: string) => `${RECOVERY_KEY}${load}`;
+const recoveryValueOf = (sql: Sql, key: string) =>
+  sql.all<{ value: string }>('SELECT value FROM meta WHERE key = ? AND length(value) <= ?', key, RECOVERY_VALUE_MAX)[0]?.value;
+const packRecovery = ({ generation, revision, lastActualProgressHostTime, receivedAtRevision }: SnapshotRecoveryMetadata) =>
+  JSON.stringify({ v: 1, g: generation, r: revision, t: lastActualProgressHostTime, n: receivedAtRevision });
+
+function storedRecoveryOf(raw: string | undefined): SnapshotRecoveryMetadata | null {
+  if (raw === undefined) return null;
+  try {
+    const value: unknown = JSON.parse(raw);
+    if (!isObject(value) || Object.keys(value).sort().join() !== 'g,n,r,t,v') return null;
+    const { g, r, t, n } = value;
+    if (value.v !== 1 || typeof g !== 'number' || !Number.isSafeInteger(g) || g < 1 || !isCount(r) || r > SNAPSHOT_ROWS_MAX || typeof t !== 'string' || !isCanonicalTime(t) || !isCount(n) || n > SNAPSHOT_ROWS_MAX) return null;
+    return { generation: g, revision: r, lastActualProgressHostTime: t, receivedAtRevision: n };
+  } catch {
+    return null;
+  }
+}
+
+function beginRecovery(config: StateConfig, sql: Sql, load: string): void {
+  const bad = () => new StateCorruptError(`The snapshot recovery generation record in ${storeWhere(config)}`, RECORD_FIX, 'does not hold what Linken wrote');
+  const raw = metaOf(sql, RECOVERY_GENERATION);
+  const before = raw === undefined ? 0 : Number(raw);
+  if (!Number.isSafeInteger(before) || before < 0 || (raw !== undefined && String(before) !== raw)) throw bad();
+  const generation = before + 1;
+  if (!Number.isSafeInteger(generation)) throw bad();
+  setMeta(sql, RECOVERY_GENERATION, String(generation));
+  setMeta(sql, recoveryKey(load), packRecovery({ generation, revision: 0, lastActualProgressHostTime: new Date().toISOString(), receivedAtRevision: 0 }));
+}
+
+function advanceRecovery(sql: Sql, summary: SnapshotSummary, received: number): void {
+  if (summary.provenance.source !== 'manual-paste') return;
+  const key = recoveryKey(summary.load);
+  const before = storedRecoveryOf(recoveryValueOf(sql, key));
+  if (before === null || before.receivedAtRevision !== summary.received) return;
+  const now = new Date().toISOString();
+  setMeta(sql, key, packRecovery({
+    generation: before.generation,
+    revision: before.revision + 1,
+    lastActualProgressHostTime: now,
+    receivedAtRevision: received,
+  }));
+}
 
 function isLoadId(v: unknown): v is string {
   if (typeof v !== 'string' || v.length > LOAD_MAX) return false;
@@ -236,6 +316,7 @@ function beginIn(config: StateConfig, sql: Sql, { importId, kind, at, source, co
   const found = captureOf(config, sql, id);
   if (found === undefined) {
     sql.run(`INSERT INTO snapshot_captures (${COLUMNS}) VALUES (NULL, ?, ?, ?, ?, ?, ?, ?, 0, 0, 'open')`, id, importId, kind, at, source, complete ? 1 : 0, expectedRows);
+    if (source === 'manual-paste') beginRecovery(config, sql, id);
     return captureFor(config, sql, id).summary;
   }
   const was = found.summary;
@@ -293,8 +374,10 @@ function rowsIn(config: StateConfig, sql: Sql, { importId, load, at, rows, names
     sql.run(`INSERT INTO snapshot_rows (capture, pos, url, name) VALUES ${part.map(() => '(?, ?, ?, ?)').join(', ')}`, ...part.flatMap((r, j) => [seq, at + i + j, r.url, r.name]));
   }
   const fresh = [...names.keys()].filter((url) => !known.has(url)).length;
+  const received = summary.received + rows.length;
+  advanceRecovery(sql, summary, received);
   sql.run('UPDATE snapshot_captures SET received = received + ?, observed = observed + ? WHERE seq = ?', rows.length, fresh, seq);
-  return result(rows.length, summary.received + rows.length);
+  return result(rows.length, received);
 }
 
 export function snapshotRows(config: StateConfig, input: RowsInput) {
@@ -394,6 +477,49 @@ export function listSnapshots(config: StateConfig, input: { kind: SnapshotKind; 
     );
   const captures = page.slice(0, limit as number).map((row) => summaryOf(config, row));
   return { captures, nextCursor: page.length > (limit as number) ? captures.at(-1)!.load : null };
+}
+
+const recoveryAge = (recovery: SnapshotRecoveryMetadata, now: number): SnapshotRecoveryAge => {
+  const elapsed = now - Date.parse(recovery.lastActualProgressHostTime);
+  if (elapsed < 0) return 'unknown';
+  return elapsed >= RECOVERY_STALE_MS ? 'stale' : 'fresh';
+};
+
+function recoveryCaptureOf(config: StateConfig, sql: Sql, row: Row, now: number): SnapshotRecoveryCapture {
+  const summary = summaryOf(config, row);
+  let recovery: SnapshotRecoveryMetadata | null = null;
+  if (summary.provenance.source === 'manual-paste') {
+    const stored = storedRecoveryOf(recoveryValueOf(sql, recoveryKey(row.id)));
+    if (stored !== null && stored.receivedAtRevision === summary.received) recovery = stored;
+  }
+  return {
+    load: summary.load,
+    source: summary.provenance.source,
+    phase: 'open',
+    counts: { expectedRows: summary.expectedRows, received: summary.received, observed: summary.observed },
+    age: recovery === null ? 'unknown' : recoveryAge(recovery, now),
+    recovery,
+  };
+}
+
+export function inspectSnapshotRecovery(config: StateConfig, input: SnapshotRecoveryInput): SnapshotRecoveryInspection {
+  const { kind, limit = 20, cursor } = isObject(input) ? input : ({} as Record<string, unknown>);
+  if (!isKind(kind)) throw new LinkError('A snapshot kind is connections or followers.');
+  if (!Number.isSafeInteger(limit) || (limit as number) < 1 || (limit as number) > PAGE_MAX) throw new LinkError(`A snapshot recovery inspection limit is an integer from 1 to ${PAGE_MAX}.`);
+  const after = isLoadId(cursor) && cursor.startsWith(`${kind}@`) ? cursor.slice(kind.length + 1) : undefined;
+  if (cursor !== undefined && after === undefined) throw new LinkError('A snapshot recovery inspection cursor is the nextCursor of an earlier page of the same kind.');
+  const sql = stateOf(config).sql;
+  const present = (key: string) => sql.all('SELECT 1 FROM meta WHERE key = ?', key).length > 0;
+  const exportMarkers = { loadOpen: present(LOAD_OPEN), loadSaving: present(SAVING) };
+  const page = after === undefined
+    ? sql.all<Row>(`SELECT ${COLUMNS} FROM snapshot_captures WHERE kind = ? AND status = 'open' ORDER BY captured_at, id LIMIT ?`, kind, (limit as number) + 1)
+    : sql.all<Row>(
+      `SELECT ${COLUMNS} FROM snapshot_captures WHERE kind = ? AND status = 'open' AND (captured_at, id) > (?, ?) ORDER BY captured_at, id LIMIT ?`,
+      kind, after, cursor as string, (limit as number) + 1,
+    );
+  const now = new Date().getTime();
+  const captures = page.slice(0, limit as number).map((row) => recoveryCaptureOf(config, sql, row, now));
+  return { kind, captures, nextCursor: page.length > (limit as number) ? captures.at(-1)!.load : null, exportMarkers };
 }
 
 const isStoredName = (v: unknown) => v === null || (typeof v === 'string' && v !== '' && v.length <= NAME_MAX && v.isWellFormed() && v.trim().replace(/\s+/g, ' ') === v);
