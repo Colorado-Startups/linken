@@ -65,7 +65,9 @@ export type Finished = {
   done: true; load: string; connections: number; by_tier: Record<string, number>; by_reason: Record<string, number>; inbox_waiting: number; snapshot?: SnapshotSummary | Skipped;
 };
 
-export const LOAD_CAPABILITIES: Readonly<{ snapshotCapture: true }> = Object.freeze({ snapshotCapture: true });
+export { listSnapshots, snapshotDiff, snapshotStatus } from './snapshots.ts';
+
+export const LOAD_CAPABILITIES: Readonly<{ snapshotCapture: true; snapshotHistory: true }> = Object.freeze({ snapshotCapture: true, snapshotHistory: true });
 
 const OPEN = 'load_open';
 // The staging tables: the connections and inbox columns (src/state.ts), with no index but the key, so a chunk is cheap to add.
