@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 import { LinkError } from './errors.ts';
-import { normUrl } from './export.ts';
 import { RECORD_FIX, stateOf, StateCorruptError, storeWhere, type Sql, type StateConfig } from './state.ts';
 
 export type SnapshotKind = 'connections' | 'followers';
@@ -54,7 +53,7 @@ const KEYS = `WITH RECURSIVE keys(url) AS (
   SELECT (SELECT url FROM snapshot_rows WHERE capture = ? AND url > ? ORDER BY url LIMIT 1)
   UNION ALL SELECT (SELECT url FROM snapshot_rows WHERE capture = ? AND url > keys.url ORDER BY url LIMIT 1) FROM keys WHERE url IS NOT NULL LIMIT ?)
 SELECT url, (SELECT name FROM snapshot_rows WHERE capture = ? AND url = keys.url ORDER BY name DESC LIMIT 1) AS name FROM keys WHERE url IS NOT NULL`;
-const PROFILE_PATH = /^\/in\/([^/\s]+)$/;
+const PROFILE_PATH = /^\/in\/([^/\s]+)$/i;
 const PROFILE_HOSTS = ['linkedin.com', 'www.linkedin.com'];
 const PROFILE_ORIGIN = 'https://www.linkedin.com';
 const SOURCES: Record<SnapshotKind, SnapshotSource[]> = { connections: ['connections-export', 'manual-paste'], followers: ['manual-paste'] };
@@ -120,7 +119,7 @@ function isLoadId(v: unknown): v is string {
 
 function profileOf(raw: string): string | undefined {
   if (raw.includes('\\')) return undefined;
-  const text = normUrl(raw);
+  const text = raw.trim().replace(/[?#].*$/, '').replace(/\/+$/, '');
   let parsed: URL;
   try {
     parsed = new URL(text);
@@ -128,8 +127,9 @@ function profileOf(raw: string): string | undefined {
     return undefined;
   }
   const prefix = `${parsed.protocol}//${parsed.host}`;
-  if (!['http:', 'https:'].includes(parsed.protocol) || !PROFILE_HOSTS.includes(parsed.host) || !text.startsWith(`${prefix}/`)) return undefined;
-  const slug = PROFILE_PATH.exec(text.slice(prefix.length))?.[1];
+  const parts = /^([^/]+\/\/[^/]+)(\/.*)$/.exec(text);
+  if (!parts || !['http:', 'https:'].includes(parsed.protocol) || !PROFILE_HOSTS.includes(parsed.host) || parts[1].toLowerCase() !== prefix) return undefined;
+  const slug = PROFILE_PATH.exec(parts[2])?.[1];
   let decoded: string;
   try {
     decoded = decodeURIComponent(slug ?? '');
