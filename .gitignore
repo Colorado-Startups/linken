@@ -4,6 +4,8 @@ node_modules
 # Rendered carousels and local data never belong in the repo.
 *.pdf
 .linken/
+# Browser QA captures are local artifacts and never belong in the repo.
+.playwright-mcp/
 .env*
 # What a Quality collect writes. A --local run reads this machine's Claude sessions; it never belongs in the repo.
 quality/data/
