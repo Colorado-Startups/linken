@@ -64,6 +64,15 @@ test('docs/setup-hosts.md covers all 13+ documented hosts with valid JSON and YA
   assert.match(md, /```toml[\s\S]*?\[mcp_servers\.linken\]/, 'Codex TOML recipe must configure [mcp_servers.linken]');
 });
 
+test('tracked host wording does not keep the stale 8-host count', () => {
+  const specJobs = readFileSync(new URL('../docs/spec-jobs.md', import.meta.url), 'utf8');
+  const gameJs = readFileSync(new URL('../ui/game.js', import.meta.url), 'utf8');
+  assert.match(specJobs, /documented 13\+ host recipes/);
+  for (const [name, text] of Object.entries({ 'docs/spec-jobs.md': specJobs, 'ui/game.js': gameJs })) {
+    assert.doesNotMatch(text, /\b8[- ]host\b/i, `${name} must not keep stale 8-host wording`);
+  }
+});
+
 test('OpenCode stdioConfig omits LINKEN_DRY_RUN override (#244)', async () => {
   const { buildHostRecipes } = await import('../src/hosts.ts');
   const opencode = buildHostRecipes().find((h) => h.id === 'opencode');
