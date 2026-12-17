@@ -14,6 +14,11 @@ test('no tracked export file', () => {
   assert.deepEqual(files.filter((f) => BAD_PATH.test(f)), []);
 });
 
+test('generated browser QA artifacts are ignored', () => {
+  const lines = readFileSync('.gitignore', 'utf8').split(/\r?\n/);
+  assert.ok(lines.includes('.playwright-mcp/'), '.gitignore must exclude generated Playwright MCP artifacts');
+});
+
 test('no real profile link in any tracked file', () => {
   const hits = files.filter((f) => !IMAGE.test(f) && PROFILE.test(readFileSync(f, 'utf8')));
   assert.deepEqual(hits, [], 'files with a non-example profile link (text not shown)');
