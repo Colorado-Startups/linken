@@ -76,6 +76,7 @@ A first capture is a baseline. Missing observations never mark anyone removed or
 
 | Page | Link |
 | --- | --- |
+| Product page | <https://coloradostartups.org/linken-app/> |
 | Quality | <https://colorado-startups.github.io/linken/> |
 | Process | <https://colorado-Startups.github.io/linken/process.html> |
 | Setup | [docs/setup.md](docs/setup.md) |
