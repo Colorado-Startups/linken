@@ -232,10 +232,31 @@
     }
   });
 
+  async function buildMergedStateObject() {
+    let existing = {};
+    try {
+      const raw = await invoke("state_load");
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          existing = parsed;
+        }
+      }
+    } catch {
+      existing = {};
+    }
+    return { ...existing, workspace: $("stateNote").value.trim() };
+  }
+
   $("saveStateBtn").addEventListener("click", async () => {
     try {
-      const payload = JSON.stringify({ workspace: $("stateNote").value.trim() });
-      await invoke("state_save", { stateJson: payload });
+      const bridge = window.__LINKEN_DESKTOP_STATE__;
+      if (bridge?.saveWorkspace) {
+        await bridge.saveWorkspace($("stateNote").value.trim());
+      } else {
+        const payload = JSON.stringify(await buildMergedStateObject());
+        await invoke("state_save", { stateJson: payload });
+      }
       setStatus("Saved local state");
     } catch (err) {
       setStatus(String(err));
@@ -244,6 +265,13 @@
 
   $("loadStateBtn").addEventListener("click", async () => {
     try {
+      const bridge = window.__LINKEN_DESKTOP_STATE__;
+      if (bridge?.reload) {
+        const note = await bridge.reload();
+        $("stateNote").value = note || "";
+        setStatus("Loaded local state");
+        return;
+      }
       const raw = await invoke("state_load");
       if (raw) {
         const parsed = JSON.parse(raw);
@@ -259,7 +287,9 @@
 
   $("exportStateBtn").addEventListener("click", async () => {
     try {
-      const payload = JSON.stringify({ workspace: $("stateNote").value.trim() }, null, 2);
+      const bridge = window.__LINKEN_DESKTOP_STATE__;
+      const obj = bridge?.getSnapshot ? await bridge.getSnapshot() : await buildMergedStateObject();
+      const payload = JSON.stringify(obj, null, 2);
       const bytes = Array.from(new TextEncoder().encode(payload));
       const savedPath = await invoke("save_download", { name: "linken-state.json", bytes });
       setStatus(`Exported to ${savedPath}`);

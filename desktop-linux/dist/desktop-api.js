@@ -119,15 +119,42 @@ function createDefaultState() {
   };
 }
 
+const asArr = (val, fallback) => (Array.isArray(val) ? val : fallback);
+const isSafeKey = (k) => typeof k === 'string' && /^[a-z0-9][a-z0-9_-]{0,63}$/i.test(k) && !['__proto__', 'constructor', 'prototype'].includes(k);
+
 function mergeState(raw) {
   const base = createDefaultState();
-  if (!raw || typeof raw !== 'object') return base;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return base;
+  const gRaw = raw.game && typeof raw.game === 'object' && !Array.isArray(raw.game) ? raw.game : {};
+  const cRaw = raw.company && typeof raw.company === 'object' && !Array.isArray(raw.company) ? raw.company : {};
+  const grRaw = raw.groups && typeof raw.groups === 'object' && !Array.isArray(raw.groups) ? raw.groups : {};
+  const comments = { ...base.company.comments };
+  if (cRaw.comments && typeof cRaw.comments === 'object' && !Array.isArray(cRaw.comments)) {
+    for (const [k, v] of Object.entries(cRaw.comments)) if (isSafeKey(k) && Array.isArray(v)) comments[k] = v;
+  }
+  const analytics = { ...base.company.analytics };
+  if (cRaw.analytics && typeof cRaw.analytics === 'object' && !Array.isArray(cRaw.analytics)) {
+    for (const [k, v] of Object.entries(cRaw.analytics)) if (isSafeKey(k) && v && typeof v === 'object') analytics[k] = v;
+  }
   return {
     ...base,
-    ...raw,
-    game: { ...base.game, ...(raw.game || {}), stats: { ...base.game.stats, ...(raw.game?.stats || {}) }, quests: { ...base.game.quests, ...(raw.game?.quests || {}) } },
-    company: { ...base.company, ...(raw.company || {}), comments: { ...base.company.comments, ...(raw.company?.comments || {}) }, analytics: { ...base.company.analytics, ...(raw.company?.analytics || {}) } },
-    groups: { ...base.groups, ...(raw.groups || {}) },
+    workspace: typeof raw.workspace === 'string' ? raw.workspace : base.workspace,
+    halted: Boolean(raw.halted),
+    game: {
+      ...base.game,
+      ...gRaw,
+      guidesDone: asArr(gRaw.guidesDone, base.game.guidesDone),
+      stats: { ...base.game.stats, ...(gRaw.stats && typeof gRaw.stats === 'object' ? gRaw.stats : {}) },
+      quests: { ...base.game.quests, ...(gRaw.quests && typeof gRaw.quests === 'object' ? gRaw.quests : {}) },
+    },
+    postLog: asArr(raw.postLog, base.postLog),
+    notifications: asArr(raw.notifications, base.notifications),
+    replies: asArr(raw.replies, base.replies),
+    inbox: asArr(raw.inbox, base.inbox),
+    connections: asArr(raw.connections, base.connections),
+    allies: asArr(raw.allies, base.allies),
+    company: { ...base.company, pages: asArr(cRaw.pages, base.company.pages), comments, analytics },
+    groups: { ...base.groups, list: asArr(grRaw.list, base.groups.list), events: asArr(grRaw.events, base.groups.events) },
   };
 }
 
@@ -238,11 +265,23 @@ function questBoardView(state) {
   };
 }
 
+const SITTING_GAP_MS = 30 * 60_000;
+
 function groupPaceView(state) {
   const today = todayStr();
-  const capped = state.groups.events.filter((e) => e.action === 'declined' || e.action === 'removed');
+  const capped = state.groups.events
+    .filter((e) => e.action === 'declined' || e.action === 'removed')
+    .sort((a, b) => (Date.parse(a.time || '') || 0) - (Date.parse(b.time || '') || 0));
   const doneToday = capped.filter((e) => String(e.time || '').slice(0, 10) === today).length;
-  return { today: { done: doneToday, cap: 25 }, sitting: { done: capped.length, cap: 25 }, gap_seconds: [15, 45], halted: Boolean(state.halted) };
+  let sittingDone = 0;
+  let at = Date.now();
+  for (let i = capped.length - 1; i >= 0; i -= 1) {
+    const ms = Date.parse(capped[i].time || '');
+    if (!Number.isFinite(ms) || at - ms >= SITTING_GAP_MS) break;
+    sittingDone += 1;
+    at = ms;
+  }
+  return { today: { done: doneToday, cap: 25 }, sitting: { done: sittingDone, cap: 25 }, gap_seconds: [15, 45], halted: Boolean(state.halted) };
 }
 
 function bumpQuest(state, id) {
@@ -288,6 +327,25 @@ export function createDesktopHudApi(deps = {}) {
     return gameStateView(state);
   };
 
+  const getSnapshot = async () => {
+    await ensureLoaded();
+    return structuredClone(state);
+  };
+
+  const saveWorkspace = async (note) => {
+    await ensureLoaded();
+    state.workspace = String(note || '');
+    await persist();
+    return state.workspace;
+  };
+
+  const reload = async () => {
+    readyPromise = null;
+    corruptWarning = '';
+    await ensureLoaded();
+    return state.workspace || '';
+  };
+
   const handle = async (rawUrl, init = {}) => {
     await ensureLoaded();
     const u = new URL(rawUrl, 'http://127.0.0.1');
@@ -323,16 +381,24 @@ export function createDesktopHudApi(deps = {}) {
       if (path === '/api/notifications') {
         const status = u.searchParams.get('status') || 'pending';
         const kind = u.searchParams.get('kind') || '';
+        const limit = Math.max(1, Math.min(100, Number(u.searchParams.get('limit')) || 20));
+        const offset = Math.max(0, Number(u.searchParams.get('offset')) || 0);
         const filtered = state.notifications.filter((n) => n.status === status && (!kind || n.kind === kind));
+        const page = filtered.slice(offset, offset + limit);
+        const nextOffset = offset + page.length < filtered.length ? offset + page.length : null;
         const pending = state.notifications.filter((n) => n.status === 'pending').length;
         const done = state.notifications.filter((n) => n.status === 'done').length;
-        return ok({ count: filtered.length, offset: 0, nextOffset: null, items: filtered, summary: { pending, done, streak_days: done > 0 ? 1 : 0, badge: pending ? 'Watch Active' : 'Clear' } });
+        return ok({ count: filtered.length, offset, nextOffset, items: page, summary: { pending, done, streak_days: done > 0 ? 1 : 0, badge: pending ? 'Watch Active' : 'Clear' } });
       }
       if (path === '/api/inbox') {
         const threads = state.inbox.filter((t) => t.status === 'pending');
         return ok({ waiting: threads.length, threads });
       }
-      if (path === '/api/connections') return ok({ loaded: true, halted: Boolean(state.halted), total: state.connections.length, rows: state.connections });
+      if (path === '/api/connections') {
+        const limit = Math.max(1, Math.min(100, Number(u.searchParams.get('limit')) || 20));
+        const offset = Math.max(0, Number(u.searchParams.get('offset')) || 0);
+        return ok({ loaded: true, halted: Boolean(state.halted), summary: { halted: Boolean(state.halted), today: groupPaceView(state).today }, total: state.connections.length, rows: state.connections.slice(offset, offset + limit) });
+      }
       if (path === '/api/company') return ok({ configured: true, mode: 'guided', pages: state.company.pages });
       if (path === '/api/groups') return ok({ groups: state.groups.list, pace: groupPaceView(state) });
       if (path === '/api/analytics') return ok({ snapshot: {}, outcomes: { entries: state.postLog, summary: summarizePostLog(state.postLog) }, companyAnalytics: state.company.analytics });
@@ -365,8 +431,12 @@ export function createDesktopHudApi(deps = {}) {
           const gid = String(b.guideId || '');
           if (!state.game.guidesDone.includes(gid)) { state.game.guidesDone.push(gid); state.game.xp += 25; state.game.stats.renown += 10; }
         } else if (action === 'claim_quest') {
-          const q = state.game.quests[String(b.questId || '')];
-          if (q && !q.claimed && q.progress >= 1) { q.claimed = true; state.game.xp += 40; }
+          const qid = String(b.questId || '');
+          const def = QUEST_DEFS.find((d) => d.id === qid);
+          const q = def && Object.hasOwn(state.game.quests, qid) ? state.game.quests[qid] : null;
+          if (!def || !q || q.claimed || q.progress < def.target) return err(400, `Quest "${qid}" is not ready to claim.`);
+          q.claimed = true;
+          state.game.xp += 40;
         } else if (action === 'profile_audit') {
           state.game.profileAuditedAt = new Date().toISOString();
           state.game.xp += 15;
@@ -400,7 +470,7 @@ export function createDesktopHudApi(deps = {}) {
           state.notifications.unshift({ id: `n-${Date.now()}-${Math.floor(Math.random() * 1000)}`, kind: String(it.kind || 'other'), signal: 'signal', priority: 5, actor: it.actor ? String(it.actor) : 'Member', text: String(it.text || ''), url: it.url ? String(it.url) : 'https://www.linkedin.com/feed/', date: todayStr(), status: 'pending' });
         }
         await persist();
-        return ok({ added: items.length });
+        return ok({ added: items.length, deduplicated: 0, pending: state.notifications.filter((n) => n.status === 'pending').length });
       }
       if (path === '/api/notifications/mark') {
         const item = state.notifications.find((n) => n.id === String(b.id || ''));
@@ -428,6 +498,7 @@ export function createDesktopHudApi(deps = {}) {
       }
       if (path === '/api/connections/rate') {
         if (b.action === 'warning') { state.halted = true; await persist(); return ok({ halted: true }); }
+        if (state.halted) return err(400, 'HALT active: connection actions are paused.');
         const row = state.connections.find((c) => c.url === String(b.url || ''));
         if (row) row.tier = String(b.action || 'keep').toUpperCase();
         bumpQuest(state, 'daily_ally');
@@ -446,7 +517,8 @@ export function createDesktopHudApi(deps = {}) {
       }
       if (path === '/api/company/comments') {
         const slug = String(b.company || state.company.pages[0]?.slug || 'default');
-        const list = state.company.comments[slug] || (state.company.comments[slug] = []);
+        if (!isSafeKey(slug)) return err(400, 'Invalid company slug.');
+        const list = Object.hasOwn(state.company.comments, slug) ? state.company.comments[slug] : (state.company.comments[slug] = []);
         if (Array.isArray(b.add)) {
           for (const c of b.add) list.unshift({ id: `cc-${Date.now()}-${Math.floor(Math.random() * 1000)}`, author_name: c.author_name || 'Reader', text: String(c.text || ''), status: 'pending' });
           await persist();
@@ -479,6 +551,13 @@ export function createDesktopHudApi(deps = {}) {
       }
       if (path === '/api/groups/mark') {
         const action = String(b.action || 'skipped');
+        if (action !== 'warning') {
+          if (state.halted) return err(400, 'HALT active: group writes are paused.');
+          const p = groupPaceView(state);
+          if ((action === 'declined' || action === 'removed') && (p.today.done >= p.today.cap || p.sitting.done >= p.sitting.cap)) {
+            return err(400, 'Daily or sitting pace cap reached.');
+          }
+        }
         state.groups.events.push({ time: new Date().toISOString(), group: String(b.group || 'default'), action, note: String(b.note || '') });
         if (action === 'warning') state.halted = true;
         else if (action !== 'skipped') { state.game.xp += 15; state.game.stats.renown += 6; }
@@ -486,14 +565,16 @@ export function createDesktopHudApi(deps = {}) {
         return ok({ marked: action, halted: action === 'warning', pace: groupPaceView(state) });
       }
       if (path === '/api/analytics/sync') {
-        if (b.snapshot && typeof b.snapshot === 'object') {
-          const slug = String(b.company || 'default');
+        const slug = String(b.company || 'default');
+        if (!isSafeKey(slug)) return err(400, 'Invalid company slug.');
+        if (b.snapshot && typeof b.snapshot === 'object' && !Array.isArray(b.snapshot)) {
           const latest = { ...b.snapshot, source: 'manual', recorded_at: new Date().toISOString() };
           state.company.analytics[slug] = { latest };
           await persist();
           return ok({ stored: true, snapshot: latest, latest });
         }
-        return ok({ mode: 'guided', latest: state.company.analytics[String(b.company || 'default')]?.latest || null, checklist: ['Enter metrics below to save a local snapshot.'] });
+        const existing = Object.hasOwn(state.company.analytics, slug) ? state.company.analytics[slug]?.latest || null : null;
+        return ok({ mode: 'guided', latest: existing, checklist: ['Enter metrics below to save a local snapshot.'] });
       }
       if (path === '/api/publish') {
         if (state.halted) return err(400, 'HALT active: writes are locked.');
@@ -506,7 +587,7 @@ export function createDesktopHudApi(deps = {}) {
     return err(405, `Unsupported method: ${method}`);
   };
 
-  return { handle, reset, getCorruptWarning: () => corruptWarning };
+  return { handle, reset, getSnapshot, saveWorkspace, reload, getCorruptWarning: () => corruptWarning };
 }
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
@@ -518,6 +599,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   });
   window.__LINKEN_DESKTOP_API__ = api.handle;
   window.__LINKEN_DESKTOP_RESET__ = api.reset;
+  window.__LINKEN_DESKTOP_STATE__ = { getSnapshot: api.getSnapshot, saveWorkspace: api.saveWorkspace, reload: api.reload, reset: api.reset };
 
   window.addEventListener('DOMContentLoaded', () => {
     const toggleBtn = document.getElementById('vaultToggleBtn');
@@ -531,9 +613,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const resetBtn = document.getElementById('desktopResetStateBtn');
     if (resetBtn) {
       resetBtn.addEventListener('click', async () => {
-        await api.reset();
         const status = document.getElementById('statusLine');
-        if (status) status.textContent = 'Local desktop state reset cleanly.';
+        try {
+          await api.reset();
+          if (status) status.textContent = 'Local desktop state reset cleanly.';
+          window.location.reload();
+        } catch (err) {
+          if (status) status.textContent = `Reset failed: ${String(err)}`;
+        }
       });
     }
   });

@@ -79,7 +79,7 @@ function assertSafeBundle(dir: string): void {
       if (ent.isDirectory()) { walk(full); continue; }
       if (!/\.(html|js)$/i.test(ent.name)) continue;
       const src = readFileSync(full, 'utf8');
-      if (/innerHTML|outerHTML|insertAdjacentHTML|document\.write|DOMParser/i.test(src)) {
+      if (/innerHTML|outerHTML|insertAdjacentHTML|document\.write|DOMParser|\beval\s*\(|new\s+Function\b/i.test(src)) {
         throw new Error(`Unsafe HTML sink detected in ${full}`);
       }
       if (ent.name.endsWith('.html')) {
@@ -93,13 +93,18 @@ function assertSafeBundle(dir: string): void {
 
 /** Synthesizes desktop-linux/dist-stage/index.html from ui/index.html plus the Vault & Setup drawer. */
 export function buildStagedIndexHtml(uiHtml: string): string {
+  const vaultBtnAnchor = '<button class="btn-secondary" id="muteAudioBtn" type="button">SFX On</button>';
+  if (!uiHtml.includes(vaultBtnAnchor)) throw new Error('Missing #muteAudioBtn anchor in ui/index.html');
   let html = uiHtml.replace(
-    '<button class="btn-secondary" id="muteAudioBtn" type="button">SFX On</button>',
+    vaultBtnAnchor,
     '<button class="btn-secondary" id="vaultToggleBtn" type="button" aria-expanded="false" aria-controls="desktopVaultPanel">Vault &amp; Setup</button>\n      <button class="btn-secondary" id="muteAudioBtn" type="button">SFX On</button>',
   );
+  if (!html.includes('</header>')) throw new Error('Missing </header> anchor in ui/index.html');
   html = html.replace('</header>', `</header>\n\n${VAULT_SECTION}`);
+  const gameScriptAnchor = '<script type="module" src="/game.js"></script>';
+  if (!html.includes(gameScriptAnchor)) throw new Error('Missing game.js script anchor in ui/index.html');
   html = html.replace(
-    '<script type="module" src="/game.js"></script>',
+    gameScriptAnchor,
     '<script type="module" src="/desktop-api.js"></script>\n<script type="module" src="/game.js"></script>\n<script defer src="/app.js"></script>',
   );
   return html;
