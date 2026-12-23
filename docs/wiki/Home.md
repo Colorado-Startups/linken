@@ -83,7 +83,7 @@ Current status, priorities, and sequencing live only on [Project Board #9](https
 | Snapshot history | [S1 `339185607`](https://github.com/orgs/Colorado-Startups/projects/9?pane=issue&itemId=339185607) read-only diagnosis and ownership-safe resume; [S2 `344737365`](https://github.com/orgs/Colorado-Startups/projects/9?pane=issue&itemId=344737365) guarded manual abandon (planned, not implemented) |
 | Release proof | [R1 `339185571`](https://github.com/orgs/Colorado-Startups/projects/9?pane=issue&itemId=339185571) candidate artifact identity; [R2 `344737375`](https://github.com/orgs/Colorado-Startups/projects/9?pane=issue&itemId=344737375) runnable free Linux; [R3 `344737387`](https://github.com/orgs/Colorado-Startups/projects/9?pane=issue&itemId=344737387) npm then Registry resolution |
 | Portability | [P1 `343786379`](https://github.com/orgs/Colorado-Startups/projects/9?pane=issue&itemId=343786379) official third-party eligibility and consent; [P2 `344737368`](https://github.com/orgs/Colorado-Startups/projects/9?pane=issue&itemId=344737368) authorized baseline; [P3 `344737370`](https://github.com/orgs/Colorado-Startups/projects/9?pane=issue&itemId=344737370) changelog within consent |
-| [Issue `#293`](https://github.com/Colorado-Startups/linken/issues/293) | Blocking defect: archive input ambiguity (unrecognized headings, empty/ambiguous sources, duplicate basenames) |
+| [Issue `#293`](https://github.com/Colorado-Startups/linken/issues/293) | Archive input ambiguity and schema validation (merged in unreleased source via PR `#312`) |
 | [Card `344688073`](https://github.com/orgs/Colorado-Startups/projects/9?pane=issue&itemId=344688073) | W1 public tracking-rules cleanup |
 
 ## Canonical Character Art (Brand Decision 141)

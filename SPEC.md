@@ -51,7 +51,7 @@ Durable public acceptance for the three large workstreams. Every state is an exp
 
 ### Snapshot history
 
-Merged primitives (`#286` to `#292`, in unreleased source):
+Merged primitives (`#286` to `#292`, plus `#293` via PR `#312`, in unreleased source):
 
 | Primitive | Requirement it must keep satisfying |
 | --- | --- |
