@@ -4,7 +4,7 @@
 // row per connection with its message signals and ties, the threads waiting on the member, and the date range. Rating
 // needs the member's rules and earlier marks, which the server holds, so it happens as the rows load (src/load.ts).
 // A leaf: it imports only src/csv.ts and src/errors.ts, which import nothing.
-import { parseCsv, records } from './csv.ts';
+import { parseCsv, parseTable, records } from './csv.ts';
 import { LinkError } from './errors.ts';
 
 /** The URL as a key: lower case, no query, no trailing slash. */
@@ -75,6 +75,9 @@ export interface Person {
   invited: boolean;
 }
 
+/** Schema validation status for Connections.csv identity columns and CSV quoting. */
+export type ConnectionsSchema = 'recognized' | 'unrecognized';
+
 /** What the parse of one export gives the load (src/load.ts) and what archive_load reports. */
 export interface Parsed {
   people: Person[];
@@ -84,6 +87,8 @@ export interface Parsed {
   from: string | null;
   to: string | null;
   owner_found: boolean;
+  /** Present when Connections.csv passed identity header and well-formed CSV checks. */
+  connectionsSchema?: ConnectionsSchema;
   note?: string;
   /** The member's own headline, About summary and industry, when Profile.csv carries them. */
   ownerProfile?: { headline?: string; summary?: string; industry?: string };
@@ -199,6 +204,7 @@ function endorsedIn(files: ReadonlyMap<string, string>): Set<string> {
 }
 
 const NO_SIGNALS: Signals = { sent: 0, received: 0, started: false, opened: [] };
+const IDENTITY_HEADERS = ['first name', 'last name', 'url'] as const;
 
 /**
  * Parses the export's files, each by its lower-cased base name (readsFile says which it reads). `ownerUrl` is the
@@ -206,8 +212,17 @@ const NO_SIGNALS: Signals = { sent: 0, received: 0, started: false, opened: [] }
  */
 export function parseExport(files: ReadonlyMap<string, string>, ownerUrl?: string): Parsed {
   const table = (name: string, anchor: string) => (files.has(name) ? records(files.get(name)!, anchor) : []);
+  const connectionKeys = [...files.keys()].filter((name) => name.split(/[/\\]/).pop()!.toLowerCase() === 'connections.csv');
+  if (connectionKeys.length > 1) {
+    throw new LinkError(`The export holds more than one Connections.csv (${connectionKeys.sort().join(', ')}). Keep only one Connections.csv or request a fresh export from LinkedIn. Nothing changed.`);
+  }
   if (!files.has('connections.csv')) throw new LinkError('The export has no Connections.csv. Request the full archive at linkedin.com/mypreferences/d/download-my-data.');
-  const rows = table('connections.csv', 'first name');
+  const conn = parseTable(files.get('connections.csv')!, 'first name');
+  const recognized = conn.wellFormed && conn.head !== null && IDENTITY_HEADERS.every((k) => conn.head!.filter((h) => h === k).length === 1);
+  if (!recognized) {
+    throw new LinkError('Connections.csv does not have a recognized, well-formed First Name, Last Name, and URL schema. Request a fresh export from LinkedIn. Nothing changed.');
+  }
+  const rows = conn.rows;
   // LinkedIn's Download my data page says the export has no current companies or job titles as of December 2026 (read 2026-11-26).
   const carries = (key: string) => rows.some((p) => (p[key] ?? '') !== '');
   const has = { company: carries('company'), position: carries('position') };
@@ -242,6 +257,7 @@ export function parseExport(files: ReadonlyMap<string, string>, ownerUrl?: strin
   const shareDates = [...new Set(table('shares.csv', 'date').map((r) => isoDate(r.date ?? '')).filter((d) => d !== ''))].sort();
   return {
     people, threads: waitingThreads(grouped, (m) => keyOf(m) === owner), has, from: seen[0] ?? null, to: seen.at(-1) ?? null, owner_found: owner !== '',
+    connectionsSchema: 'recognized',
     ...(people.length === 0 || (has.company && has.position) ? {} : { note: NO_JOB_DATA }),
     ...(Object.keys(ownerProfile).length > 0 ? { ownerProfile } : {}),
     ...(shareDates.length > 0 ? { shareDates } : {}),

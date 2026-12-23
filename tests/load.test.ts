@@ -5,10 +5,10 @@
 // is fictional (tests/big-export.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { archiveLoad } from '../src/archive.ts';
-import type { Config } from '../src/core.ts';
+import { LinkError, type Config } from '../src/core.ts';
 import { parseExport, readsFile, type Parsed, type Thread } from '../src/export.ts';
 import { loadBegin, loadFinish, loadParsed, loadRows, loadStatus, type Finished, type Saved } from '../src/load.ts';
 import * as loadModule from '../src/load.ts';
@@ -20,6 +20,7 @@ import { writeBigExport } from './big-export.ts';
 import { fakeDurableStorage } from './fake-durable.ts';
 import { fakeLinkedIn, liveConfig, tempDir } from './fake-linkedin.ts';
 import { call } from './rpc.ts';
+import { makeZip, type Item } from './zip-writer.ts';
 
 const ENV = { LINKEN_DRY_RUN: '1' };
 const NOW = new Date('2026-11-20T12:00:00Z');
@@ -568,4 +569,169 @@ test('snapshot: a malformed capture in the save record is named with the restore
     assert.deepEqual(tables(), before);
   }
   assert.deepEqual(history(config), []);
+});
+
+const RECOGNIZED_ROW = 'First Name,Last Name,URL,Email Address,Company,Position,Connected On\nAda,Example,https://www.linkedin.com/in/example-ada,,Acme,Founder,1 Jan 2022\n';
+const UNKNOWN_ROW = 'Given Name,Family Name,Profile\nAda,Example,https://www.linkedin.com/in/example-ada\n';
+
+function writeFolder(entries: Record<string, string>): string {
+  const dir = tempDir();
+  for (const [rel, data] of Object.entries(entries)) {
+    const full = join(dir, rel);
+    mkdirSync(join(full, '..'), { recursive: true });
+    writeFileSync(full, data);
+  }
+  return dir;
+}
+
+function writeArchiveZip(items: Item[]): string {
+  const path = join(tempDir(), 'export.zip');
+  writeFileSync(path, makeZip(items));
+  return path;
+}
+
+test('#293: recognized header-only archives remain valid empty observations with explicit completeness', async () => {
+  const headers = [
+    ['minimal', 'First Name,Last Name,URL\n'],
+    ['blank-lines', 'First Name,Last Name,URL\n\n\r\n'],
+    ['notes-preamble', 'Notes:\n"When exporting, some emails may be missing, ""as noted"""\n\nFirst Name,Last Name,URL,Email Address,Company,Position,Connected On\n'],
+  ] as const;
+  for (const [store, makeConfig] of [['node', liveConfig], ['worker', () => workerConfig()]] as const) {
+    for (const [label, csv] of headers) {
+      for (const [kind, path] of [
+        ['folder', writeFolder({ 'Connections.csv': csv })],
+        ['zip', writeArchiveZip([{ name: 'Connections.csv', data: csv }])],
+      ] as const) {
+        const config = makeConfig();
+        const out = await archiveLoad({ path, snapshot: CAPTURE }, config, ENV);
+        assert.equal(out.connections, 0, `${store}/${label}/${kind}`);
+        assert.deepEqual(readConnections(config), [], `${store}/${label}/${kind}`);
+        assert.deepEqual(out.snapshot, {
+          load: 'connections@2026-11-01T00:00:00.000Z',
+          kind: 'connections',
+          capturedAt: '2026-11-01T00:00:00.000Z',
+          provenance: { source: 'connections-export', complete: true },
+          expectedRows: 0,
+          received: 0,
+          observed: 0,
+          status: 'ready',
+        }, `${store}/${label}/${kind}`);
+        assert.deepEqual(history(config), [out.snapshot], `${store}/${label}/${kind}`);
+      }
+    }
+  }
+});
+
+test('#293: unrecognized nonempty, duplicate-header, malformed, and ambiguous inputs are rejected before load', () => {
+  const badCsv = [
+    ['unknown-heading', UNKNOWN_ROW],
+    ['empty-file', ''],
+    ['missing-url', 'First Name,Last Name,Company\nAda,Example,Acme\n'],
+    ['missing-last-name', 'First Name,URL,Company\nAda,https://www.linkedin.com/in/example-ada,Acme\n'],
+    ['dup-first-name', 'First Name,First Name,Last Name,URL\nAda,Ann,Example,https://www.linkedin.com/in/example-ada\n'],
+    ['dup-url', 'First Name,Last Name,URL,URL\nAda,Example,https://www.linkedin.com/in/example-ada,https://www.linkedin.com/in/example-other\n'],
+    ['dangling-quote', 'First Name,Last Name,URL\n"'],
+    ['unclosed-row', 'First Name,Last Name,URL\n"Ada,Example,https://www.linkedin.com/in/example-ada\n'],
+    ['trailing-after-quote', 'First Name,Last Name,URL\nAda,"Ex"ample,https://www.linkedin.com/in/example-ada\n'],
+    ['mid-cell-quote', 'First Name,Last Name,URL\nAda,Ex"ample,https://www.linkedin.com/in/example-ada\n'],
+    ['empty-quoted-eof', 'First Name,Last Name,URL\n""'],
+    ['empty-quoted-lf', 'First Name,Last Name,URL\n""\n'],
+    ['empty-quoted-crlf', 'First Name,Last Name,URL\r\n""\r\n\r\n'],
+  ] as const;
+  for (const [label, csv] of badCsv) {
+    assert.throws(
+      () => parseExport(new Map([['connections.csv', csv]])),
+      (err: unknown) => err instanceof LinkError && /recognized, well-formed/.test(err.message),
+      label,
+    );
+  }
+  const quoted = parseExport(new Map([['connections.csv', 'Notes:\n"When exporting, some emails may be missing, ""as noted"""\n\nFirst Name,Last Name,URL,Company\nAda,Example,https://www.linkedin.com/in/example-ada,"Acme, Inc."\n']]));
+  assert.equal(quoted.connectionsSchema, 'recognized');
+  assert.equal(quoted.people[0].company, 'Acme, Inc.');
+
+  for (const keys of [['a/Connections.csv', 'z/CONNECTIONS.CSV'], ['connections.csv', 'CONNECTIONS.CSV']]) {
+    assert.throws(
+      () => parseExport(new Map([[keys[0], RECOGNIZED_ROW], [keys[1], UNKNOWN_ROW]])),
+      (err: unknown) => err instanceof LinkError && /more than one Connections\.csv/.test(err.message),
+      keys.join(' + '),
+    );
+  }
+
+  const unopened = { ...workerConfig(), get state(): never { throw new Error('storage opened'); } } as Config;
+  for (const schema of ['unrecognized', 'other', null, 1] as const) {
+    assert.throws(
+      () => loadBegin(unopened, ENV, { people: 0, threads: 0, has: { company: false, position: false }, connectionsSchema: schema as never }),
+      (err: unknown) => err instanceof LinkError && /recognized, well-formed/.test(err.message),
+      `loadBegin:${String(schema)}`,
+    );
+    assert.throws(
+      () => loadParsed(unopened, ENV, { ...quoted, connectionsSchema: schema as never }),
+      (err: unknown) => err instanceof LinkError && /recognized, well-formed/.test(err.message),
+      `loadParsed:${String(schema)}`,
+    );
+  }
+});
+
+test('#293: unsafe reloads preserve existing connections, marks, notes, ledger, and snapshot history', async () => {
+  const controlParsed = parseExport(new Map([['connections.csv', RECOGNIZED_ROW]]));
+  const badCases: [string, RegExp, () => string][] = [
+    ['unrecognized-folder', /recognized, well-formed/, () => writeFolder({ 'Connections.csv': UNKNOWN_ROW })],
+    ['unrecognized-zip', /recognized, well-formed/, () => writeArchiveZip([{ name: 'Connections.csv', data: UNKNOWN_ROW }])],
+    ['ambiguous-folder-recognized-first', /more than one Connections\.csv/, () => writeFolder({ 'a/Connections.csv': RECOGNIZED_ROW, 'z/CONNECTIONS.CSV': UNKNOWN_ROW })],
+    ['ambiguous-folder-unknown-first', /more than one Connections\.csv/, () => writeFolder({ 'a/CONNECTIONS.CSV': UNKNOWN_ROW, 'z/Connections.csv': RECOGNIZED_ROW })],
+    ['ambiguous-folder-both-recognized', /more than one Connections\.csv/, () => writeFolder({ 'a/Connections.csv': RECOGNIZED_ROW, 'b/Connections.csv': RECOGNIZED_ROW })],
+    ['ambiguous-zip-subdirs', /more than one Connections\.csv/, () => writeArchiveZip([{ name: 'a/Connections.csv', data: RECOGNIZED_ROW }, { name: 'z/CONNECTIONS.CSV', data: UNKNOWN_ROW }])],
+    ['ambiguous-zip-case-recognized-first', /more than one Connections\.csv/, () => writeArchiveZip([{ name: 'Connections.csv', data: RECOGNIZED_ROW }, { name: 'CONNECTIONS.CSV', data: UNKNOWN_ROW }])],
+    ['ambiguous-zip-case-unknown-first', /more than one Connections\.csv/, () => writeArchiveZip([{ name: 'CONNECTIONS.CSV', data: UNKNOWN_ROW }, { name: 'Connections.csv', data: RECOGNIZED_ROW }])],
+    ['ambiguous-zip-identical-path', /more than one Connections\.csv/, () => writeArchiveZip([{ name: 'Connections.csv', data: RECOGNIZED_ROW }, { name: 'Connections.csv', data: UNKNOWN_ROW }])],
+    ['missing-folder', /no Connections\.csv/, () => writeFolder({ 'Profile.csv': 'First Name,Last Name\nOlive,Owner\n' })],
+    ['missing-zip', /no Connections\.csv/, () => writeArchiveZip([{ name: 'Profile.csv', data: 'First Name,Last Name\nOlive,Owner\n' }])],
+  ];
+  for (const [store, makeConfig] of [['node', liveConfig], ['worker', () => workerConfig()]] as const) {
+    for (const withSnapshot of [false, true]) {
+      const config = makeConfig();
+      const controlZip = writeArchiveZip([{ name: 'Connections.csv', data: RECOGNIZED_ROW }]);
+      const baseSnap = withSnapshot ? { capturedAt: '2026-11-01', complete: true } : undefined;
+      await archiveLoad({ path: controlZip, ...(baseSnap ? { snapshot: baseSnap } : {}) }, config, ENV);
+      assert.notEqual((await tool(config, 'connections_mark', { url: 'https://www.linkedin.com/in/example-ada', action: 'keep', note: 'Fictional founder ally' })).isError, true);
+
+      const beforeConnections = readConnections(config);
+      const beforeEvents = removalEvents(config);
+      const beforeHistory = history(config);
+      const nextSnap = withSnapshot ? { capturedAt: '2026-11-02', complete: true } : undefined;
+      assert.equal(beforeConnections[0]?.mark, 'keep');
+      assert.equal(beforeConnections[0]?.note, 'Fictional founder ally');
+
+      for (const [label, pattern, makePath] of badCases) {
+        await assert.rejects(
+          () => archiveLoad({ path: makePath(), ...(nextSnap ? { snapshot: nextSnap } : {}) }, config, ENV),
+          (err: unknown) => err instanceof LinkError && pattern.test(err.message),
+          `${store}/snap=${withSnapshot}/${label}`,
+        );
+        assert.deepEqual(readConnections(config), beforeConnections, `${store}/snap=${withSnapshot}/${label}: connections`);
+        assert.deepEqual(removalEvents(config), beforeEvents, `${store}/snap=${withSnapshot}/${label}: events`);
+        assert.deepEqual(history(config), beforeHistory, `${store}/snap=${withSnapshot}/${label}: history`);
+        assert.deepEqual(loadStatus(config), { open: false }, `${store}/snap=${withSnapshot}/${label}: loadStatus`);
+      }
+
+      assert.throws(
+        () => loadParsed(config, ENV, { ...controlParsed, connectionsSchema: 'unrecognized' }, nextSnap ? { snapshot: nextSnap } : undefined),
+        (err: unknown) => err instanceof LinkError && /recognized, well-formed/.test(err.message),
+      );
+      assert.deepEqual(readConnections(config), beforeConnections);
+      assert.deepEqual(removalEvents(config), beforeEvents);
+      assert.deepEqual(history(config), beforeHistory);
+
+      // A valid reload still succeeds and preserves the mark and note.
+      await archiveLoad({ path: controlZip, ...(nextSnap ? { snapshot: nextSnap } : {}) }, config, ENV);
+      assert.equal(readConnections(config)[0]?.mark, 'keep');
+      assert.equal(readConnections(config)[0]?.note, 'Fictional founder ally');
+
+      // After rejections, a genuinely recognized header-only archive still works on the next capture date.
+      const emptySnap = withSnapshot ? { capturedAt: '2026-11-03', complete: true } : undefined;
+      const emptyOut = await archiveLoad({ path: writeFolder({ 'Connections.csv': 'First Name,Last Name,URL\n' }), ...(emptySnap ? { snapshot: emptySnap } : {}) }, config, ENV);
+      assert.equal(emptyOut.connections, 0);
+      if (withSnapshot) assert.equal((emptyOut.snapshot as SnapshotSummary).status, 'ready');
+    }
+  }
 });
