@@ -51,7 +51,7 @@ Durable public acceptance for the three large workstreams. Every state is an exp
 
 ### Snapshot history
 
-Merged primitives (`#286` to `#292`, plus `#293` via PR `#312`, in unreleased source):
+Merged primitives (`#286` to `#292`, `#293` via PR `#312`, and S2 via PR `#314`, in unreleased source):
 
 | Primitive | Requirement it must keep satisfying |
 | --- | --- |
@@ -62,13 +62,14 @@ Merged primitives (`#286` to `#292`, plus `#293` via PR `#312`, in unreleased so
 | Observed diffs | First baseline is complete; Pair versus Partial is recorded; a missing row is not a disconnect and no causal inference is drawn |
 | Side effects | No snapshot-derived removal, no XP side effects, marks and notes retained |
 | Recovery inspection | Fresh, stale, unknown, and host-clock states stay distinct; no future destruction through inspection |
+| Guarded manual abandonment | Explicit abandonment of one stale manual-paste open import only, rechecking raw `load_saving`, owner, source, state, recovery metadata, generation/revision/count, and age in one transaction with bounded indexed cleanup (PR `#314`) |
 
 Open contracts:
 
 | Contract | State | Acceptance requirement |
 | --- | --- | --- |
 | [S1 · Diagnose and resume an interrupted import](https://github.com/orgs/Colorado-Startups/projects/9?pane=issue&itemId=339185607) | Primitives merged; contract open | Read-only inspection shows the source, reliable progress, and whether the original importer can retry, without exposing ownership identifiers; corrupt, future, legacy, and inconsistent records remain unknown; no mutation through inspection |
-| [S2 · Abandon an eligible manual import](https://github.com/orgs/Colorado-Startups/projects/9?pane=issue&itemId=344737365) | Planned, not implemented | An authorized importer abandons one eligible manual import only; the transaction rechecks owner, source, state, generation/revision, count, age, and raw save marker; refusal changes nothing; no age-only sweeper |
+| [S2 · Abandon an eligible manual import](https://github.com/orgs/Colorado-Startups/projects/9?pane=issue&itemId=344737365) | Core primitive merged (PR `#314`); contract open | An authorized importer abandons one eligible manual import only; the transaction rechecks owner, source, state, generation/revision, count, age, and raw save marker; refusal changes nothing; no age-only sweeper |
 
 ### Release proof
 
