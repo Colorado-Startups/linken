@@ -614,11 +614,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (resetBtn) {
       resetBtn.addEventListener('click', async () => {
         const status = document.getElementById('statusLine');
-        if (typeof window.confirm === 'function' && !window.confirm('Reset local desktop state? This erases saved XP, quests, notifications, replies, inbox marks, Company/Group snapshots, and the workspace note.')) {
-          if (status) status.textContent = 'Reset cancelled; local state kept.';
-          return;
-        }
         try {
+          const confirmed = typeof window.confirm === 'function'
+            ? (await Promise.resolve(window.confirm('Reset local desktop state? This erases saved XP, quests, post log, notifications, replies, inbox marks, connection ratings, Company/Group snapshots, halt status, and the workspace note.'))) === true
+            : false;
+          if (!confirmed) {
+            if (status) status.textContent = 'Reset cancelled; local state kept.';
+            return;
+          }
           await api.reset();
           if (status) status.textContent = 'Local desktop state reset cleanly.';
           window.location.reload();
