@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { inspectSnapshotRecovery, listSnapshots, snapshotBegin, snapshotDiff, snapshotFinish, snapshotPaste, snapshotPasteBegin, snapshotPasteFinish, snapshotRows, snapshotStatus, type SnapshotChange } from '../src/snapshots.ts';
+import { abandonManualSnapshot, inspectSnapshotRecovery, listSnapshots, SNAPSHOT_ABANDON_ROWS_MAX, snapshotBegin, snapshotDiff, snapshotFinish, snapshotPaste, snapshotPasteBegin, snapshotPasteFinish, snapshotRows, snapshotStatus, type SnapshotChange } from '../src/snapshots.ts';
 import { closeState, durableSql, RECORD_FIX, sqlFiles, StateCorruptError, stateOf, type Sql, type StateConfig } from '../src/state.ts';
 import { appendEvent, writeConnections } from '../src/store.ts';
 import { fakeDurableStorage } from './fake-durable.ts';
@@ -525,7 +525,7 @@ const counting = () => {
   const watch = (query: string, params: (string | number | null)[]) => {
     seen.statements += 1;
     seen.queries.push(query);
-    if (/^\s*(SELECT|UPDATE|WITH)/i.test(query) && (query.includes('snapshot_') || query.includes('FROM meta'))) seen.plans.push(...inner.all<{ detail: string }>(`EXPLAIN QUERY PLAN ${query}`, ...params).map((r) => r.detail));
+    if (/^\s*(SELECT|UPDATE|DELETE|WITH)/i.test(query) && (query.includes('snapshot_') || query.includes('FROM meta'))) seen.plans.push(...inner.all<{ detail: string }>(`EXPLAIN QUERY PLAN ${query}`, ...params).map((r) => r.detail));
   };
   const sql: Sql = {
     all: (query, ...params) => (watch(query, params), inner.all(query, ...params)),
@@ -811,4 +811,343 @@ test('the snapshot core has no static Node-only import', () => {
   const imports = [...source.matchAll(/^import\s.*?from\s+'([^']+)'/gms)].map((match) => match[1]);
   assert.ok(imports.length > 0);
   assert.deepEqual(imports.filter((name) => name.startsWith('node:')), []);
+});
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const OTHER_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const fullState = (config: StateConfig) => {
+  const { sql } = stateOf(config);
+  return {
+    captures: sql.all('SELECT * FROM snapshot_captures ORDER BY seq').map((r) => ({ ...r })),
+    rows: sql.all('SELECT * FROM snapshot_rows ORDER BY capture, pos').map((r) => ({ ...r })),
+    meta: sql.all('SELECT key, value FROM meta ORDER BY key').map((r) => ({ ...r })),
+  };
+};
+const abandonArgsFor = (config: StateConfig, kind: 'connections' | 'followers', load: string, importId = ID, limit?: number) => {
+  const found = inspectSnapshotRecovery(config, { kind, limit: 100 }).captures.find((c) => c.load === load);
+  assert.ok(found && found.recovery, `expected recovery metadata for ${load}`);
+  return {
+    importId,
+    load,
+    generation: found.recovery.generation,
+    revision: found.recovery.revision,
+    received: found.counts.received,
+    ...(limit === undefined ? {} : { limit }),
+  };
+};
+const putMeta = (config: StateConfig, key: string, value: string) =>
+  stateOf(config).sql.run('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value', key, value);
+
+for (const [store, make] of STORES) {
+  test(`${store}: eligible manual abandonment removes only the target import and leaves other state intact`, (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-02-01T00:00:00Z') });
+    const config = { ...liveConfig(), ...make() };
+    writeConnections(config, [{
+      first: 'Ann', last: 'Example', url: url('ann'), email: '', company: 'Example Co', position: 'Engineer', connected: '2020-01-01',
+      sent: 0, received: 0, started: false, endorsed: false, invited: false, pitchFirst: false, keep: false,
+      mark: 'keep', tier: 'KEEP', reason: 'override', state: 'skipped', note: 'Fictional note',
+    }]);
+    appendEvent(config, { time: '2026-01-01T00:00:00.000Z', url: url('ann'), action: 'skipped' });
+    const { sql } = stateOf(config);
+    sql.run("INSERT INTO docs (name, body) VALUES ('keep-doc', '{\"ok\":true}')");
+    sql.run('CREATE TABLE IF NOT EXISTS load_connections (id INTEGER PRIMARY KEY, url TEXT NOT NULL)');
+    sql.run("INSERT INTO load_connections (id, url) VALUES (1, 'https://www.linkedin.com/in/example-staged')");
+    sql.run('CREATE TABLE IF NOT EXISTS load_inbox (seq INTEGER PRIMARY KEY, id TEXT NOT NULL)');
+    sql.run("INSERT INTO load_inbox (seq, id) VALUES (1, 'thread-1')");
+    putMeta(config, 'load_open', '{"load":"open-export"}');
+
+    const targetFollowers = paste(config, 'followers', '2026-01-01', 2);
+    snapshotPaste(config, { importId: ID, load: targetFollowers.load, at: 0, text: `Pat Example\t${url('pat')}` });
+    const targetConnections = paste(config, 'connections', '2026-01-02', 1);
+    const siblingStale = paste(config, 'followers', '2026-01-03', 1);
+    snapshotPaste(config, { importId: ID, load: siblingStale.load, at: 0, text: url('sib') });
+    const readyCapture = capture(config, '2026-01-04', [{ url: url('ready'), name: 'Ready Example' }], { kind: 'followers' });
+    const exportOpen = begin(config, '2026-01-05', 1).load;
+
+    const reqFollowers = abandonArgsFor(config, 'followers', targetFollowers.load);
+    const reqConnections = abandonArgsFor(config, 'connections', targetConnections.load);
+    const genBefore = sql.all<{ value: string }>("SELECT value FROM meta WHERE key = 'snapshot_recovery_generation'")[0].value;
+    const owned = () => ({
+      connections: sql.all('SELECT * FROM connections').map((r) => ({ ...r })),
+      events: sql.all('SELECT * FROM events').map((r) => ({ ...r })),
+      docs: sql.all('SELECT * FROM docs').map((r) => ({ ...r })),
+      stagedPeople: sql.all('SELECT * FROM load_connections').map((r) => ({ ...r })),
+      stagedInbox: sql.all('SELECT * FROM load_inbox').map((r) => ({ ...r })),
+      loadOpen: sql.all("SELECT value FROM meta WHERE key = 'load_open'").map((r) => r.value),
+    });
+    const ownedBefore = owned();
+
+    t.mock.timers.tick(DAY_MS);
+    const resFollowers = abandonManualSnapshot(config, reqFollowers);
+    assert.deepEqual(resFollowers, { load: targetFollowers.load, kind: 'followers', status: 'abandoned', done: true, deletedRows: 1, hasMoreRows: false });
+    const exposed = JSON.stringify(resFollowers);
+    for (const secret of [ID, 'Pat Example', 'example-pat']) assert.equal(exposed.includes(secret), false, `${secret} leaked`);
+
+    const resConnections = abandonManualSnapshot(config, reqConnections);
+    assert.deepEqual(resConnections, { load: targetConnections.load, kind: 'connections', status: 'abandoned', done: true, deletedRows: 0, hasMoreRows: false });
+
+    assert.equal(sql.all<{ value: string }>("SELECT value FROM meta WHERE key = 'snapshot_recovery_generation'")[0].value, genBefore, 'monotonic generation is kept');
+    assert.deepEqual(sql.all('SELECT key FROM meta WHERE key = ?', recoveryKey(targetFollowers.load)), []);
+    assert.deepEqual(sql.all('SELECT key FROM meta WHERE key = ?', recoveryKey(targetConnections.load)), []);
+    assert.deepEqual(owned(), ownedBefore);
+    assert.deepEqual(inspectSnapshotRecovery(config, { kind: 'followers' }).captures.map((c) => c.load), [siblingStale.load]);
+    assert.deepEqual(inspectSnapshotRecovery(config, { kind: 'connections' }).captures.map((c) => c.load), [exportOpen]);
+    assert.deepEqual(listSnapshots(config, { kind: 'followers' }).captures.map((c) => c.load), [readyCapture]);
+    assert.equal(snapshotDiff(config, { load: readyCapture }).baseline, true);
+    assert.throws(() => snapshotStatus(config, { load: targetFollowers.load }), /not recorded here/);
+
+    if (!config.state) {
+      closeState(config.home);
+      assert.throws(() => snapshotStatus(config, { load: targetFollowers.load }), /not recorded here/);
+      assert.deepEqual(inspectSnapshotRecovery(config, { kind: 'followers' }).captures.map((c) => c.load), [siblingStale.load]);
+    }
+
+    const oldGen = Number(genBefore);
+    const reopened = paste(config, 'followers', '2026-01-01', 0);
+    const reopenedInfo = abandonArgsFor(config, 'followers', reopened.load);
+    assert.equal(reopenedInfo.generation, oldGen + 1);
+    assert.equal(snapshotPasteFinish(config, { importId: ID, load: reopened.load }).status, 'ready');
+  });
+
+  test(`${store}: ineligible abandon requests are refused with zero state change`, (t) => {
+    const start = Date.parse('2026-02-01T00:00:00Z');
+    t.mock.timers.enable({ apis: ['Date'], now: start });
+    const config = make();
+    const { sql } = stateOf(config);
+
+    const eligible = paste(config, 'followers', '2026-01-01', 2);
+    snapshotPaste(config, { importId: ID, load: eligible.load, at: 0, text: url('one') });
+    const eligibleArgs = abandonArgsFor(config, 'followers', eligible.load);
+
+    const legacy = paste(config, 'followers', '2026-01-02', 1).load;
+    sql.run('DELETE FROM meta WHERE key = ?', recoveryKey(legacy));
+    const corruptNull = paste(config, 'followers', '2026-01-03', 1).load;
+    putMeta(config, recoveryKey(corruptNull), 'null');
+    const corruptJson = paste(config, 'followers', '2026-01-04', 1).load;
+    putMeta(config, recoveryKey(corruptJson), '{bad');
+    const hugeMeta = paste(config, 'followers', '2026-01-05', 1).load;
+    putMeta(config, recoveryKey(hugeMeta), 'x'.repeat(129));
+    const mismatchMeta = paste(config, 'followers', '2026-01-06', 1).load;
+    const validRaw = sql.all<{ value: string }>('SELECT value FROM meta WHERE key = ?', recoveryKey(mismatchMeta))[0].value;
+    putMeta(config, recoveryKey(mismatchMeta), validRaw.replace('"n":0', '"n":1'));
+    const readyManual = paste(config, 'followers', '2026-01-07', 0);
+    const readyArgs = abandonArgsFor(config, 'followers', readyManual.load);
+    snapshotPasteFinish(config, { importId: ID, load: readyManual.load });
+    const exportOpen = begin(config, '2026-01-08', 1).load;
+    putMeta(config, recoveryKey(exportOpen), JSON.stringify({ v: 1, g: 99, r: 0, t: '2026-02-01T00:00:00.000Z', n: 0 }));
+    t.mock.timers.setTime(start + 365 * DAY_MS);
+    const futureCapture = paste(config, 'followers', '2026-01-09', 0);
+    const futureArgs = abandonArgsFor(config, 'followers', futureCapture.load);
+    t.mock.timers.setTime(start);
+
+    const assertNoOp = (fn: () => unknown, pattern: RegExp, label: string) => {
+      const before = fullState(config);
+      assert.throws(fn, pattern, label);
+      assert.deepEqual(fullState(config), before, `${label}: state unchanged`);
+    };
+
+    t.mock.timers.tick(DAY_MS - 1);
+    assertNoOp(() => abandonManualSnapshot(config, eligibleArgs), /not eligible/, 'fresh 24h - 1ms');
+    t.mock.timers.tick(1);
+
+    assertNoOp(
+      () => abandonManualSnapshot(config, { ...eligibleArgs, importId: OTHER_ID }),
+      (e: Error) => /different import/.test(e.message) && !e.message.includes(ID) && !e.message.includes(OTHER_ID),
+      'wrong importId',
+    );
+    assertNoOp(() => abandonManualSnapshot(config, { importId: ID, load: exportOpen, generation: 99, revision: 0, received: 0 }), /manual paste/, 'export source with forged meta');
+    assertNoOp(() => abandonManualSnapshot(config, readyArgs), /already ready/, 'ready manual capture');
+    assertNoOp(() => abandonManualSnapshot(config, futureArgs), /not eligible/, 'future host clock');
+    for (const [load, label] of [[legacy, 'missing meta'], [corruptNull, 'null meta'], [corruptJson, 'bad json meta'], [hugeMeta, 'oversized meta'], [mismatchMeta, 'count-mismatched meta']] as const) {
+      assertNoOp(() => abandonManualSnapshot(config, { importId: ID, load, generation: 1, revision: 0, received: 0 }), /reliable recovery evidence/, label);
+    }
+    assertNoOp(() => abandonManualSnapshot(config, { ...eligibleArgs, generation: eligibleArgs.generation + 1 }), /changed since recovery inspection/, 'wrong generation');
+    assertNoOp(() => abandonManualSnapshot(config, { ...eligibleArgs, revision: eligibleArgs.revision + 1 }), /changed since recovery inspection/, 'wrong revision');
+    assertNoOp(() => abandonManualSnapshot(config, { ...eligibleArgs, received: eligibleArgs.received + 1 }), /changed since recovery inspection/, 'wrong received');
+
+    for (const marker of [JSON.stringify({ done: 1, total: 2 }), 'null', '{corrupt']) {
+      putMeta(config, 'load_saving', marker);
+      assertNoOp(() => abandonManualSnapshot(config, eligibleArgs), /export save is in progress/, `load_saving=${marker}`);
+    }
+    sql.run("DELETE FROM meta WHERE key = 'load_saving'");
+
+    sql.run('UPDATE snapshot_captures SET complete = 7 WHERE id = ?', eligible.load);
+    assertNoOp(() => abandonManualSnapshot(config, eligibleArgs), (e: Error) => e instanceof StateCorruptError, 'corrupt complete column');
+    sql.run('UPDATE snapshot_captures SET complete = 1 WHERE id = ?', eligible.load);
+
+    sql.run("UPDATE snapshot_captures SET status = 'abandoning' WHERE id = ?", exportOpen);
+    assertNoOp(() => abandonManualSnapshot(config, { importId: ID, load: exportOpen, generation: 99, revision: 0, received: 0 }), (e: Error) => e instanceof StateCorruptError, 'export capture marked abandoning');
+    sql.run("UPDATE snapshot_captures SET status = 'open' WHERE id = ?", exportOpen);
+
+    assert.equal(abandonManualSnapshot(config, eligibleArgs).status, 'abandoned');
+  });
+
+  test(`${store}: resume, finish, abandon-mid-cleanup races and repeated requests stay consistent`, (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-02-01T00:00:00Z') });
+    const config = make();
+
+    // Resume-before-abandon race
+    const resumed = paste(config, 'followers', '2026-01-01', 2);
+    const staleResumeArgs = abandonArgsFor(config, 'followers', resumed.load);
+    t.mock.timers.tick(DAY_MS);
+    snapshotPaste(config, { importId: ID, load: resumed.load, at: 0, text: url('r0') });
+    const afterResume = fullState(config);
+    assert.throws(() => abandonManualSnapshot(config, staleResumeArgs), /not eligible|changed since recovery inspection/);
+    assert.deepEqual(fullState(config), afterResume);
+    t.mock.timers.tick(DAY_MS);
+    assert.throws(() => abandonManualSnapshot(config, staleResumeArgs), /changed since recovery inspection/);
+    assert.deepEqual(fullState(config), afterResume);
+    snapshotPaste(config, { importId: ID, load: resumed.load, at: 1, text: url('r1') });
+    assert.equal(snapshotPasteFinish(config, { importId: ID, load: resumed.load }).status, 'ready');
+
+    // Finish-before-abandon race
+    const racedFinish = paste(config, 'followers', '2026-01-02', 1);
+    snapshotPaste(config, { importId: ID, load: racedFinish.load, at: 0, text: url('f0') });
+    const staleFinishArgs = abandonArgsFor(config, 'followers', racedFinish.load);
+    t.mock.timers.tick(DAY_MS);
+    snapshotPasteFinish(config, { importId: ID, load: racedFinish.load });
+    const afterFinish = fullState(config);
+    assert.throws(() => abandonManualSnapshot(config, staleFinishArgs), /already ready/);
+    assert.deepEqual(fullState(config), afterFinish);
+    assert.equal(snapshotDiff(config, { load: racedFinish.load }).previous?.load, resumed.load);
+
+    // Abandon-before-resume/finish/re-begin race (mid-bounded-cleanup)
+    const multi = paste(config, 'followers', '2026-01-03', 5);
+    snapshotPaste(config, { importId: ID, load: multi.load, at: 0, text: [0, 1, 2, 3, 4].map((i) => url(`m${i}`)).join('\n') });
+    const multiArgs = abandonArgsFor(config, 'followers', multi.load, ID, 2);
+    t.mock.timers.tick(DAY_MS);
+    assert.deepEqual(abandonManualSnapshot(config, multiArgs), { load: multi.load, kind: 'followers', status: 'abandoning', done: false, deletedRows: 2, hasMoreRows: true });
+    assert.equal(snapshotStatus(config, { load: multi.load }).status, 'abandoning');
+    assert.equal(listSnapshots(config, { kind: 'followers' }).captures.some((c) => c.load === multi.load), false);
+    assert.equal(inspectSnapshotRecovery(config, { kind: 'followers' }).captures.some((c) => c.load === multi.load), false);
+
+    const midState = fullState(config);
+    assert.throws(() => snapshotPaste(config, { importId: ID, load: multi.load, at: 0, text: url('m0') }), /being abandoned/);
+    assert.throws(() => snapshotPaste(config, { importId: ID, load: multi.load, at: 2, text: url('m2') }), /being abandoned/);
+    assert.throws(() => snapshotPasteFinish(config, { importId: ID, load: multi.load }), /being abandoned/);
+    assert.throws(() => snapshotPasteBegin(config, { importId: ID, kind: 'followers', capturedAt: '2026-01-03', complete: true, expectedRows: 5 }), /being abandoned/);
+    assert.throws(() => snapshotPasteBegin(config, { importId: OTHER_ID, kind: 'followers', capturedAt: '2026-01-03', complete: true, expectedRows: 5 }), /already has a different/);
+    assert.throws(() => snapshotDiff(config, { load: multi.load }), /being abandoned/);
+    assert.throws(() => abandonManualSnapshot(config, { ...multiArgs, importId: OTHER_ID }), /different import/);
+    assert.throws(() => abandonManualSnapshot(config, { ...multiArgs, generation: multiArgs.generation + 1 }), /changed since recovery inspection/);
+    assert.throws(() => abandonManualSnapshot(config, { ...multiArgs, revision: multiArgs.revision + 1 }), /changed since recovery inspection/);
+    assert.throws(() => abandonManualSnapshot(config, { ...multiArgs, received: multiArgs.received + 1 }), /changed since recovery inspection/);
+    putMeta(config, 'load_saving', 'null');
+    assert.throws(() => abandonManualSnapshot(config, multiArgs), /export save is in progress/);
+    stateOf(config).sql.run("DELETE FROM meta WHERE key = 'load_saving'");
+    assert.deepEqual(fullState(config), midState);
+
+    assert.deepEqual(abandonManualSnapshot(config, multiArgs), { load: multi.load, kind: 'followers', status: 'abandoning', done: false, deletedRows: 2, hasMoreRows: true });
+    assert.deepEqual(abandonManualSnapshot(config, multiArgs), { load: multi.load, kind: 'followers', status: 'abandoned', done: true, deletedRows: 1, hasMoreRows: false });
+
+    // Repeated request after done
+    const emptyState = fullState(config);
+    assert.throws(() => abandonManualSnapshot(config, multiArgs), /not recorded here/);
+    assert.deepEqual(fullState(config), emptyState);
+
+    // Re-begin same slot with same importId gets higher generation, blocking replay of old abandon request
+    const replacement = paste(config, 'followers', '2026-01-03', 0);
+    const replacementArgs = abandonArgsFor(config, 'followers', replacement.load);
+    assert.ok(replacementArgs.generation > multiArgs.generation);
+    t.mock.timers.tick(DAY_MS);
+    const replacedState = fullState(config);
+    assert.throws(() => abandonManualSnapshot(config, { ...multiArgs, revision: 0, received: 0 }), /changed since recovery inspection/);
+    assert.deepEqual(fullState(config), replacedState);
+  });
+}
+
+test('abandonment input is checked before any database opens and never echoes untrusted text', () => {
+  const cold = { home: join(tempDir(), 'home') };
+  const load = 'followers@2026-01-01T00:00:00.000Z';
+  const valid = { importId: ID, load, generation: 1, revision: 0, received: 0 };
+  const cases: Record<string, unknown>[] = [
+    { ...valid, importId: 'PRIVATE-MARKER' },
+    { ...valid, load: 'PRIVATE-MARKER' },
+    { ...valid, generation: 0 },
+    { ...valid, generation: 1.5 },
+    { ...valid, generation: 'PRIVATE-MARKER' },
+    { ...valid, revision: -1 },
+    { ...valid, revision: 100_001 },
+    { ...valid, received: -1 },
+    { ...valid, received: 100_001 },
+    { ...valid, limit: 0 },
+    { ...valid, limit: SNAPSHOT_ABANDON_ROWS_MAX + 1 },
+    { ...valid, limit: 'PRIVATE-MARKER' },
+  ];
+  for (const input of cases) {
+    assert.throws(
+      () => abandonManualSnapshot(cold, input as never),
+      (e: Error) => !e.message.includes('PRIVATE-MARKER'),
+    );
+  }
+  assert.equal(existsSync(cold.home), false);
+});
+
+test('bounded 600-row abandonment uses indexed deletes, leaves sibling intact, and rolls back on faults', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-02-01T00:00:00Z') });
+  const { seen, config } = counting();
+  const target = paste(config, 'followers', '2026-01-01', 600);
+  const sibling = paste(config, 'followers', '2026-01-02', 600);
+  for (let at = 0; at < 600; at += 250) {
+    const text = people(at, Math.min(250, 600 - at)).map((r) => `${r.name}\t${r.url}`).join('\n');
+    snapshotPaste(config, { importId: ID, load: target.load, at, text });
+    snapshotPaste(config, { importId: ID, load: sibling.load, at, text });
+  }
+  const req = abandonArgsFor(config, 'followers', target.load);
+  t.mock.timers.tick(5 * DAY_MS);
+
+  // Inspecting stale captures never sweeps or mutates them
+  const beforeInspect = fullState(config);
+  assert.equal(inspectSnapshotRecovery(config, { kind: 'followers' }).captures.every((c) => c.age === 'stale'), true);
+  assert.deepEqual(fullState(config), beforeInspect);
+
+  seen.plans.length = 0;
+  const runStep = () => {
+    const start = seen.statements;
+    const out = abandonManualSnapshot(config, req);
+    return { out, statements: seen.statements - start };
+  };
+  const s1 = runStep();
+  const s2 = runStep();
+  const s3 = runStep();
+  assert.deepEqual([s1.out.deletedRows, s1.out.hasMoreRows, s1.out.status], [250, true, 'abandoning']);
+  assert.deepEqual([s2.out.deletedRows, s2.out.hasMoreRows, s2.out.status], [250, true, 'abandoning']);
+  assert.deepEqual([s3.out.deletedRows, s3.out.hasMoreRows, s3.out.status], [100, false, 'abandoned']);
+  assert.ok([s1, s2, s3].every((s) => s.statements <= 7), `step statements: ${[s1, s2, s3].map((s) => s.statements).join(',')}`);
+  assert.deepEqual(seen.plans.filter((p) => /^SCAN (snapshot_|meta)|TEMP B-TREE/.test(p)), [], 'no abandon query scans or sorts');
+  assert.equal(snapshotStatus(config, { load: sibling.load }).received, 600);
+  assert.equal(stateOf(config).sql.all<{ n: number }>('SELECT COUNT(*) AS n FROM snapshot_rows')[0].n, 600);
+
+  // Fault injection: rollback on UPDATE snapshot_captures, DELETE FROM snapshot_captures, DELETE FROM meta
+  const inner = durableSql(fakeDurableStorage());
+  let failPattern: RegExp | null = null;
+  const faultySql: Sql = {
+    ...inner,
+    run: (query, ...params) => {
+      if (failPattern && failPattern.test(query)) throw new Error('injected fault');
+      inner.run(query, ...params);
+    },
+  };
+  const faultyConfig = { home: join(tempDir(), 'never'), state: { sql: faultySql, files: sqlFiles(inner) } };
+  const faultTarget = paste(faultyConfig, 'followers', '2026-01-03', 3);
+  snapshotPaste(faultyConfig, { importId: ID, load: faultTarget.load, at: 0, text: [0, 1, 2].map((i) => url(`fault${i}`)).join('\n') });
+  const faultReq = abandonArgsFor(faultyConfig, 'followers', faultTarget.load, ID, 2);
+  t.mock.timers.tick(DAY_MS);
+
+  const beforeFirst = fullState(faultyConfig);
+  failPattern = /^UPDATE snapshot_captures/;
+  assert.throws(() => abandonManualSnapshot(faultyConfig, faultReq), /injected fault/);
+  assert.deepEqual(fullState(faultyConfig), beforeFirst, 'rollback on UPDATE snapshot_captures');
+
+  failPattern = null;
+  assert.equal(abandonManualSnapshot(faultyConfig, faultReq).status, 'abandoning');
+
+  const beforeFinal = fullState(faultyConfig);
+  for (const pattern of [/^DELETE FROM snapshot_captures/, /^DELETE FROM meta/]) {
+    failPattern = pattern;
+    assert.throws(() => abandonManualSnapshot(faultyConfig, faultReq), /injected fault/);
+    assert.deepEqual(fullState(faultyConfig), beforeFinal, `rollback on ${pattern}`);
+  }
+  failPattern = null;
+  assert.equal(abandonManualSnapshot(faultyConfig, faultReq).status, 'abandoned');
 });

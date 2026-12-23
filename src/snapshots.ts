@@ -18,7 +18,7 @@ export interface SnapshotSummary {
   expectedRows: number;
   received: number;
   observed: number;
-  status: 'open' | 'ready';
+  status: 'open' | 'ready' | 'abandoning';
 }
 
 export interface SnapshotChange {
@@ -69,7 +69,26 @@ export interface SnapshotRecoveryInspection {
   exportMarkers: { loadOpen: boolean; loadSaving: boolean };
 }
 
+export interface AbandonManualSnapshotInput {
+  importId: string;
+  load: string;
+  generation: number;
+  revision: number;
+  received: number;
+  limit?: number;
+}
+
+export interface AbandonManualSnapshotResult {
+  load: string;
+  kind: SnapshotKind;
+  status: 'abandoning' | 'abandoned';
+  done: boolean;
+  deletedRows: number;
+  hasMoreRows: boolean;
+}
+
 export const SNAPSHOT_CHUNK_MAX = 250;
+export const SNAPSHOT_ABANDON_ROWS_MAX = 250;
 export const SNAPSHOT_ROWS_MAX = 100_000;
 const URL_MAX = 256;
 const NAME_MAX = 200;
@@ -239,10 +258,11 @@ function observationOf(row: unknown, pos: number): Observation {
 const conflict = (pos: number) => new LinkError(`Row ${pos} conflicts with an earlier row for the same profile: two different names. Linken stored nothing from this chunk.`);
 
 function summaryOf(config: StateConfig, row: Row): SnapshotSummary {
+  const statusOk = row.status === 'open' || row.status === 'ready' || (row.status === 'abandoning' && row.source === 'manual-paste');
   const ok = isKind(row.kind) && SOURCES[row.kind].includes(row.source as SnapshotSource) && (row.complete === 0 || row.complete === 1)
-    && (row.status === 'open' || row.status === 'ready') && isCount(row.expected) && row.expected <= SNAPSHOT_ROWS_MAX
+    && statusOk && isCount(row.expected) && row.expected <= SNAPSHOT_ROWS_MAX
     && isCount(row.received) && row.received <= row.expected && isCount(row.observed) && row.observed <= row.received
-    && (row.status === 'open' || row.received === row.expected) && isCanonicalTime(row.captured_at) && row.id === idOf(row.kind, row.captured_at) && isImportId(row.import_id);
+    && (row.status !== 'ready' || row.received === row.expected) && isCanonicalTime(row.captured_at) && row.id === idOf(row.kind, row.captured_at) && isImportId(row.import_id);
   if (!ok) throw corrupt(config, row.id);
   return {
     load: row.id, kind: row.kind as SnapshotKind, capturedAt: row.captured_at,
@@ -321,6 +341,7 @@ function beginIn(config: StateConfig, sql: Sql, { importId, kind, at, source, co
   }
   const was = found.summary;
   if (found.importId !== importId || was.provenance.source !== source || was.provenance.complete !== complete || was.expectedRows !== expectedRows) throw taken(kind, at);
+  if (was.status === 'abandoning') throw new LinkError(`Snapshot ${was.load} is being abandoned. Finish abandoning it before starting a new snapshot at that time.`);
   return was;
 }
 
@@ -353,6 +374,7 @@ function rowsOf(input: RowsInput) {
 
 function rowsIn(config: StateConfig, sql: Sql, { importId, load, at, rows, names }: ReturnType<typeof rowsOf>) {
   const { seq, summary } = ownedBy(captureFor(config, sql, load), importId);
+  if (summary.status === 'abandoning') throw new LinkError(`Snapshot ${summary.load} is being abandoned and can no longer take rows. Nothing changed.`);
   if (at + rows.length > summary.expectedRows) throw new LinkError(`Snapshot ${summary.load} declared ${summary.expectedRows} rows, so a chunk ends by row ${summary.expectedRows}.`);
   const result = (stored: number, received: number) => ({ load: summary.load, at, stored, repeated: stored === 0, received });
   const held = sql.all<Observation>('SELECT url, name FROM snapshot_rows WHERE capture = ? AND pos >= ? AND pos < ? ORDER BY pos', seq, at, at + rows.length);
@@ -394,6 +416,7 @@ const finishOf = (input: FinishInput) => ({ importId: importIdOf(isObject(input)
 
 function finishIn(config: StateConfig, sql: Sql, { importId, load }: ReturnType<typeof finishOf>): SnapshotSummary {
   const { seq, summary } = ownedBy(captureFor(config, sql, load), importId);
+  if (summary.status === 'abandoning') throw new LinkError(`Snapshot ${summary.load} is being abandoned and cannot be finished. Nothing changed.`);
   if (summary.status === 'ready') return summary;
   if (summary.received !== summary.expectedRows) {
     throw new LinkError(`Snapshot ${summary.load} has ${summary.received} of ${summary.expectedRows} rows. Send the missing chunks, then finish again. Nothing changed.`);
@@ -522,6 +545,69 @@ export function inspectSnapshotRecovery(config: StateConfig, input: SnapshotReco
   return { kind, captures, nextCursor: page.length > (limit as number) ? captures.at(-1)!.load : null, exportMarkers };
 }
 
+function abandonOf(input: AbandonManualSnapshotInput) {
+  const raw = isObject(input) ? input : ({} as Record<string, unknown>);
+  const importId = importIdOf(raw.importId);
+  const load = loadOf(raw.load);
+  const { generation, revision, received, limit = SNAPSHOT_ABANDON_ROWS_MAX } = raw;
+  if (typeof generation !== 'number' || !Number.isSafeInteger(generation) || generation < 1) {
+    throw new LinkError('Abandoning a manual snapshot requires a positive integer recovery generation from inspectSnapshotRecovery.');
+  }
+  if (!isCount(revision) || revision > SNAPSHOT_ROWS_MAX) {
+    throw new LinkError('Abandoning a manual snapshot requires an integer recovery revision from inspectSnapshotRecovery.');
+  }
+  if (!isCount(received) || received > SNAPSHOT_ROWS_MAX) {
+    throw new LinkError('Abandoning a manual snapshot requires the received row count from inspectSnapshotRecovery.');
+  }
+  if (typeof limit !== 'number' || !Number.isSafeInteger(limit) || limit < 1 || limit > SNAPSHOT_ABANDON_ROWS_MAX) {
+    throw new LinkError(`A snapshot abandonment batch limit is an integer from 1 to ${SNAPSHOT_ABANDON_ROWS_MAX}.`);
+  }
+  return { importId, load, generation, revision, received, limit };
+}
+
+function abandonIn(config: StateConfig, sql: Sql, { importId, load, generation, revision, received, limit }: ReturnType<typeof abandonOf>): AbandonManualSnapshotResult {
+  if (sql.all('SELECT 1 FROM meta WHERE key = ?', SAVING).length > 0) {
+    throw new LinkError('An export save is in progress, so manual snapshot abandonment is refused. Nothing changed.');
+  }
+  const found = captureOf(config, sql, load);
+  if (found === undefined) throw new LinkError('That snapshot is not recorded here. Nothing changed.');
+  const { seq, summary } = ownedBy(found, importId);
+  if (summary.provenance.source !== 'manual-paste') {
+    throw new LinkError(`Snapshot ${summary.load} was not begun as a manual paste import and cannot be abandoned here. Nothing changed.`);
+  }
+  if (summary.status !== 'open' && summary.status !== 'abandoning') {
+    throw new LinkError(`Snapshot ${summary.load} is already ready and cannot be abandoned. Nothing changed.`);
+  }
+  const key = recoveryKey(summary.load);
+  const stored = storedRecoveryOf(recoveryValueOf(sql, key));
+  if (stored === null || stored.receivedAtRevision !== summary.received) {
+    throw new LinkError(`Snapshot ${summary.load} does not have reliable recovery evidence. Nothing changed.`);
+  }
+  if (stored.generation !== generation || stored.revision !== revision || summary.received !== received) {
+    throw new LinkError(`Snapshot ${summary.load} changed since recovery inspection. Inspect it again before abandoning. Nothing changed.`);
+  }
+  if (recoveryAge(stored, new Date().getTime()) !== 'stale') {
+    throw new LinkError(`Snapshot ${summary.load} is not eligible for abandonment yet. Nothing changed.`);
+  }
+  const batch = sql.all<{ pos: number }>('SELECT pos FROM snapshot_rows WHERE capture = ? ORDER BY pos LIMIT ?', seq, limit + 1);
+  const hasMoreRows = batch.length > limit;
+  const deletedRows = hasMoreRows ? limit : batch.length;
+  if (deletedRows > 0) sql.run('DELETE FROM snapshot_rows WHERE capture = ? AND pos <= ?', seq, batch[deletedRows - 1].pos);
+  if (hasMoreRows) {
+    if (summary.status === 'open') sql.run("UPDATE snapshot_captures SET status = 'abandoning' WHERE seq = ?", seq);
+    return { load: summary.load, kind: summary.kind, status: 'abandoning', done: false, deletedRows, hasMoreRows: true };
+  }
+  sql.run('DELETE FROM snapshot_captures WHERE seq = ?', seq);
+  sql.run('DELETE FROM meta WHERE key = ?', key);
+  return { load: summary.load, kind: summary.kind, status: 'abandoned', done: true, deletedRows, hasMoreRows: false };
+}
+
+export function abandonManualSnapshot(config: StateConfig, input: AbandonManualSnapshotInput): AbandonManualSnapshotResult {
+  const req = abandonOf(input);
+  const sql = stateOf(config).sql;
+  return sql.transaction(() => abandonIn(config, sql, req));
+}
+
 const isStoredName = (v: unknown) => v === null || (typeof v === 'string' && v !== '' && v.length <= NAME_MAX && v.isWellFormed() && v.trim().replace(/\s+/g, ' ') === v);
 
 function keysOf(config: StateConfig, sql: Sql, side: { seq: number; id: string }, after?: string): { keys: Map<string, string | null>; full: boolean; last: string | undefined } {
@@ -556,6 +642,7 @@ export function snapshotDiff(config: StateConfig, input: { load: string; limit?:
   const sql = stateOf(config).sql;
   return sql.transaction(() => {
     const { seq, summary: current } = captureFor(config, sql, load);
+    if (current.status === 'abandoning') throw new LinkError(`Snapshot ${current.load} is being abandoned and cannot be compared.`);
     if (current.status !== 'ready') throw new LinkError(`Snapshot ${current.load} is still open. Finish it before comparing.`);
     const prior = sql.all<Row>(
       `SELECT ${COLUMNS} FROM snapshot_captures WHERE kind = ? AND status = 'ready' AND (captured_at, id) < (?, ?) ORDER BY captured_at DESC, id DESC LIMIT 1`,
