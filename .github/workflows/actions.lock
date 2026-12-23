@@ -7,16 +7,20 @@ workflows:
     '.github/workflows/cross-os.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-node@v7.2.0'
+    '.github/workflows/linux-release.yml':
+        - 'actions/checkout@v7.0.1'
     '.github/workflows/pages.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/deploy-pages@v5.0.1'
         - 'actions/setup-node@v7.2.0'
         - 'actions/upload-pages-artifact@v5.0.0'
-        - 'soulcraft-org/git-crafter@v7.2.0'
+        - 'soulcraft-org/bastion@v7.2.0'
     '.github/workflows/scorecard.yml':
         - 'actions/checkout@v7.0.1'
         - 'github/codeql-action@v4.39.5'
         - 'ossf/scorecard-action@v2.6.0'
+    '.github/workflows/wiki.yml':
+        - 'actions/checkout@v7.0.1'
 dependencies:
     'actions/checkout@v7.0.1':
         ref: 'v7.0.1'
@@ -65,7 +69,7 @@ dependencies:
         commit: 'sha1-23f22cd43608bae7a1f1fa2603d7314dee9538a5'
         owner_id: 67707773
         repo_id: 421101922
-    'soulcraft-org/git-crafter@v7.2.0':
+    'soulcraft-org/bastion@v7.2.0':
         ref: 'v7.2.0'
         commit: 'sha1-6ad6259ac745e3ca4ac3be70177bc7a9a2e719ae'
         owner_id: 343296826
