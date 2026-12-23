@@ -6,6 +6,7 @@ This folder (`docs/wiki/`) in `Colorado-Startups/linken` is the canonical wiki s
 
 | Proof boundary | Meaning |
 | --- | --- |
+| Public product page | [coloradostartups.org/linken-app/](https://coloradostartups.org/linken-app/) (linked from `README.md` via `#308`, `589262f`) |
 | Released `v1.5.2` (`73ba29f`) | `38` tools, `8` skills, Schema v3. Dated receipts below (Lighthouse, timings, sizes) describe this tag as written, not current buyer or deployed proof |
 | Unreleased source (`0eb` era) | `44` tools, Schema v4, `6` snapshot-history tools. Not yet released, frozen, or buyer-proven; see [SPEC acceptance index](https://github.com/Colorado-Startups/linken/blob/main/SPEC.md) |
 | Host coverage | Run your own open-weight model on Cloudflare paired with Linken's docs, or connect AI apps you already use like Hermes, OpenCode, and Devin over MCP. Only you see your data. Documented recipes are schema/handshake proof, not end-to-end buyer testing on every host/OS combination |
@@ -38,12 +39,12 @@ Dated receipts for the released `v1.5.2` tag (`73ba29f`) as written. They are hi
 
 | Page | Covers |
 | --- | --- |
-| [[Realm Regions and HUD|Realm-Regions-and-HUD]] | 3-Adventure Hub (Personal Profile, Company Page `API`+`Guided`, Group Citadel + Weekly Threads), `100/100/100/100` Lighthouse, `534 KB` WebP sprites |
-| [[Top Voice and Outcome Radar|Top-Voice-and-Outcome-Radar]] | 6 editorial pillars (`< 1 ms`), `analytics_sync` Outcome Ledger, `company_analytics_sync` KPIs |
-| [[AI App MCP Pairing|AI-App-MCP-Pairing]] | Running your own open-weight model on Cloudflare or connecting AI apps you already use, `server.json`, `SKILL.md`, `dist/linken-v1.5.2.mcpb` |
-| [[Lightbringer Codex and Arena|Lightbringer-Codex-and-Arena]] | 5-boss Troll Combat matrix (`.webp`), 6 60-second Codex guides, Group Elf/Troll & Weekly Threads rhythm |
-| [[Safety Gates and Schema|Safety-Gates-and-Schema]] | macOS + Linux (`zenity`/`kdialog`/`/dev/tty`) Human Publish Gate, Keychain & Secret Service isolation, Schema v3 |
-| [[Ecosystem Alignment|Ecosystem-Alignment]] | `v1.5.2` shipped alignment (`#269` via `#277`; Notifications Watch `#278`/`#280`/`#281`), TypeScript `81%+` footprint, Apache-2.0 OSS |
+| [Realm Regions and HUD](https://github.com/Colorado-Startups/linken/wiki/Realm-Regions-and-HUD) | 3-Adventure Hub (Personal Profile, Company Page `API`+`Guided`, Group Citadel + Weekly Threads), `100/100/100/100` Lighthouse, `534 KB` WebP sprites |
+| [Top Voice and Outcome Radar](https://github.com/Colorado-Startups/linken/wiki/Top-Voice-and-Outcome-Radar) | 6 editorial pillars (`< 1 ms`), `analytics_sync` Outcome Ledger, `company_analytics_sync` KPIs |
+| [AI App MCP Pairing](https://github.com/Colorado-Startups/linken/wiki/AI-App-MCP-Pairing) | Running your own open-weight model on Cloudflare or connecting AI apps you already use, `server.json`, `SKILL.md`, `dist/linken-v1.5.2.mcpb` |
+| [Lightbringer Codex and Arena](https://github.com/Colorado-Startups/linken/wiki/Lightbringer-Codex-and-Arena) | 5-boss Troll Combat matrix (`.webp`), 6 60-second Codex guides, Group Elf/Troll & Weekly Threads rhythm |
+| [Safety Gates and Schema](https://github.com/Colorado-Startups/linken/wiki/Safety-Gates-and-Schema) | macOS + Linux (`zenity`/`kdialog`/`/dev/tty`) Human Publish Gate, Keychain & Secret Service isolation, Schema v3 |
+| [Ecosystem Alignment](https://github.com/Colorado-Startups/linken/wiki/Ecosystem-Alignment) | `v1.5.2` shipped alignment (`#269` via `#277`; Notifications Watch `#278`/`#280`/`#281`), TypeScript `81%+` footprint, Apache-2.0 OSS |
 
 ## 38 MCP Tools Across 8 Workflow Skills (released `v1.5.2`)
 
@@ -84,3 +85,13 @@ Current status, priorities, and sequencing live only on [Project Board #9](https
 | Portability | [P1 `343786379`](https://github.com/orgs/Colorado-Startups/projects/9?pane=issue&itemId=343786379) official third-party eligibility and consent; [P2 `344737368`](https://github.com/orgs/Colorado-Startups/projects/9?pane=issue&itemId=344737368) authorized baseline; [P3 `344737370`](https://github.com/orgs/Colorado-Startups/projects/9?pane=issue&itemId=344737370) changelog within consent |
 | [Issue `#293`](https://github.com/Colorado-Startups/linken/issues/293) | Blocking defect: archive input ambiguity (unrecognized headings, empty/ambiguous sources, duplicate basenames) |
 | [Card `344688073`](https://github.com/orgs/Colorado-Startups/projects/9?pane=issue&itemId=344688073) | W1 public tracking-rules cleanup |
+
+## Canonical Character Art (Brand Decision 141)
+
+| Asset | Canonical Source |
+| --- | --- |
+| Portrait (`512x512` Web) | ![Linken](https://coloradostartups.org/art/avatars/linken.png) ([`coloradostartups.org/art/avatars/linken.png`](https://coloradostartups.org/art/avatars/linken.png)) |
+| Master (`1024x1024` PNG) | [`character-kit/avatars/linken-1024.png`](https://github.com/Colorado-Startups/character-kit/blob/main/avatars/linken-1024.png) |
+| Wide Brand Card (`1280x640`) | [`brand/dist/social/link.jpg`](https://github.com/Colorado-Startups/brand/blob/main/dist/social/link.jpg) |
+
+**Sync rule:** `Colorado-Startups/brand` owns wide cards, keeper stills, and Rive scenes; `Colorado-Startups/character-kit` owns `512`/`1024` gold-octagon avatars and SHA-256 `avatars/manifest.json`. Upgraded `ui/assets/art/hero-linken.png` and `.webp` to the hand-painted cobalt-tunic elf scout style (`linken#306`).

@@ -38,7 +38,7 @@ flowchart TB
 | Layer | Verified Benchmark (`v1.5.2`) | Implementation |
 | --- | --- | --- |
 | **Lighthouse Audit** | `100/100/100/100` (Perf, A11y, Best Practices, SEO) at `82ccb80` (`#276`) & `#278` | `:focus-visible` outlines, ARIA `tablist` / `progressbar` (`aria-valuenow`), WCAG AA `#8c5604` contrast, `<= 900px` & `<= 480px` grids |
-| **WebP Sprites & Asset Cap** | `534 KB` (`546,980` B) across `12` `.webp` sprites (`2.26 MB` total `ui/assets/` `< 3 MB` Worker cap) | `8` art sprites (`ui/assets/art/*.webp`) + `4` 3D relics (`ui/assets/meshy/*.webp`) + `29.4 KB` `256x256` `hero-linken.png` + `3` `.mp4` loops |
+| **WebP Sprites & Asset Cap** | `534 KB` (`546,980` B) across `12` `.webp` sprites (`2.26 MB` total `ui/assets/` `< 3 MB` Worker cap) | `8` art sprites (`ui/assets/art/*.webp`) + `4` 3D relics (`ui/assets/meshy/*.webp`) + `256x256` painterly `hero-linken.png` (Decision 141) + `3` `.mp4` loops |
 | **TypeScript UI Build** | `0` drift (`node tools/build-ui.ts --check`) | `ui/src/{api,audio,dom,map,adventure1,adventures23,game}.ts` compiled to `ui/*.js` |
 | **DOM & Canvas Safety** | `0` `innerHTML`, `0` `eval` (`ast-grep` & `semgrep` clean) | `ui/dom.js` (`createElement` + `textContent` + SVG NS) & `ui/map.js` interactive drag-tilt canvas |
 | **Loopback & CSRF Defense** | Strict `UI_CSP` (`default-src 'self'`) | Validates `127.0.0.1`/`localhost` `Host` & `Origin`, `Sec-Fetch-Site: same-origin`, `timingSafeEqual` `x-linken-csrf` |
