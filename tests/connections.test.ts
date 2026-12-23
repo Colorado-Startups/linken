@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseCsv, records } from '../src/csv.ts';
+import { parseCsv, parseTable, records } from '../src/csv.ts';
 import { gapRange, pace } from '../src/connections.ts';
 import { loadKeep, loadRules, rate, scoreMissionValue, utcDaysBetween, type Row, type Rules } from '../src/rater.ts';
 import { durableSql, sqlFiles, stateOf } from '../src/state.ts';
@@ -19,6 +19,12 @@ import { folderItems, makeZip } from './zip-writer.ts';
 test('the CSV reader keeps quoted commas, doubled quotes and line breaks, and skips a preamble', () => {
   assert.deepEqual(parseCsv('a,b\r\n"x, y","say ""hi""\nbye"\r\nlast,'), [['a', 'b'], ['x, y', 'say "hi"\nbye'], ['last', '']]);
   assert.deepEqual(records('Notes:\n"A long\nnote"\n\nFirst Name,Last Name\nAda,Example\n', 'first name'), [{ 'first name': 'Ada', 'last name': 'Example' }]);
+  const ok = parseTable('Notes:\n"A note"\n\nFirst Name,Last Name,URL\n\r\n', 'first name');
+  assert.deepEqual(ok, { head: ['first name', 'last name', 'url'], rows: [], wellFormed: true });
+  assert.equal(parseTable('Given Name,Last Name\nAda,Example\n', 'first name').head, null);
+  for (const bad of ['First Name,Last Name,URL\n"', 'First Name,Last Name,URL\nAda,"Ex"ample,u\n', 'First Name,Last Name,URL\nAda,Ex"ample,u\n', 'First Name,Last Name,URL\n""\n']) {
+    assert.equal(parseTable(bad, 'first name').wellFormed, false, JSON.stringify(bad));
+  }
 });
 
 const NOW = new Date('2026-11-13T12:00:00Z');
@@ -174,6 +180,31 @@ test('a missing Connections.csv is a tool error', async () => {
   const r = await tool('archive_load', { path: empty });
   assert.equal(r.isError, true);
   assert.match(r.text, /no Connections\.csv/);
+});
+
+test('archive_load refuses unreadable or ambiguous Connections.csv and keeps prior mark and note (#293)', async () => {
+  const { config, tool } = setup();
+  const folder = exportFolder();
+  await tool('archive_load', { path: folder });
+  await tool('connections_mark', { url: URL_OF('lou'), action: 'keep', note: 'Keep fictional note' });
+  const before = readConnections(config);
+
+  const badDir = tempDir();
+  writeFileSync(join(badDir, 'Connections.csv'), `Given Name,Family Name,Profile\nAda,Example,${URL_OF('ada')}\n`);
+  const badRes = await tool('archive_load', { path: badDir, snapshot: { capturedAt: '2026-11-02', complete: true } });
+  assert.equal(badRes.isError, true);
+  assert.match(badRes.text, /recognized, well-formed/);
+  assert.deepEqual(readConnections(config), before);
+
+  const ambDir = tempDir();
+  mkdirSync(join(ambDir, 'a'), { recursive: true });
+  mkdirSync(join(ambDir, 'z'), { recursive: true });
+  writeFileSync(join(ambDir, 'a', 'Connections.csv'), `First Name,Last Name,URL\nAda,Example,${URL_OF('ada')}\n`);
+  writeFileSync(join(ambDir, 'z', 'CONNECTIONS.CSV'), `Given Name,Family Name,Profile\nAda,Example,${URL_OF('ada')}\n`);
+  const ambRes = await tool('archive_load', { path: ambDir, snapshot: { capturedAt: '2026-11-02', complete: true } });
+  assert.equal(ambRes.isError, true);
+  assert.match(ambRes.text, /more than one Connections\.csv/);
+  assert.deepEqual(readConnections(config), before);
 });
 
 test('re-loading keeps marks and removed states, and next returns rows in reason order', async () => {

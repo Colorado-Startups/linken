@@ -11,7 +11,7 @@
 // | loadFinish | Checks every row arrived, then copies the staged rows over the stored ones; call it until it says done | rowsPerCall rows |
 // | loadStatus | Which load is open and how far it got, so an app that restarts can go on | A few queries |
 import { LinkError, type Config } from './core.ts';
-import { hasWord, normUrl, type Parsed, type Person, type Thread } from './export.ts';
+import { hasWord, normUrl, type ConnectionsSchema, type Parsed, type Person, type Thread } from './export.ts';
 import { missionTerms } from './grow.ts';
 import { inboxSql, markInboxLoaded } from './inbox.ts';
 import { loadKeep, loadRules, rate, type Keep, type Row, type Rules } from './rater.ts';
@@ -141,6 +141,12 @@ function shareDatesOf(v: unknown): string[] | undefined {
     throw new LinkError('shareDates must be an array of YYYY-MM-DD strings.');
   }
   return [...v];
+}
+
+function connectionsSchemaOf(v: unknown): ConnectionsSchema | undefined {
+  if (v === undefined) return undefined;
+  if (v === 'recognized') return 'recognized';
+  throw new LinkError('Connections.csv does not have a recognized, well-formed First Name, Last Name, and URL schema. Nothing changed.');
 }
 
 /** A person as parseExport writes one, with only its own fields; undefined when it is not one. */
@@ -281,7 +287,7 @@ function stageConnections(sql: Sql, ids: number[], rows: Connection[], derive: D
 export function loadBegin(
   config: Config,
   env: Env,
-  input: { people: number; threads: number; has: Has; ownerProfile?: OwnerProfile; shareDates?: string[]; snapshot?: Capture },
+  input: { people: number; threads: number; has: Has; ownerProfile?: OwnerProfile; shareDates?: string[]; snapshot?: Capture; connectionsSchema?: ConnectionsSchema },
 ): { load: string; rows_per_call: number | null } {
   const { people, threads, has } = input ?? {};
   if (!isCount(people) || !isCount(threads) || !isObject(has) || typeof has.company !== 'boolean' || typeof has.position !== 'boolean') {
@@ -290,6 +296,7 @@ export function loadBegin(
   const ownerProfile = ownerProfileOf(input.ownerProfile);
   const shareDates = shareDatesOf(input.shareDates);
   const snapshot = snapshotCaptureOf(input.snapshot);
+  connectionsSchemaOf(input.connectionsSchema);
   if (snapshot && people > SNAPSHOT_ROWS_MAX) throw new LinkError(`A snapshot holds at most 100,000 rows; this export has ${people} people. Load it without a snapshot.`);
   const sql = connectionsSql(config);
   inboxSql(config);
@@ -488,6 +495,7 @@ export function loadStatus(config: Config) {
  * even when it is unreadable.
  */
 export function loadParsed(config: Config, env: Env, parsed: Parsed, options?: { snapshot?: Capture }): Finished {
+  connectionsSchemaOf(parsed.connectionsSchema);
   const snapshot = snapshotCaptureOf(options?.snapshot);
   const sql = connectionsSql(config);
   const left = savingOf(config, sql) && openOf(config, sql);
@@ -498,6 +506,7 @@ export function loadParsed(config: Config, env: Env, parsed: Parsed, options?: {
     has: parsed.has,
     ownerProfile: parsed.ownerProfile,
     shareDates: parsed.shareDates,
+    ...(parsed.connectionsSchema !== undefined ? { connectionsSchema: parsed.connectionsSchema } : {}),
     ...(snapshot ? { snapshot } : {}),
   });
   const size = chunkRows(config) ?? BATCH;
