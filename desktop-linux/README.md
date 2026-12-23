@@ -1,48 +1,141 @@
 # Linken Linux Desktop App (Apache-2.0)
 
-Free open-source Tauri 2 desktop shell for Ubuntu, Debian (`.deb`), and portable Linux (`.AppImage`), providing a self-contained setup and control UI (`desktop-linux/dist/`) and delegating native security boundaries to `character-kit-core`. This page documents source builds only; it does not claim that a Linux binary download is currently attached to a release.
+Free open-source Tauri 2 desktop shell for Linux (`.flatpak`, `.deb`, and `.AppImage`). It stages the playable **3-Adventure Lightbringer's Realm HUD** (`ui/` + `desktop-linux/dist/desktop-api.js`) alongside the collapsible **Vault & Setup** drawer and isolated approval modal (`approve.html`), delegating native security boundaries to `character-kit-core`.
 
-| Artifact | Target | Architecture | How obtained |
+| Artifact | Target | Architecture | Availability |
 |---|---|---|---|
-| **AppImage** | Portable x86_64 and arm64 Linux | `x64`, `arm64` | Build from source below; no release binary is claimed here |
-| **Debian Package** | Ubuntu 22.04+ / Debian 12+ | `amd64`, `arm64` | Build from source below; no release binary is claimed here |
-| **Local Tests** | Rust 1.94+ | host | `cargo +1.94.0 test --locked --manifest-path desktop-linux/src-tauri/Cargo.toml` |
+| **Flatpak** (`org.coloradostartups.linken`) | Any Linux with Flatpak + Flathub (`org.gnome.Platform//48`) | `x86_64`, `aarch64` | CI workflow artifacts until a version `> 1.5.2` is tagged; `v1.5.2` does not attach Linux bundles |
+| **Debian Package** (`.deb`) | Ubuntu 22.04+ / Debian 12+ | `amd64`, `arm64` | CI workflow artifacts until a version `> 1.5.2` is tagged; `v1.5.2` does not attach Linux bundles |
+| **AppImage** (`.AppImage`) | Portable Linux | `x86_64`, `aarch64` | CI workflow artifacts until a version `> 1.5.2` is tagged; `v1.5.2` does not attach Linux bundles |
+| **Checksums** (`SHA256SUMS-<arch>.txt`) | Verification | `x64`, `arm64` | Generated beside `.deb`, `.AppImage`, `.flatpak`, manifest, and metainfo |
 
 | Proof boundary | Meaning |
 |---|---|
-| Post-tag shell evidence `#282` | A Worker health-smoke check, not proof of the full Linux desktop game/HUD flow |
-| Full Linux proof still required | Install, launch, approve or cancel in the UI, play the game/HUD path, update, recover, and remove it as a Linux user would |
+| Release `v1.5.2` | Attaches `linken-v1.5.2.mcpb` only; no `.flatpak`, `.deb`, or `.AppImage` downloads are attached to `v1.5.2` |
+| Version `> 1.5.2` | Release download links will apply only after a new version is frozen, tagged, and verified end-to-end |
+| Desktop HUD scope | Runs all 3 Adventures locally with safe rehearsal and Guided checklists; live LinkedIn API publishing still uses `LINKEN_HELPER_CMD` and the Human Publish Gate |
+
+## Verify Checksums
+
+Before installing any downloaded artifact or CI bundle, verify its digest:
+
+```bash
+sha256sum -c SHA256SUMS-x64.txt   # or SHA256SUMS-arm64.txt
+```
+
+## Install
+
+### Flatpak (recommended sandboxed route)
+
+```bash
+flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+flatpak install --user ./Linken_<version>_<arch>.flatpak
+flatpak run org.coloradostartups.linken
+```
+
+### Debian / Ubuntu (`.deb`)
+
+```bash
+sudo apt-get install -y ./Linken_<version>_<arch>.deb
+linken-desktop
+```
+
+### AppImage (portable, with FUSE fallback)
+
+```bash
+chmod +x ./Linken_<version>_<arch>.AppImage
+./Linken_<version>_<arch>.AppImage
+```
+
+If your host or container lacks FUSE (`No suitable fusermount binary found` or `fuse: device not found`), run without FUSE:
+
+```bash
+APPIMAGE_EXTRACT_AND_RUN=1 ./Linken_<version>_<arch>.AppImage
+```
+
+Or extract explicitly once:
+
+```bash
+./Linken_<version>_<arch>.AppImage --appimage-extract
+./squashfs-root/AppRun
+```
+
+## Update (Retaining Local State)
+
+State stays separate from the app binary in `linken-state.json` (mode `0600`).
+
+| Format | State Path | Update Command |
+|---|---|---|
+| Flatpak | `~/.var/app/org.coloradostartups.linken/data/org.coloradostartups.linken/linken-state.json` | `flatpak install --user --reinstall ./Linken_<new>_<arch>.flatpak` |
+| `.deb` | `~/.local/share/org.coloradostartups.linken/linken-state.json` | `sudo apt-get install -y ./Linken_<new>_<arch>.deb` |
+| AppImage | `~/.local/share/org.coloradostartups.linken/linken-state.json` | Replace the `.AppImage` file and run the new binary |
+
+## Recovery
+
+| Issue | Recovery |
+|---|---|
+| Corrupt `linken-state.json` | The HUD boots into safe recovery mode and shows a warning in **Vault & Setup**. Click **Reset Local State** or delete `linken-state.json` and relaunch. |
+| Halt Guard active | Writes pause until you review the warning and reset local state (or remove `~/.linken/halt` when using the Node CLI route). |
+| Secret Service locked or absent | Unlock your desktop keyring (`gnome-keyring` / `kwallet`) so `org.freedesktop.secrets` answers; the HUD stays playable in local sandbox mode without a stored key. |
+| Blank WebKitGTK window / headless CI | Launch with `WEBKIT_DISABLE_DMABUF_RENDERER=1 LIBGL_ALWAYS_SOFTWARE=1`. |
+
+## Removal / Uninstall
+
+| Format | Remove App | Remove User Data |
+|---|---|---|
+| Flatpak | `flatpak uninstall --user org.coloradostartups.linken` | Add `--delete-data` to the command above |
+| `.deb` | `sudo apt-get purge -y linken` | `rm -rf ~/.local/share/org.coloradostartups.linken` |
+| AppImage | Delete the `.AppImage` (and `squashfs-root/` if extracted) | `rm -rf ~/.local/share/org.coloradostartups.linken` |
+
+If you stored credentials in Linux Secret Service, clear them in **Vault & Setup** (**Clear All**) before uninstalling, or delete the `org.coloradostartups.linken` entries in your keyring manager.
 
 ## Architecture
 
-- **Frontend (`desktop-linux/dist/`)**: Serves the self-contained Apache-2.0 desktop setup/control UI (`index.html`, `app.js`, `styles.css`) plus the isolated approval modal (`approve.html`, `approve.js`) over Tauri IPC under a strict CSP.
+- **Staged HUD (`tools/stage-linux-hud.ts` -> `desktop-linux/dist-stage/`)**: Combines the playable 3-Adventure HUD (`ui/`), `desktop-linux/dist/desktop-api.js` (local API bridge over `state_load`/`state_save`/`secret_has`), the collapsible **Vault & Setup** drawer, and the isolated approval modal (`approve.html`, `approve.js`).
+- **Base Shell (`desktop-linux/dist/`)**: Keeps the standalone Apache-2.0 setup/control UI intact alongside the staged config (`desktop-linux/src-tauri/tauri.stage.conf.json`).
 - **Native Core (`character-kit-core` v1.1.1)**:
-  - **Keyring `AllowlistStore`**: Stores write-only allowlisted credentials (`linkedin-token`, `app-secret`) via Linux Secret Service (`keyring` 4.2.0) with `READABLE_SECRETS = &[]`, isolating OAuth provider tokens outside IPC.
-  - **OAuth 2.0 PKCE + GitHub Device Flow**: Ephemeral `127.0.0.1` loopback PKCE (`oauth::Flow`) restricted to configured providers and fine-grained GitHub App Device Flow (`github::GitHubAuth`).
-  - **Cloudflare Workers + Pinned Bundle Deploy**: Compile-time pinned `Bundle` multipart deploys via `cloudflare::Api` gated behind `ApprovalGate`.
+  - **Keyring `AllowlistStore`**: Write-only allowlisted credentials (`linkedin-token`, `app-secret`) via Linux Secret Service (`keyring` 4.2.0) with `READABLE_SECRETS = &[]`.
+  - **OAuth 2.0 PKCE + GitHub Device Flow**: Ephemeral `127.0.0.1` loopback PKCE (`oauth::Flow`) and fine-grained GitHub App Device Flow (`github::GitHubAuth`).
+  - **Cloudflare Workers + Pinned Bundle Deploy**: Compile-time pinned health-smoke `Bundle` multipart deploys via `cloudflare::Api` gated behind `ApprovalGate`.
   - **Approval Modal Isolation**: `capabilities/approve.json` restricts `approve-*` windows exclusively to `core:event:allow-listen`, `core:event:allow-unlisten`, `allow-approve-ready`, and `allow-approve-answer`.
   - **Atomic Files & Bounded State**: `files::validate_save_name`, `files::write_atomic` (`0o600`), and `state::StateStore`.
 
-## Build & Run on Linux
+## Build from Source on Linux
 
-1. Install WebKitGTK and Tauri system dependencies on Ubuntu/Debian:
+1. Install WebKitGTK, Tauri, and Flatpak build dependencies on Ubuntu/Debian:
 
 ```bash
 sudo apt-get update
 sudo apt-get install -y --no-install-recommends \
   libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev \
-  libxdo-dev libssl-dev libgtk-3-dev patchelf libfuse2t64
+  libxdo-dev libssl-dev libgtk-3-dev patchelf libfuse2t64 \
+  flatpak flatpak-builder appstream
 ```
 
-2. Run the native Rust test suite:
+2. Run the native Rust unit tests:
 
 ```bash
 cargo +1.94.0 test --locked --manifest-path desktop-linux/src-tauri/Cargo.toml
 ```
 
-3. Build the `.deb` and `.AppImage` targets configured in `desktop-linux/src-tauri/tauri.conf.json`:
+3. Stage the 3-Adventure HUD and build `.deb` + `.AppImage`:
 
 ```bash
+node tools/stage-linux-hud.ts
 cd desktop-linux
-npx --yes "@tauri-apps/cli@2.13.0" build --bundles deb,appimage -- --locked
+npx --yes "@tauri-apps/cli@2.13.0" build --bundles deb,appimage --config src-tauri/tauri.stage.conf.json -- --locked
+```
+
+4. Validate AppStream metadata and build the `.flatpak` bundle locally:
+
+```bash
+appstreamcli validate --no-net --explain desktop-linux/flatpak/org.coloradostartups.linken.metainfo.xml
+mkdir -p desktop-linux/flatpak/stage
+dpkg-deb -x desktop-linux/src-tauri/target/release/bundle/deb/*.deb desktop-linux/flatpak/stage
+flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+flatpak-builder --user --force-clean --disable-rofiles-fuse --install-deps-from=flathub \
+  --repo=/tmp/linken-fp-repo /tmp/linken-fp-build \
+  desktop-linux/flatpak/org.coloradostartups.linken.yml
+flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
+  /tmp/linken-fp-repo Linken_1.5.2_$(uname -m).flatpak org.coloradostartups.linken
 ```

@@ -8,6 +8,8 @@ on:
   pull_request:
     paths:
       - "desktop-linux/**"
+      - "ui/**"
+      - "tools/stage-linux-hud.ts"
       - ".github/workflows/linux-release.yml"
 
 permissions:
@@ -40,11 +42,16 @@ jobs:
     needs: test
     permissions:
       contents: write
-    uses: Colorado-Startups/character-kit/.github/workflows/linux-build.yml@49aae7774d55c1ba5b7961ec0d285d7503bcbec1 # v1.1.1
+    uses: Colorado-Startups/character-kit/.github/workflows/linux-build.yml@4ff8fdf7f08c8ed9abad05c326d7fb6b83bcf88c # main (flatpak-builder)
     with:
       app-dir: desktop-linux
       tauri-cli: "2.13.0"
       node-version: "26"
       architectures: x64,arm64
+      bundle-command: node tools/stage-linux-hud.ts
+      extra-config: desktop-linux/src-tauri/tauri.stage.conf.json
+      flatpak-manifest: desktop-linux/flatpak/org.coloradostartups.linken.yml
+      flatpak-metainfo: desktop-linux/flatpak/org.coloradostartups.linken.metainfo.xml
+      flatpak-app-id: org.coloradostartups.linken
       artifact-prefix: linken-linux
       attach-release: true

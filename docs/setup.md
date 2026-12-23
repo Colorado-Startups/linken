@@ -36,3 +36,16 @@ No step. The first start moves Linken's own files into one database.
 | `connections.json`, `removals.json`, `inbox.json`, `inbox-marks.json`, `replies.json`, `grow-state.json`, `group-events.json`, `post-log.json`, `ledger.jsonl` | Moved into `linken.db` (600). Each file is renamed `<name>.imported`, so you can delete it once you trust the move |
 | `voice.md`, `mission.json`, `rater.json`, `groups.json`, the halt file | Unchanged: still files you edit |
 | A file that is not readable JSON | Nothing moves. The error names the file; fix or delete it and the next call moves everything |
+
+## Update, Recovery, and Removal (Node / CLI / HUD Route)
+
+For packaged Linux desktop builds (`.flatpak`, `.deb`, `.AppImage`, and AppImage FUSE fallback), see [desktop-linux/README.md](../desktop-linux/README.md).
+
+| Task | Command or Action |
+| --- | --- |
+| **Update (retaining state)** | Pull or unpack the new release, run `npm ci --ignore-scripts && ./install.sh`. Your `~/.linken/linken.db` and stored token remain untouched. |
+| **Recover from Halt Guard** | Inspect the reason in `~/.linken/halt`, pause if LinkedIn showed a warning, then remove `~/.linken/halt` when safe to resume. |
+| **Recover from corrupt JSON** | Read the file named by `StateCorruptError`, fix or remove that JSON file, and rerun the command. |
+| **Recover from missing/symlink token** | `linken-token --read` exits `4` when missing and `1` on symlink paths. Ensure `${XDG_CONFIG_HOME:-$HOME/.config}/linken` is a real `0700` directory and rerun `linken-token`. |
+| **Remove (keep data)** | `rm -f ~/.local/bin/linken-linkedin ~/.local/bin/linken-token && rm -rf ~/.local/lib/linken` (add `sudo` and use `/usr/local/{bin,lib/linken}` if installed with `--hardened`). |
+| **Remove (delete all data)** | Also remove `~/.config/linken`, `~/.linken`, and `~/.linken-sample`, then delete the `linken-linkedin` keyring entry if stored in `secret-tool` or macOS Keychain. |

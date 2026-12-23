@@ -1,0 +1,49 @@
+id: org.coloradostartups.linken
+runtime: org.gnome.Platform
+runtime-version: '48'
+sdk: org.gnome.Sdk
+command: linken-desktop
+finish-args:
+  - --share=ipc
+  - --socket=fallback-x11
+  - --socket=wayland
+  - --device=dri
+  - --share=network
+  - --talk-name=org.freedesktop.secrets
+  - --talk-name=org.kde.StatusNotifierWatcher
+
+modules:
+  - name: linken
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 usr/bin/linken-desktop /app/bin/linken-desktop
+      - |
+        if [ -d usr/lib ]; then
+          mkdir -p /app/lib
+          cp -a usr/lib/. /app/lib/
+        fi
+      - |
+        desktop_src="$(find usr/share/applications -maxdepth 1 -type f -name '*.desktop' | head -n 1)"
+        test -n "$desktop_src"
+        install -Dm644 "$desktop_src" /app/share/applications/org.coloradostartups.linken.desktop
+        sed -i 's|^Exec=.*|Exec=linken-desktop|; s|^Icon=.*|Icon=org.coloradostartups.linken|' /app/share/applications/org.coloradostartups.linken.desktop
+        grep -q '^StartupWMClass=' /app/share/applications/org.coloradostartups.linken.desktop \
+          && sed -i 's|^StartupWMClass=.*|StartupWMClass=org.coloradostartups.linken|' /app/share/applications/org.coloradostartups.linken.desktop \
+          || echo 'StartupWMClass=org.coloradostartups.linken' >> /app/share/applications/org.coloradostartups.linken.desktop
+      - |
+        for sz in 32x32 128x128; do
+          icon_src="$(find "usr/share/icons/hicolor/$sz/apps" -maxdepth 1 -type f -name '*.png' | head -n 1 || true)"
+          if [ -n "$icon_src" ]; then
+            install -Dm644 "$icon_src" "/app/share/icons/hicolor/$sz/apps/org.coloradostartups.linken.png"
+          fi
+        done
+        hi_icon="$(find usr/share/icons/hicolor/256x256@2/apps usr/share/icons/hicolor/256x256/apps -maxdepth 1 -type f -name '*.png' 2>/dev/null | head -n 1 || true)"
+        if [ -n "$hi_icon" ]; then
+          install -Dm644 "$hi_icon" /app/share/icons/hicolor/256x256/apps/org.coloradostartups.linken.png
+        fi
+      - install -Dm644 org.coloradostartups.linken.metainfo.xml /app/share/metainfo/org.coloradostartups.linken.metainfo.xml
+    sources:
+      - type: dir
+        path: stage
+      - type: file
+        path: org.coloradostartups.linken.metainfo.xml
