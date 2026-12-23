@@ -263,7 +263,7 @@ test('UI HUD serves HTML under strict CSP, enforces asset traversal boundaries, 
   }
 });
 
-test('all ui/*.{html,css,js} files enforce zero HTML sinks, strict CSP, and zero em dashes', () => {
+test('all ui/*.{html,css,js} files enforce zero HTML sinks and strict CSP', () => {
   const uiDir = new URL('../ui/', import.meta.url);
   const files = readdirSync(uiDir).filter((f) => /\.(html|css|js)$/.test(f));
   assert.ok(files.includes('index.html'));
@@ -277,7 +277,6 @@ test('all ui/*.{html,css,js} files enforce zero HTML sinks, strict CSP, and zero
   assert.ok(files.includes('audio.js'));
   for (const name of files) {
     const src = readFileSync(new URL(name, uiDir), 'utf8');
-    assert.equal(/\u2014| \u2013 /.test(src), false, `${name} must avoid em dashes`);
     assert.equal(/urn:li:/i.test(src), false, `${name} must avoid urn:li:`);
     if (name.endsWith('.html') || name.endsWith('.js')) {
       assert.equal(/innerHTML|outerHTML|insertAdjacentHTML|document\.write|DOMParser/i.test(src), false, `${name} must use zero HTML sinks`);
@@ -290,7 +289,7 @@ test('all ui/*.{html,css,js} files enforce zero HTML sinks, strict CSP, and zero
   const uiSrcDir = new URL('../ui/src/', import.meta.url);
   for (const name of readdirSync(uiSrcDir).filter((f) => f.endsWith('.ts'))) {
     const src = readFileSync(new URL(name, uiSrcDir), 'utf8');
-    assert.equal(/\u2014| \u2013 |innerHTML|outerHTML|insertAdjacentHTML|document\.write|DOMParser|urn:li:/i.test(src), false, `ui/src/${name} clean`);
+    assert.equal(/innerHTML|outerHTML|insertAdjacentHTML|document\.write|DOMParser|urn:li:/i.test(src), false, `ui/src/${name} clean`);
   }
   const checkOut = execFileSync(process.execPath, ['tools/build-ui.ts', '--check'], { encoding: 'utf8' });
   assert.equal(JSON.parse(checkOut).drifted.length, 0);

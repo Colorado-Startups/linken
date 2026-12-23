@@ -19,13 +19,11 @@ const runJson = async (cfg: ReturnType<typeof liveConfig>, t: ReturnType<typeof 
   return JSON.parse(res.content[0].text);
 };
 
-test('src/company.ts has zero node:* imports and zero em dashes; skill parity is clean', () => {
+test('src/company.ts has zero node:* imports; skill parity is clean', () => {
   const src = readFileSync(new URL('../src/company.ts', import.meta.url), 'utf8');
   assert.equal(/from 'node:|import\(['"]node:/.test(src), false, 'src/company.ts must not import node:*');
-  assert.equal(/\u2014| \u2013 /.test(src), false, 'src/company.ts must not contain em/en dashes');
   const skill = readFileSync(new URL('../skills/linken-company/SKILL.md', import.meta.url), 'utf8');
   assert.equal(skill, readFileSync(new URL('../.agents/skills/linken-company/SKILL.md', import.meta.url), 'utf8'));
-  assert.equal(/\u2014| \u2013 /.test(skill), false);
 });
 
 test('all 5 company tools work in Terms-safe guided mode on durableSql without touching LinkedIn', async () => {

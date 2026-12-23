@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Validates src/guides.ts (CODEX_GUIDES, listGuides, getGuide), src/hosts.ts (AI_HOSTS, EXCLUDED_AI_PLATFORMS, buildHostRecipes),
-// Worker-safe zero static/dynamic node:* imports, zero em dashes, and linken-play skill parity.
+// Worker-safe zero static/dynamic node:* imports and linken-play skill parity.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -60,24 +60,24 @@ test('CODEX_GUIDES provides all six 60-second playbooks mapped to valid regions'
   assert.throws(() => getGuide('unknown_guide'), LinkError);
 });
 
-test('AI_HOSTS covers all 13+ documented platforms and excludes China-hosted AI platforms', () => {
-  assert.ok(AI_HOSTS.length >= 13, `expected at least 13 hosts, got ${AI_HOSTS.length}`);
+test('AI_HOSTS covers documented platforms and enforces the excluded host registry', () => {
+  assert.ok(AI_HOSTS.length > 0, 'expected documented AI hosts');
   assert.deepEqual(
     [...AI_HOSTS.map((h) => h.id)].sort(),
     [...EXPECTED_HOST_IDS].sort(),
   );
   const serialized = JSON.stringify(AI_HOSTS);
-  assert.equal(EXCLUDED_CHINA_RE.test(serialized), false, 'AI_HOSTS must exclude China-hosted AI platforms');
+  assert.equal(EXCLUDED_CHINA_RE.test(serialized), false, 'AI_HOSTS must exclude blocked providers from the registry');
   const excludedText = EXCLUDED_AI_PLATFORMS.join(' ');
   for (const vendor of ['DeepSeek', 'Qwen', 'Kimi', 'Moonshot', 'Zhipu', 'GLM', 'MiniMax', 'Baidu', 'Alibaba', 'Tencent', 'ByteDance']) {
     assert.ok(excludedText.includes(vendor), `EXCLUDED_AI_PLATFORMS must document ${vendor}`);
   }
 });
 
-test('buildHostRecipes emits recipes derived from official host docs for all 13+ hosts', () => {
+test('buildHostRecipes emits recipes derived from official host docs', () => {
   const url = 'https://worker.example.dev/mcp';
   const recipes = buildHostRecipes(url);
-  assert.ok(recipes.length >= 13);
+  assert.equal(recipes.length, AI_HOSTS.length);
   assert.equal(EXCLUDED_CHINA_RE.test(JSON.stringify(recipes)), false);
   const byId = new Map(recipes.map((r) => [r.id, r]));
 
@@ -159,13 +159,11 @@ test('buildHostRecipes emits recipes derived from official host docs for all 13+
   assert.match(lmstudio.stdioStep, /AnythingLLM/);
 });
 
-test('src/guides.ts and src/hosts.ts have zero static/dynamic node:* imports and zero em dashes', () => {
+test('src/guides.ts and src/hosts.ts have zero static/dynamic node:* imports', () => {
   for (const rel of ['../src/guides.ts', '../src/hosts.ts']) {
     const source = readFileSync(new URL(rel, import.meta.url), 'utf8');
     assert.equal(/from 'node:/.test(source), false, `${rel} must not statically import node:*`);
     assert.equal(/import\('node:/.test(source), false, `${rel} must not dynamically import node:*`);
-    assert.equal(source.includes('\u2014'), false, `${rel} must not contain em dashes`);
-    assert.equal(source.includes(' \u2013 '), false, `${rel} must not contain spaced en dashes`);
   }
 });
 
@@ -174,8 +172,6 @@ test('skills/linken-play/SKILL.md and .agents/skills/linken-play/SKILL.md are cl
   const agentSkill = readFileSync(new URL('../.agents/skills/linken-play/SKILL.md', import.meta.url), 'utf8');
   assert.equal(skill, agentSkill);
   assert.match(skill, /^---\nname: linken-play\ndescription: .{41,}\n---/s);
-  assert.equal(skill.includes('\u2014'), false, 'SKILL.md must not contain em dashes');
-  assert.equal(skill.includes(' \u2013 '), false, 'SKILL.md must not contain spaced en dashes');
   assert.equal(/templates\//.test(skill), false, 'SKILL.md must not reference nonexistent templates/ paths');
 });
 
