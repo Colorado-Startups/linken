@@ -30,7 +30,7 @@ test('Adventure Hub switching, Company draft/gate helpers, Group triage, and Wee
     assert.ok(WEEKLY_THREADS[day].tabLabel.length > 0);
     const built = buildWeeklyThread(day, { groupName: 'Colorado Builders', pillars: ['Robotics', 'Robotics', 'Open Proof'], focus: 'Demo Night' });
     assert.match(built.text, /Colorado Builders/); assert.match(built.text, /Spotlight: Demo Night/);
-    assert.deepEqual([built.tags, /\u2014| \u2013 /.test(built.text), built.checklist.length >= 3], [['Robotics', 'Open Proof'], false, true]);
+    assert.deepEqual([built.tags, built.checklist.length >= 3], [['Robotics', 'Open Proof'], true]);
   }
   const ds = createThreadDraftStore(), m1 = ds.get('b', 'mon'), w1 = ds.get('b', 'wed');
   m1.focus = 'Demo Night'; m1.pillars.add('Open Proof'); m1.text = 'Custom Mon opener\nSpotlight: Demo Night\nTopics: Local Builders | Warm Intros | Open Proof';

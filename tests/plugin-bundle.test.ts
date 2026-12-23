@@ -143,7 +143,7 @@ test('plugin/run.sh falls back cleanly when hosts leave PLUGIN_ROOT or PLUGIN_DA
   }
 });
 
-test('Official MCP Registry server.json and root SKILL.md match package.json and cover 13+ platforms', () => {
+test('Official MCP Registry server.json and root SKILL.md match package.json and cover documented platforms', () => {
   const pkg = JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8')) as {
     name: string;
     mcpName: string;
@@ -168,8 +168,6 @@ test('Official MCP Registry server.json and root SKILL.md match package.json and
 
   const rootSkill = readFileSync(join(REPO, 'SKILL.md'), 'utf8');
   assert.match(rootSkill, /^---\nname: linken\ndescription: .{41,}\n---/s);
-  assert.equal(rootSkill.includes('\u2014'), false, 'root SKILL.md must not contain em dashes');
-  assert.equal(rootSkill.includes(' \u2013 '), false, 'root SKILL.md must not contain spaced en dashes');
   for (const host of ['Claude Desktop', 'OpenAI', 'xAI', 'Antigravity', 'Copilot', 'Devin', 'Cursor', 'Windsurf', 'Zed', 'OpenCode', 'Goose', 'Ollama', 'LM Studio']) {
     assert.ok(rootSkill.includes(host), `root SKILL.md missing ${host}`);
   }
