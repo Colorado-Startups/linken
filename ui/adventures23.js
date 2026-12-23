@@ -117,7 +117,7 @@ export function createAdventures23(deps                  )                      
 
   const curPage = () => pages.find((p) => p.slug === valOf('coPageSelect')) ?? pages[0] ?? null;
   const curGroup = () => groups.find((g) => g.slug === valOf('grpSelect')) ?? groups[0] ?? null;
-  const effectivePace = ()                       => pace ? { ...pace, halted: pace.halted || halted } : (halted ? { today: { done: 0, cap: 25 }, sitting: { done: 0, cap: 10 }, gap_seconds: [15, 45], halted: true } : null);
+  const effectivePace = ()                       => pace ? { ...pace, halted: pace.halted || halted } : (halted ? { today: { done: 0, cap: 25 }, sitting: { done: 0, cap: 25 }, gap_seconds: [15, 45], halted: true } : null);
   const setStatus = (id        , text        , level             = 'ok') => { const n = byId(id); if (n) { n.textContent = text; n.className = badgeClass(level); } };
   const coTarget = () => ({ company: curPage()?.slug || undefined, urn: !curPage() && valOf('coOrgUrn').trim() ? valOf('coOrgUrn').trim() : undefined });
   const safeAct = async (errId        , fn                     ) => { try { await fn(); } catch (e) { showUiError(errId, e); } };
