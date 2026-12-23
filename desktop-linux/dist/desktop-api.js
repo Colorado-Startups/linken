@@ -99,8 +99,8 @@ function createDefaultState() {
       { id: 'thr-2', title: 'Guaranteed Leads', with: ['Growth Bot'], link: 'https://www.linkedin.com/messaging/', messages: [{ text: 'DM me on WhatsApp for guaranteed crypto signal leads.' }], triage: { cat: 'spam', risk: 'misleading', move: 'skip' }, status: 'pending' },
     ],
     connections: [
-      { name: 'Sam Rivera', position: 'Hardware Engineer', company: 'Front Range Shop', tier: 'KEEP', reason: 'local builder', url: 'https://www.linkedin.com/feed/' },
-      { name: 'Devon Brooks', position: 'Cold Outbound Rep', company: 'Mass Leads Co', tier: 'REVIEW', reason: 'check relevance', url: 'https://www.linkedin.com/feed/' },
+      { name: 'Sam Rivera', position: 'Hardware Engineer', company: 'Front Range Shop', tier: 'KEEP', reason: 'local builder', url: 'https://www.linkedin.com/feed/#sample-sam-rivera' },
+      { name: 'Devon Brooks', position: 'Cold Outbound Rep', company: 'Mass Leads Co', tier: 'REVIEW', reason: 'check relevance', url: 'https://www.linkedin.com/feed/#sample-devon-brooks' },
     ],
     allies: [
       { name: 'Sam Rivera', position: 'Hardware Engineer', company: 'Front Range Shop', score: 92, reasons: ['shared craft', 'local builder'], valueTier: 'HIGH' },
@@ -614,6 +614,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (resetBtn) {
       resetBtn.addEventListener('click', async () => {
         const status = document.getElementById('statusLine');
+        if (typeof window.confirm === 'function' && !window.confirm('Reset local desktop state? This erases saved XP, quests, notifications, replies, inbox marks, Company/Group snapshots, and the workspace note.')) {
+          if (status) status.textContent = 'Reset cancelled; local state kept.';
+          return;
+        }
         try {
           await api.reset();
           if (status) status.textContent = 'Local desktop state reset cleanly.';
