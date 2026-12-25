@@ -18,6 +18,15 @@ export async function requestJson<T = Record<string, unknown>>(url: string, init
     const csrf = getCsrfToken();
     if (csrf && !headers.has('x-linken-csrf')) headers.set('x-linken-csrf', csrf);
   }
+  const desktopApi = typeof window !== 'undefined'
+    ? (window as unknown as { __LINKEN_DESKTOP_API__?: (u: string, i: { method: string; body?: string }) => Promise<{ status: number; data: unknown }> }).__LINKEN_DESKTOP_API__
+    : undefined;
+  if (desktopApi && url.startsWith('/api/')) {
+    const out = await desktopApi(url, { method, body: typeof init.body === 'string' ? init.body : undefined });
+    const data = (out?.data && typeof out.data === 'object' ? out.data : {}) as Record<string, unknown>;
+    if (out.status >= 400) throw new ApiError(typeof data.error === 'string' ? data.error : `Request failed (${out.status})`, out.status, typeof data.code === 'string' ? data.code : undefined);
+    return data as T;
+  }
   const res = await fetch(url, { ...init, method, headers });
   const raw = await res.text();
   let data: Record<string, unknown> = {};

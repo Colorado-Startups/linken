@@ -17,3 +17,5 @@ quality/dist/
 desktop-linux/src-tauri/target/
 desktop-linux/src-tauri/permissions/
 desktop-linux/src-tauri/gen/
+desktop-linux/dist-stage/
+desktop-linux/flatpak/stage/

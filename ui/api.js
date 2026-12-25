@@ -18,6 +18,15 @@ export async function requestJson                             (url        , init
     const csrf = getCsrfToken();
     if (csrf && !headers.has('x-linken-csrf')) headers.set('x-linken-csrf', csrf);
   }
+  const desktopApi = typeof window !== 'undefined'
+    ? (window                                                                                                                                           ).__LINKEN_DESKTOP_API__
+    : undefined;
+  if (desktopApi && url.startsWith('/api/')) {
+    const out = await desktopApi(url, { method, body: typeof init.body === 'string' ? init.body : undefined });
+    const data = (out?.data && typeof out.data === 'object' ? out.data : {})                           ;
+    if (out.status >= 400) throw new ApiError(typeof data.error === 'string' ? data.error : `Request failed (${out.status})`, out.status, typeof data.code === 'string' ? data.code : undefined);
+    return data     ;
+  }
   const res = await fetch(url, { ...init, method, headers });
   const raw = await res.text();
   let data                          = {};
