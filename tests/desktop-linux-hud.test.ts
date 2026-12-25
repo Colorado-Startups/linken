@@ -7,7 +7,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { stageLinuxHud } from '../tools/stage-linux-hud.ts';
-import { createDesktopHudApi } from '../desktop-linux/dist/desktop-api.js';
+import { createDesktopHudApi, MAX_NOTIFICATIONS, MAX_STATE_BYTES } from '../desktop-linux/dist/desktop-api.js';
 import { ARM_MS, initApprove, sha256Hex } from '../desktop-linux/dist/approve.js';
 
 const ROOT = new URL('..', import.meta.url);
@@ -317,4 +317,132 @@ test('approve.js verifies SHA-256, delays arming by 400ms, keeps Cancel focused,
   await ctrl4.answer(true);
   assert.equal(dom4.elements.get('approveBtn')!.disabled, true);
   assert.equal(dom4.focusLog.at(-1), 'denyBtn');
+});
+
+test('desktop-api.js caps notifications, enforces 128 KiB UTF-8 limit, and rolls back on save failure', async () => {
+  let stored: string | null = null;
+  let saveCalls = 0;
+  let failNextSave = false;
+  const api = createDesktopHudApi({
+    loadState: async () => stored,
+    saveState: async (json: string) => {
+      saveCalls += 1;
+      assert.ok(Buffer.byteLength(json, 'utf8') <= MAX_STATE_BYTES, 'saveState must never receive > 128 KiB UTF-8');
+      if (failNextSave) {
+        failNextSave = false;
+        throw new Error(`State exceeds ${MAX_STATE_BYTES} bytes limit`);
+      }
+      stored = json;
+    },
+    secretHas: async () => true,
+  });
+
+  const post = (p: string, b: unknown) => api.handle(p, { method: 'POST', body: JSON.stringify(b) });
+
+  // 1. Empty and over-25 batches rejected cleanly without saving.
+  const emptyBatch = await post('/api/notifications/add', { items: [] });
+  assert.equal(emptyBatch.status, 400);
+  const tooMany = await post('/api/notifications/add', {
+    items: Array.from({ length: 26 }, (_, i) => ({ text: `Extra ${i}` })),
+  });
+  assert.equal(tooMany.status, 400);
+  assert.equal(saveCalls, 0);
+
+  // 2. Notification queue stays capped at MAX_NOTIFICATIONS and drops oldest done entries before pending.
+  assert.equal(MAX_STATE_BYTES, 128 * 1024);
+  assert.equal((await post('/api/notifications/mark', { id: 'n-1', action: 'done' })).status, 200);
+  for (let batch = 0; batch < 10; batch += 1) {
+    const items = Array.from({ length: 25 }, (_, i) => ({
+      text: `Batch ${batch} item ${i}`,
+      kind: 'comment',
+    }));
+    const res = await post('/api/notifications/add', { items });
+    assert.equal(res.status, 200);
+  }
+  const snapAfterCap = await api.getSnapshot();
+  assert.equal(snapAfterCap.notifications.length, MAX_NOTIFICATIONS);
+  assert.equal(snapAfterCap.notifications.some((n: { id: string }) => n.id === 'n-1'), false);
+  assert.equal(snapAfterCap.notifications.filter((n: { status: string }) => n.status === 'pending').length, MAX_NOTIFICATIONS);
+  assert.ok(stored && Buffer.byteLength(stored, 'utf8') < MAX_STATE_BYTES);
+
+  // 3. Multi-byte UTF-8 payload exceeding 128 KiB is rejected (413), never sent to saveState, and rolled back.
+  const savesBeforeLimit = saveCalls;
+  const xpBeforeLimit = snapAfterCap.game.xp;
+  const hugeUtf8Text = '\u00e9'.repeat(70_000); // 140,000 UTF-8 bytes (> 128 KiB), 70,000 UTF-16 code units.
+  const bigNotif = await post('/api/notifications/add', { items: [{ text: hugeUtf8Text }] });
+  assert.equal(bigNotif.status, 413);
+  assert.equal(saveCalls, savesBeforeLimit);
+  const snapAfterLimit = await api.getSnapshot();
+  assert.equal(snapAfterLimit.notifications.length, MAX_NOTIFICATIONS);
+  assert.equal(snapAfterLimit.notifications.some((n: { text: string }) => n.text === hugeUtf8Text), false);
+  await assert.rejects(() => api.saveWorkspace(hugeUtf8Text), /131072 bytes limit/);
+  assert.equal((await api.getSnapshot()).workspace, '');
+
+  // Progress remains saveable after the rejected oversized import.
+  const guideAfterLimit = await post('/api/game/act', { action: 'complete_guide', guideId: 'lightbringers_code' });
+  assert.equal(guideAfterLimit.status, 200);
+  assert.equal((await api.getSnapshot()).game.xp, xpBeforeLimit + 25);
+
+  // 4. saveState rejection rolls back in-memory state cleanly and subsequent mutations succeed.
+  const xpBeforeFail = (await api.getSnapshot()).game.xp;
+  failNextSave = true;
+  const failedGuide = await post('/api/game/act', { action: 'complete_guide', guideId: 'hooks_and_saves' });
+  assert.equal(failedGuide.status, 500);
+  const snapAfterFail = await api.getSnapshot();
+  assert.equal(snapAfterFail.game.xp, xpBeforeFail);
+  assert.equal(snapAfterFail.game.guidesDone.includes('hooks_and_saves'), false);
+
+  failNextSave = true;
+  const failedNotif = await post('/api/notifications/add', { items: [{ text: 'Rollback me' }] });
+  assert.equal(failedNotif.status, 500);
+  assert.equal((await api.getSnapshot()).notifications.some((n: { text: string }) => n.text === 'Rollback me'), false);
+
+  const recovered = await post('/api/game/act', { action: 'complete_guide', guideId: 'hooks_and_saves' });
+  assert.equal(recovered.status, 200);
+  assert.equal((await api.getSnapshot()).game.guidesDone.includes('hooks_and_saves'), true);
+  assert.equal(JSON.parse(stored!).game.guidesDone.includes('hooks_and_saves'), true);
+
+  // 5. Company comments (200) and group events (500) stay capped.
+  const commentRes = await post('/api/company/comments', {
+    company: 'colorado-builders',
+    add: Array.from({ length: 210 }, (_, i) => ({ text: `Comment ${i}` })),
+  });
+  assert.equal(commentRes.status, 200);
+  assert.equal((await api.getSnapshot()).company.comments['colorado-builders'].length, 200);
+
+  const preloadGroups = JSON.stringify({
+    groups: { events: Array.from({ length: 505 }, (_, i) => ({ time: '2026-12-01T00:00:00.000Z', group: 'front-range-builders', action: 'skipped', note: `e-${i}` })) },
+  });
+  const capApi = createDesktopHudApi({ loadState: async () => preloadGroups, saveState: async () => {}, secretHas: async () => true });
+  assert.equal((await capApi.getSnapshot()).groups.events.length, 500);
+  assert.equal((await capApi.getSnapshot()).groups.events.at(-1).note, 'e-504');
+
+  // 6. Pending-save read isolation: concurrent reads see committed state until saveState resolves.
+  let releaseSave!: () => void;
+  const isoApi = createDesktopHudApi({
+    loadState: async () => null,
+    saveState: async () => new Promise<void>((resolve) => { releaseSave = resolve; }),
+    secretHas: async () => true,
+  });
+  const pendingHalt = isoApi.handle('/api/connections/rate', { method: 'POST', body: JSON.stringify({ action: 'warning' }) });
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal((await isoApi.getSnapshot()).halted, false);
+  releaseSave();
+  assert.equal((await pendingHalt).status, 200);
+  assert.equal((await isoApi.getSnapshot()).halted, true);
+
+  // 7. Reset during slow initial load drops stale disk state.
+  let releaseLoad!: (v: string) => void;
+  const raceApi = createDesktopHudApi({
+    loadState: async () => new Promise<string>((resolve) => { releaseLoad = resolve; }),
+    saveState: async () => {},
+    secretHas: async () => true,
+  });
+  const loadP = raceApi.getSnapshot();
+  await raceApi.reset();
+  releaseLoad(JSON.stringify({ workspace: 'stale-disk-note', game: { xp: 999 } }));
+  await loadP;
+  assert.equal((await raceApi.getSnapshot()).workspace, '');
+  assert.equal((await raceApi.getSnapshot()).game.xp, 0);
 });

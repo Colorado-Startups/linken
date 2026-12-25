@@ -2,6 +2,35 @@
 // Pure local API bridge for the Linken Linux desktop Tauri shell (zero HTML sinks, zero dynamic eval, zero Node imports).
 // Implements the 3-Adventure Lightbringer's Realm HUD endpoints backed by Tauri state_load/state_save and secret_has.
 
+export const MAX_STATE_BYTES = 128 * 1024;
+export const MAX_NOTIFICATIONS = 200;
+const MAX_COMPANY_COMMENTS = 200;
+const MAX_GROUP_EVENTS = 500;
+const UTF8_ENCODER = new TextEncoder();
+
+const utf8ByteLength = (text) => UTF8_ENCODER.encode(text).byteLength;
+
+class StateSizeLimitError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'StateSizeLimitError';
+  }
+}
+
+function capNotifications(list, max = MAX_NOTIFICATIONS) {
+  if (!Array.isArray(list) || list.length <= max) return Array.isArray(list) ? list : [];
+  let dropCount = list.length - max;
+  const keep = new Array(list.length).fill(true);
+  for (let i = list.length - 1; i >= 0 && dropCount > 0; i -= 1) {
+    if (list[i]?.status !== 'pending') {
+      keep[i] = false;
+      dropCount -= 1;
+    }
+  }
+  const filtered = list.filter((_, i) => keep[i]);
+  return filtered.length > max ? filtered.slice(0, max) : filtered;
+}
+
 const HERO_CLASSES = [
   { id: 'beacon_builder', name: 'Beacon Builder', tagline: 'Lights knowledge beacons that guide the realm', focusStat: 'influence' },
   { id: 'town_crier', name: 'Town Crier', tagline: 'Carries the news of the square far and wide', focusStat: 'influence' },
@@ -130,7 +159,7 @@ function mergeState(raw) {
   const grRaw = raw.groups && typeof raw.groups === 'object' && !Array.isArray(raw.groups) ? raw.groups : {};
   const comments = { ...base.company.comments };
   if (cRaw.comments && typeof cRaw.comments === 'object' && !Array.isArray(cRaw.comments)) {
-    for (const [k, v] of Object.entries(cRaw.comments)) if (isSafeKey(k) && Array.isArray(v)) comments[k] = v;
+    for (const [k, v] of Object.entries(cRaw.comments)) if (isSafeKey(k) && Array.isArray(v)) comments[k] = v.slice(0, MAX_COMPANY_COMMENTS);
   }
   const analytics = { ...base.company.analytics };
   if (cRaw.analytics && typeof cRaw.analytics === 'object' && !Array.isArray(cRaw.analytics)) {
@@ -148,13 +177,13 @@ function mergeState(raw) {
       quests: { ...base.game.quests, ...(gRaw.quests && typeof gRaw.quests === 'object' ? gRaw.quests : {}) },
     },
     postLog: asArr(raw.postLog, base.postLog),
-    notifications: asArr(raw.notifications, base.notifications),
+    notifications: capNotifications(asArr(raw.notifications, base.notifications)),
     replies: asArr(raw.replies, base.replies),
     inbox: asArr(raw.inbox, base.inbox),
     connections: asArr(raw.connections, base.connections),
     allies: asArr(raw.allies, base.allies),
     company: { ...base.company, pages: asArr(cRaw.pages, base.company.pages), comments, analytics },
-    groups: { ...base.groups, list: asArr(grRaw.list, base.groups.list), events: asArr(grRaw.events, base.groups.events) },
+    groups: { ...base.groups, list: asArr(grRaw.list, base.groups.list), events: asArr(grRaw.events, base.groups.events).slice(-MAX_GROUP_EVENTS) },
   };
 }
 
@@ -297,16 +326,22 @@ export function createDesktopHudApi(deps = {}) {
   let state = createDefaultState();
   let corruptWarning = '';
   let readyPromise = null;
+  let loadGen = 0;
+  let persistQueue = Promise.resolve();
+  const skipSave = (value) => ({ __skipSave: true, value });
 
   const ensureLoaded = async () => {
     if (!readyPromise) {
+      const gen = ++loadGen;
       readyPromise = (async () => {
         try {
           const raw = await loadState();
+          if (gen !== loadGen) return;
           if (raw && String(raw).trim()) {
             state = mergeState(JSON.parse(raw));
           }
         } catch {
+          if (gen !== loadGen) return;
           state = createDefaultState();
           corruptWarning = 'Saved desktop state JSON was unreadable; started in safe recovery mode. Click Reset Local State or delete linken-state.json.';
         }
@@ -315,16 +350,49 @@ export function createDesktopHudApi(deps = {}) {
     await readyPromise;
   };
 
-  const persist = async () => {
-    corruptWarning = '';
-    await saveState(JSON.stringify(state));
+  const mutate = (fn) => {
+    const run = async () => {
+      const draft = structuredClone(state);
+      const out = fn(draft);
+      if (out && typeof out === 'object' && out.__skipSave === true) {
+        return out.value;
+      }
+      const serialized = JSON.stringify(draft);
+      const byteLength = utf8ByteLength(serialized);
+      if (byteLength > MAX_STATE_BYTES) {
+        throw new StateSizeLimitError(
+          `Desktop state exceeds ${MAX_STATE_BYTES} bytes limit (${byteLength} bytes); change rolled back.`,
+        );
+      }
+      await saveState(serialized);
+      state = draft;
+      corruptWarning = '';
+      return out;
+    };
+    const next = persistQueue.catch(() => {}).then(run);
+    persistQueue = next;
+    return next;
+  };
+
+  const saveErrorResponse = (e) => {
+    if (e instanceof StateSizeLimitError) return err(413, e.message);
+    return err(500, `Failed to save local desktop state: ${String(e instanceof Error ? e.message : e)}`);
   };
 
   const reset = async () => {
-    state = createDefaultState();
+    const gen = ++loadGen;
+    const prevReady = readyPromise;
     readyPromise = Promise.resolve();
-    await persist();
-    return gameStateView(state);
+    try {
+      return await mutate((draft) => {
+        for (const k of Object.keys(draft)) delete draft[k];
+        Object.assign(draft, createDefaultState());
+        return gameStateView(draft);
+      });
+    } catch (e) {
+      if (gen === loadGen) readyPromise = prevReady;
+      throw e;
+    }
   };
 
   const getSnapshot = async () => {
@@ -334,12 +402,15 @@ export function createDesktopHudApi(deps = {}) {
 
   const saveWorkspace = async (note) => {
     await ensureLoaded();
-    state.workspace = String(note || '');
-    await persist();
-    return state.workspace;
+    return mutate((draft) => {
+      draft.workspace = String(note || '');
+      return draft.workspace;
+    });
   };
 
   const reload = async () => {
+    await persistQueue.catch(() => {});
+    loadGen += 1;
     readyPromise = null;
     corruptWarning = '';
     await ensureLoaded();
@@ -406,182 +477,215 @@ export function createDesktopHudApi(deps = {}) {
     }
 
     if (method === 'POST') {
-      if (path === '/api/analyze-post') {
-        const text = String(b.text || '');
-        if (!text.trim()) return err(400, 'Draft post text is required.');
-        const res = scoreDraft(text, String(b.goal || ''));
-        if (res.verdict === 'ready') { state.game.xp += 15; state.game.stats.influence += 10; bumpQuest(state, 'daily_beacon'); await persist(); }
-        return ok(res);
-      }
-      if (path === '/api/hookshot') return String(b.text || '').trim() ? ok(hookshotUrls(b.text)) : err(400, 'Draft text is required for Hookshot.');
-      if (path === '/api/practice-dispatch') {
-        const text = String(b.text || '').trim();
-        if (!text) return err(400, 'Rehearsal text is required.');
-        const target = b.action === 'comment_create' ? '/v2/socialActions/' : '/rest/posts';
-        return ok({ dry_run: true, requests: [{ method: 'POST', url: `https://api.linkedin.com${target}` }] });
-      }
-      if (path === '/api/analyze-comment') {
-        if (!String(b.comment || '').trim()) return err(400, 'Comment text is required.');
-        return ok(classifyComment(b.comment, Array.isArray(b.knownFacts) ? b.knownFacts : []));
-      }
-      if (path === '/api/game/act') {
-        const action = String(b.action || '');
-        if (action === 'set_class') state.game.class = String(b.heroClass || 'beacon_builder');
-        else if (action === 'complete_guide') {
-          const gid = String(b.guideId || '');
-          if (!state.game.guidesDone.includes(gid)) { state.game.guidesDone.push(gid); state.game.xp += 25; state.game.stats.renown += 10; }
-        } else if (action === 'claim_quest') {
-          const qid = String(b.questId || '');
-          const def = QUEST_DEFS.find((d) => d.id === qid);
-          const q = def && Object.hasOwn(state.game.quests, qid) ? state.game.quests[qid] : null;
-          if (!def || !q || q.claimed || q.progress < def.target) return err(400, `Quest "${qid}" is not ready to claim.`);
-          q.claimed = true;
-          state.game.xp += 40;
-        } else if (action === 'profile_audit') {
-          state.game.profileAuditedAt = new Date().toISOString();
-          state.game.xp += 15;
-          state.game.stats.renown += 10;
-        } else if (action === 'log_outcome') {
-          const impressions = Math.max(0, Math.round(Number(b.impressions) || 0));
-          const comments = Math.max(0, Math.round(Number(b.comments) || 0));
-          const reactions = Math.max(0, Math.round(Number(b.reactions) || 0));
-          const rareDrop = comments >= 3 || impressions >= 500 || reactions >= 15;
-          const entry = { time: todayStr(), title: String(b.title || 'Post Outcome').slice(0, 80), pillar: String(b.pillar || DEFAULT_PILLARS[0]).slice(0, 40), impressions, comments, reactions, rareDrop };
-          state.postLog = [entry, ...state.postLog].slice(0, 50);
-          state.game.xp += rareDrop ? 40 : 20;
-          await persist();
-          return ok({ outcome: entry, summary: summarizePostLog(state.postLog) });
-        } else if (action === 'spar_win') { state.game.xp += 20; state.game.stats.wit += 12; bumpQuest(state, 'daily_engage'); }
-        else if (action === 'bait_trap') { state.game.hearts = Math.max(0, state.game.hearts - 1); }
-        else return err(400, `Unsupported game action "${action}".`);
-        await persist();
-        return ok(gameStateView(state));
-      }
-      if (path === '/api/post-log') {
-        const entry = { time: todayStr(), title: String(b.title || 'Post Outcome').slice(0, 80), pillar: String(b.pillar || DEFAULT_PILLARS[0]).slice(0, 40), impressions: Math.max(0, Math.round(Number(b.impressions) || 0)), comments: Math.max(0, Math.round(Number(b.comments) || 0)), reactions: Math.max(0, Math.round(Number(b.reactions) || 0)), rareDrop: false };
-        state.postLog = [entry, ...state.postLog].slice(0, 50);
-        await persist();
-        return ok({ entries: state.postLog, summary: summarizePostLog(state.postLog) });
-      }
-      if (path === '/api/notifications/add') {
-        const items = Array.isArray(b.items) ? b.items : b.text ? [b] : [];
-        if (!items.length) return err(400, 'Provide 1 to 25 notifications.');
-        for (const it of items) {
-          state.notifications.unshift({ id: `n-${Date.now()}-${Math.floor(Math.random() * 1000)}`, kind: String(it.kind || 'other'), signal: 'signal', priority: 5, actor: it.actor ? String(it.actor) : 'Member', text: String(it.text || ''), url: it.url ? String(it.url) : 'https://www.linkedin.com/feed/', date: todayStr(), status: 'pending' });
-        }
-        await persist();
-        return ok({ added: items.length, deduplicated: 0, pending: state.notifications.filter((n) => n.status === 'pending').length });
-      }
-      if (path === '/api/notifications/mark') {
-        const item = state.notifications.find((n) => n.id === String(b.id || ''));
-        if (!item) return err(404, 'Notification not found.');
-        item.status = String(b.action || 'done');
-        if (item.status === 'done') { state.game.xp += 10; state.game.stats.fellowship += 5; bumpQuest(state, 'daily_engage'); }
-        await persist();
-        return ok({ marked: item.status });
-      }
-      if (path === '/api/replies/mark') {
-        const item = state.replies.find((r) => r.id === String(b.id || ''));
-        if (!item) return err(404, 'Reply item not found.');
-        item.status = String(b.action || 'done');
-        if (item.status === 'done') { state.game.xp += 25; bumpQuest(state, 'daily_engage'); }
-        await persist();
-        return ok({ marked: item.status });
-      }
-      if (path === '/api/inbox/mark') {
-        const thr = state.inbox.find((t) => t.id === String(b.thread || ''));
-        if (!thr) return err(404, 'Inbox thread not found.');
-        thr.status = String(b.action || 'done');
-        if (thr.status !== 'skip') { state.game.xp += 15; state.game.stats.fellowship += 6; bumpQuest(state, 'daily_engage'); }
-        await persist();
-        return ok({ marked: thr.status });
-      }
-      if (path === '/api/connections/rate') {
-        if (b.action === 'warning') { state.halted = true; await persist(); return ok({ halted: true }); }
-        if (state.halted) return err(400, 'HALT active: connection actions are paused.');
-        const row = state.connections.find((c) => c.url === String(b.url || ''));
-        if (row) row.tier = String(b.action || 'keep').toUpperCase();
-        bumpQuest(state, 'daily_ally');
-        await persist();
-        return ok({ marked: String(b.action || 'keep') });
-      }
-      if (path === '/api/company/analyze') {
-        const page = state.company.pages.find((p) => p.slug === b.company) || state.company.pages[0];
-        return ok({ ...scoreDraft(b.text, String(b.goal || ''), page?.pillars || DEFAULT_PILLARS), org_scopes_active: false });
-      }
-      if (path === '/api/company/publish') {
-        if (state.halted) return err(400, 'HALT file active: writes are locked.');
-        const text = String(b.text || '').trim();
-        if (!text) return err(400, 'Post text is required.');
-        return ok({ mode: 'guided', published: false, checklist: ['Verify opening hook fits above the fold', 'Confirm proof metric and tone', 'Publish manually on your LinkedIn Company Page'], handoff: { admin_url: 'https://www.linkedin.com/feed/', copy_text: text } });
-      }
-      if (path === '/api/company/comments') {
-        const slug = String(b.company || state.company.pages[0]?.slug || 'default');
-        if (!isSafeKey(slug)) return err(400, 'Invalid company slug.');
-        const list = Object.hasOwn(state.company.comments, slug) ? state.company.comments[slug] : (state.company.comments[slug] = []);
-        if (Array.isArray(b.add)) {
-          for (const c of b.add) list.unshift({ id: `cc-${Date.now()}-${Math.floor(Math.random() * 1000)}`, author_name: c.author_name || 'Reader', text: String(c.text || ''), status: 'pending' });
-          await persist();
-        }
-        if (b.mark_id) {
-          const hit = list.find((c) => c.id === b.mark_id);
-          if (hit) hit.status = String(b.mark_action || 'done');
-          await persist();
-        }
-        const pending = list.filter((c) => c.status === 'pending');
-        return ok({ company: { slug }, remaining: pending.length, items: pending, checklist: ['Guided mode: reply manually on LinkedIn.'] });
-      }
-      if (path === '/api/groups/check') {
-        if (state.halted) return err(400, 'HALT active: group checks are paused.');
-        const g = state.groups.list.find((x) => x.slug === b.group) || state.groups.list[0];
-        const blob = `${b.headline || ''} ${b.company || ''} ${b.location || ''} ${b.note || ''}`.toLowerCase();
-        const placeHits = (g.places || []).filter((w) => blob.includes(w.toLowerCase()));
-        const communityHits = (g.community || []).filter((w) => blob.includes(w.toLowerCase()));
-        const missionHits = (g.mission || []).filter((w) => blob.includes(w.toLowerCase()));
-        const spamHits = ['whatsapp', 'guaranteed', 'dm me', 'crypto'].filter((w) => blob.includes(w));
-        const salesHits = ['outbound', 'lead gen', 'offshore staffing'].filter((w) => blob.includes(w));
-        const trusted = (Number(b.mutuals) || 0) >= (g.min_mutuals_trust || 5);
-        const mode = b.mode === 'member' ? 'member' : 'request';
-        let verdict = mode === 'request' ? 'APPROVE' : 'KEEP';
-        let reason = 'community or target region matched';
-        if (spamHits.length || salesHits.length) { verdict = mode === 'request' ? 'DECLINE' : 'REMOVE'; reason = 'spam or off-topic sales signal'; }
-        else if (!placeHits.length && !communityHits.length && !missionHits.length) { verdict = trusted ? (mode === 'member' ? 'KEEP' : 'REVIEW') : 'REVIEW'; reason = trusted ? 'trusted mutual connections met threshold' : 'needs human review'; }
-        const p = groupPaceView(state);
-        return ok({ group: g.slug, mode, verdict, reason, place_hits: placeHits, community_hits: communityHits, mission_hits: missionHits, sales_hits: salesHits, spam_hits: spamHits, pace_ok: p.today.done < p.today.cap && p.sitting.done < p.sitting.cap, remaining_today: Math.max(0, p.today.cap - p.today.done), remaining_sitting: Math.max(0, p.sitting.cap - p.sitting.done) });
-      }
-      if (path === '/api/groups/mark') {
-        const action = String(b.action || 'skipped');
-        if (action !== 'warning') {
-          if (state.halted) return err(400, 'HALT active: group writes are paused.');
-          const p = groupPaceView(state);
-          if ((action === 'declined' || action === 'removed') && (p.today.done >= p.today.cap || p.sitting.done >= p.sitting.cap)) {
-            return err(400, 'Daily or sitting pace cap reached.');
+      try {
+        if (path === '/api/analyze-post') {
+          const text = String(b.text || '');
+          if (!text.trim()) return err(400, 'Draft post text is required.');
+          const res = scoreDraft(text, String(b.goal || ''));
+          if (res.verdict === 'ready') {
+            await mutate((draft) => { draft.game.xp += 15; draft.game.stats.influence += 10; bumpQuest(draft, 'daily_beacon'); });
           }
+          return ok(res);
         }
-        state.groups.events.push({ time: new Date().toISOString(), group: String(b.group || 'default'), action, note: String(b.note || '') });
-        if (action === 'warning') state.halted = true;
-        else if (action !== 'skipped') { state.game.xp += 15; state.game.stats.renown += 6; }
-        await persist();
-        return ok({ marked: action, halted: action === 'warning', pace: groupPaceView(state) });
-      }
-      if (path === '/api/analytics/sync') {
-        const slug = String(b.company || 'default');
-        if (!isSafeKey(slug)) return err(400, 'Invalid company slug.');
-        if (b.snapshot && typeof b.snapshot === 'object' && !Array.isArray(b.snapshot)) {
-          const latest = { ...b.snapshot, source: 'manual', recorded_at: new Date().toISOString() };
-          state.company.analytics[slug] = { latest };
-          await persist();
-          return ok({ stored: true, snapshot: latest, latest });
+        if (path === '/api/hookshot') return String(b.text || '').trim() ? ok(hookshotUrls(b.text)) : err(400, 'Draft text is required for Hookshot.');
+        if (path === '/api/practice-dispatch') {
+          const text = String(b.text || '').trim();
+          if (!text) return err(400, 'Rehearsal text is required.');
+          const target = b.action === 'comment_create' ? '/v2/socialActions/' : '/rest/posts';
+          return ok({ dry_run: true, requests: [{ method: 'POST', url: `https://api.linkedin.com${target}` }] });
         }
-        const existing = Object.hasOwn(state.company.analytics, slug) ? state.company.analytics[slug]?.latest || null : null;
-        return ok({ mode: 'guided', latest: existing, checklist: ['Enter metrics below to save a local snapshot.'] });
+        if (path === '/api/analyze-comment') {
+          if (!String(b.comment || '').trim()) return err(400, 'Comment text is required.');
+          return ok(classifyComment(b.comment, Array.isArray(b.knownFacts) ? b.knownFacts : []));
+        }
+        if (path === '/api/game/act') {
+          const action = String(b.action || '');
+          return await mutate((draft) => {
+            if (action === 'set_class') draft.game.class = String(b.heroClass || 'beacon_builder');
+            else if (action === 'complete_guide') {
+              const gid = String(b.guideId || '');
+              if (!draft.game.guidesDone.includes(gid)) { draft.game.guidesDone.push(gid); draft.game.xp += 25; draft.game.stats.renown += 10; }
+            } else if (action === 'claim_quest') {
+              const qid = String(b.questId || '');
+              const def = QUEST_DEFS.find((d) => d.id === qid);
+              const q = def && Object.hasOwn(draft.game.quests, qid) ? draft.game.quests[qid] : null;
+              if (!def || !q || q.claimed || q.progress < def.target) return skipSave(err(400, `Quest "${qid}" is not ready to claim.`));
+              q.claimed = true;
+              draft.game.xp += 40;
+            } else if (action === 'profile_audit') {
+              draft.game.profileAuditedAt = new Date().toISOString();
+              draft.game.xp += 15;
+              draft.game.stats.renown += 10;
+            } else if (action === 'log_outcome') {
+              const impressions = Math.max(0, Math.round(Number(b.impressions) || 0));
+              const comments = Math.max(0, Math.round(Number(b.comments) || 0));
+              const reactions = Math.max(0, Math.round(Number(b.reactions) || 0));
+              const rareDrop = comments >= 3 || impressions >= 500 || reactions >= 15;
+              const entry = { time: todayStr(), title: String(b.title || 'Post Outcome').slice(0, 80), pillar: String(b.pillar || DEFAULT_PILLARS[0]).slice(0, 40), impressions, comments, reactions, rareDrop };
+              draft.postLog = [entry, ...draft.postLog].slice(0, 50);
+              draft.game.xp += rareDrop ? 40 : 20;
+              return ok({ outcome: entry, summary: summarizePostLog(draft.postLog) });
+            } else if (action === 'spar_win') { draft.game.xp += 20; draft.game.stats.wit += 12; bumpQuest(draft, 'daily_engage'); }
+            else if (action === 'bait_trap') { draft.game.hearts = Math.max(0, draft.game.hearts - 1); }
+            else return skipSave(err(400, `Unsupported game action "${action}".`));
+            return ok(gameStateView(draft));
+          });
+        }
+        if (path === '/api/post-log') {
+          return await mutate((draft) => {
+            const entry = { time: todayStr(), title: String(b.title || 'Post Outcome').slice(0, 80), pillar: String(b.pillar || DEFAULT_PILLARS[0]).slice(0, 40), impressions: Math.max(0, Math.round(Number(b.impressions) || 0)), comments: Math.max(0, Math.round(Number(b.comments) || 0)), reactions: Math.max(0, Math.round(Number(b.reactions) || 0)), rareDrop: false };
+            draft.postLog = [entry, ...draft.postLog].slice(0, 50);
+            return ok({ entries: draft.postLog, summary: summarizePostLog(draft.postLog) });
+          });
+        }
+        if (path === '/api/notifications/add') {
+          const items = Array.isArray(b.items) ? b.items : b.text ? [b] : [];
+          if (!items.length || items.length > 25) return err(400, 'Provide 1 to 25 notifications.');
+          return await mutate((draft) => {
+            const incoming = items.map((it) => ({
+              id: `n-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+              kind: String(it.kind || 'other'),
+              signal: 'signal',
+              priority: 5,
+              actor: it.actor ? String(it.actor) : 'Member',
+              text: String(it.text || ''),
+              url: it.url ? String(it.url) : 'https://www.linkedin.com/feed/',
+              date: todayStr(),
+              status: 'pending',
+            })).reverse();
+            draft.notifications = capNotifications([...incoming, ...draft.notifications]);
+            return ok({ added: items.length, deduplicated: 0, pending: draft.notifications.filter((n) => n.status === 'pending').length });
+          });
+        }
+        if (path === '/api/notifications/mark') {
+          return await mutate((draft) => {
+            const item = draft.notifications.find((n) => n.id === String(b.id || ''));
+            if (!item) return skipSave(err(404, 'Notification not found.'));
+            item.status = String(b.action || 'done');
+            if (item.status === 'done') { draft.game.xp += 10; draft.game.stats.fellowship += 5; bumpQuest(draft, 'daily_engage'); }
+            return ok({ marked: item.status });
+          });
+        }
+        if (path === '/api/replies/mark') {
+          return await mutate((draft) => {
+            const item = draft.replies.find((r) => r.id === String(b.id || ''));
+            if (!item) return skipSave(err(404, 'Reply item not found.'));
+            item.status = String(b.action || 'done');
+            if (item.status === 'done') { draft.game.xp += 25; bumpQuest(draft, 'daily_engage'); }
+            return ok({ marked: item.status });
+          });
+        }
+        if (path === '/api/inbox/mark') {
+          return await mutate((draft) => {
+            const thr = draft.inbox.find((t) => t.id === String(b.thread || ''));
+            if (!thr) return skipSave(err(404, 'Inbox thread not found.'));
+            thr.status = String(b.action || 'done');
+            if (thr.status !== 'skip') { draft.game.xp += 15; draft.game.stats.fellowship += 6; bumpQuest(draft, 'daily_engage'); }
+            return ok({ marked: thr.status });
+          });
+        }
+        if (path === '/api/connections/rate') {
+          return await mutate((draft) => {
+            if (b.action === 'warning') { draft.halted = true; return ok({ halted: true }); }
+            if (draft.halted) return skipSave(err(400, 'HALT active: connection actions are paused.'));
+            const row = draft.connections.find((c) => c.url === String(b.url || ''));
+            if (row) row.tier = String(b.action || 'keep').toUpperCase();
+            bumpQuest(draft, 'daily_ally');
+            return ok({ marked: String(b.action || 'keep') });
+          });
+        }
+        if (path === '/api/company/analyze') {
+          const page = state.company.pages.find((p) => p.slug === b.company) || state.company.pages[0];
+          return ok({ ...scoreDraft(b.text, String(b.goal || ''), page?.pillars || DEFAULT_PILLARS), org_scopes_active: false });
+        }
+        if (path === '/api/company/publish') {
+          if (state.halted) return err(400, 'HALT file active: writes are locked.');
+          const text = String(b.text || '').trim();
+          if (!text) return err(400, 'Post text is required.');
+          return ok({ mode: 'guided', published: false, checklist: ['Verify opening hook fits above the fold', 'Confirm proof metric and tone', 'Publish manually on your LinkedIn Company Page'], handoff: { admin_url: 'https://www.linkedin.com/feed/', copy_text: text } });
+        }
+        if (path === '/api/company/comments') {
+          const slug = String(b.company || state.company.pages[0]?.slug || 'default');
+          if (!isSafeKey(slug)) return err(400, 'Invalid company slug.');
+          const hasAdd = Array.isArray(b.add) && b.add.length > 0;
+          const hasMark = Boolean(b.mark_id);
+          if (hasAdd || hasMark) {
+            return await mutate((draft) => {
+              const list = Object.hasOwn(draft.company.comments, slug) ? draft.company.comments[slug] : [];
+              let nextList = list;
+              if (hasAdd) {
+                const incoming = b.add.map((c) => ({ id: `cc-${Date.now()}-${Math.floor(Math.random() * 1000)}`, author_name: c.author_name || 'Reader', text: String(c.text || ''), status: 'pending' })).reverse();
+                nextList = [...incoming, ...nextList].slice(0, MAX_COMPANY_COMMENTS);
+              }
+              if (hasMark) {
+                const hit = nextList.find((c) => c.id === b.mark_id);
+                if (hit) hit.status = String(b.mark_action || 'done');
+              }
+              draft.company.comments[slug] = nextList;
+              const pending = nextList.filter((c) => c.status === 'pending');
+              return ok({ company: { slug }, remaining: pending.length, items: pending, checklist: ['Guided mode: reply manually on LinkedIn.'] });
+            });
+          }
+          const list = Object.hasOwn(state.company.comments, slug) ? state.company.comments[slug] : [];
+          const pending = list.filter((c) => c.status === 'pending');
+          return ok({ company: { slug }, remaining: pending.length, items: pending, checklist: ['Guided mode: reply manually on LinkedIn.'] });
+        }
+        if (path === '/api/groups/check') {
+          if (state.halted) return err(400, 'HALT active: group checks are paused.');
+          const g = state.groups.list.find((x) => x.slug === b.group) || state.groups.list[0];
+          const blob = `${b.headline || ''} ${b.company || ''} ${b.location || ''} ${b.note || ''}`.toLowerCase();
+          const placeHits = (g.places || []).filter((w) => blob.includes(w.toLowerCase()));
+          const communityHits = (g.community || []).filter((w) => blob.includes(w.toLowerCase()));
+          const missionHits = (g.mission || []).filter((w) => blob.includes(w.toLowerCase()));
+          const spamHits = ['whatsapp', 'guaranteed', 'dm me', 'crypto'].filter((w) => blob.includes(w));
+          const salesHits = ['outbound', 'lead gen', 'offshore staffing'].filter((w) => blob.includes(w));
+          const trusted = (Number(b.mutuals) || 0) >= (g.min_mutuals_trust || 5);
+          const mode = b.mode === 'member' ? 'member' : 'request';
+          let verdict = mode === 'request' ? 'APPROVE' : 'KEEP';
+          let reason = 'community or target region matched';
+          if (spamHits.length || salesHits.length) { verdict = mode === 'request' ? 'DECLINE' : 'REMOVE'; reason = 'spam or off-topic sales signal'; }
+          else if (!placeHits.length && !communityHits.length && !missionHits.length) { verdict = trusted ? (mode === 'member' ? 'KEEP' : 'REVIEW') : 'REVIEW'; reason = trusted ? 'trusted mutual connections met threshold' : 'needs human review'; }
+          const p = groupPaceView(state);
+          return ok({ group: g.slug, mode, verdict, reason, place_hits: placeHits, community_hits: communityHits, mission_hits: missionHits, sales_hits: salesHits, spam_hits: spamHits, pace_ok: p.today.done < p.today.cap && p.sitting.done < p.sitting.cap, remaining_today: Math.max(0, p.today.cap - p.today.done), remaining_sitting: Math.max(0, p.sitting.cap - p.sitting.done) });
+        }
+        if (path === '/api/groups/mark') {
+          const action = String(b.action || 'skipped');
+          return await mutate((draft) => {
+            if (action !== 'warning') {
+              if (draft.halted) return skipSave(err(400, 'HALT active: group writes are paused.'));
+              const p = groupPaceView(draft);
+              if ((action === 'declined' || action === 'removed') && (p.today.done >= p.today.cap || p.sitting.done >= p.sitting.cap)) {
+                return skipSave(err(400, 'Daily or sitting pace cap reached.'));
+              }
+            }
+            draft.groups.events = [...draft.groups.events, { time: new Date().toISOString(), group: String(b.group || 'default'), action, note: String(b.note || '') }].slice(-MAX_GROUP_EVENTS);
+            if (action === 'warning') draft.halted = true;
+            else if (action !== 'skipped') { draft.game.xp += 15; draft.game.stats.renown += 6; }
+            return ok({ marked: action, halted: action === 'warning', pace: groupPaceView(draft) });
+          });
+        }
+        if (path === '/api/analytics/sync') {
+          const slug = String(b.company || 'default');
+          if (!isSafeKey(slug)) return err(400, 'Invalid company slug.');
+          if (b.snapshot && typeof b.snapshot === 'object' && !Array.isArray(b.snapshot)) {
+            return await mutate((draft) => {
+              const latest = { ...b.snapshot, source: 'manual', recorded_at: new Date().toISOString() };
+              draft.company.analytics[slug] = { latest };
+              return ok({ stored: true, snapshot: latest, latest });
+            });
+          }
+          const existing = Object.hasOwn(state.company.analytics, slug) ? state.company.analytics[slug]?.latest || null : null;
+          return ok({ mode: 'guided', latest: existing, checklist: ['Enter metrics below to save a local snapshot.'] });
+        }
+        if (path === '/api/publish') {
+          if (state.halted) return err(400, 'HALT active: writes are locked.');
+          if (!String(b.text || '').trim()) return err(400, 'Post text is required.');
+          return ok({ dry_run: true, message: 'Desktop shell runs safe rehearsal; live publishing requires LINKEN_HELPER_CMD Human Publish Gate.' });
+        }
+        return err(404, `Unknown desktop POST endpoint: ${path}`);
+      } catch (e) {
+        return saveErrorResponse(e);
       }
-      if (path === '/api/publish') {
-        if (state.halted) return err(400, 'HALT active: writes are locked.');
-        if (!String(b.text || '').trim()) return err(400, 'Post text is required.');
-        return ok({ dry_run: true, message: 'Desktop shell runs safe rehearsal; live publishing requires LINKEN_HELPER_CMD Human Publish Gate.' });
-      }
-      return err(404, `Unknown desktop POST endpoint: ${path}`);
     }
 
     return err(405, `Unsupported method: ${method}`);
