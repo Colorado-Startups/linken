@@ -175,6 +175,17 @@ test('HUD /api/notifications* endpoints enforce CSRF/Origin/Host gates and drive
     assert.equal(safeLinkedInUrl('https://evil.example/phish'), 'https://www.linkedin.com/notifications/');
     assert.equal(safeLinkedInUrl('https://linkedin.com.evil.example/phish'), 'https://www.linkedin.com/notifications/');
     assert.equal(safeLinkedInUrl('https://www.linkedin.com/feed/update/1/'), 'https://www.linkedin.com/feed/update/1/');
+    assert.equal(safeLinkedInUrl('https://linkedin.com/notifications/'), 'https://linkedin.com/notifications/');
+    assert.equal(safeLinkedInUrl('https://uk.linkedin.com/in/example-member'), 'https://www.linkedin.com/in/example-member');
+    assert.equal(safeLinkedInUrl('https://de.linkedin.com/feed/update/1/?trk=test#top'), 'https://www.linkedin.com/feed/update/1/?trk=test#top');
+    assert.equal(safeLinkedInUrl('https://m.linkedin.com/posts/example'), 'https://www.linkedin.com/posts/example');
+    assert.equal(safeLinkedInUrl('https://mobile.linkedin.com/in/example-member'), 'https://www.linkedin.com/in/example-member');
+    assert.equal(safeLinkedInUrl('https://touch.linkedin.com/in/example-member'), 'https://www.linkedin.com/in/example-member');
+    assert.equal(safeLinkedInUrl('http://uk.linkedin.com/in/example-member'), 'https://www.linkedin.com/notifications/');
+    assert.equal(safeLinkedInUrl('https://uk.linkedin.com:8443/in/example-member'), 'https://www.linkedin.com/notifications/');
+    assert.equal(safeLinkedInUrl('https://user@uk.linkedin.com/in/example-member'), 'https://www.linkedin.com/notifications/');
+    assert.equal(safeLinkedInUrl('https://sub.uk.linkedin.com/in/example-member'), 'https://www.linkedin.com/notifications/');
+    assert.equal(safeLinkedInUrl('https://unknown.linkedin.com/in/example-member'), 'https://www.linkedin.com/notifications/');
     assert.equal(inferNotificationKind('3 new join requests in Builders group'), 'group');
     assert.deepEqual([signalBadgeFor('elf').label, signalBadgeFor('troll').level], ['Elf', 'danger']);
   } finally { await srv.close(); }
