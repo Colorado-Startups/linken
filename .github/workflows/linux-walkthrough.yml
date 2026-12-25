@@ -6,7 +6,7 @@ on:
       release_tag:
         description: Release tag whose live Linux assets should be exercised
         required: false
-        default: v1.6.0
+        default: v1.6.1
         type: string
       formats:
         description: Comma-separated subset of flatpak,deb,appimage to exercise
@@ -30,10 +30,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
-      RELEASE_TAG: ${{ inputs.release_tag || 'v1.6.0' }}
-      # PR check skips AppImage on immutable v1.6.0 due to tracked blank-render bug (#336);
-      # workflow_dispatch defaults to all three formats (flatpak,deb,appimage) to gate v1.6.1+.
-      FORMATS: ${{ inputs.formats || (github.event_name == 'pull_request' && 'flatpak,deb' || 'flatpak,deb,appimage') }}
+      RELEASE_TAG: ${{ inputs.release_tag || 'v1.6.1' }}
+      FORMATS: ${{ inputs.formats || 'flatpak,deb,appimage' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -58,6 +56,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: linux-walkthrough-${{ inputs.release_tag || 'v1.6.0' }}
+          name: linux-walkthrough-${{ inputs.release_tag || 'v1.6.1' }}
           path: ${{ runner.temp }}/walkthrough-out/
           if-no-files-found: warn

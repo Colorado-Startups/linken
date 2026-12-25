@@ -4,14 +4,16 @@ Free open-source Tauri 2 desktop shell for Linux (`.flatpak`, `.deb`, and `.AppI
 
 | Artifact | Target | Architecture | Availability |
 |---|---|---|---|
-| **Flatpak** (`org.coloradostartups.linken`) | Any Linux with Flatpak + Flathub (`org.gnome.Platform//51`) | `x86_64`, `aarch64` | **Recommended**: live and verified end-to-end on [Release `v1.6.0`](https://github.com/Colorado-Startups/linken/releases/tag/v1.6.0); `v1.5.2` attaches `.mcpb` only |
-| **Debian Package** (`.deb`) | Ubuntu 22.04+ / Debian 12+ | `amd64`, `arm64` | Live and verified end-to-end on [Release `v1.6.0`](https://github.com/Colorado-Startups/linken/releases/tag/v1.6.0); `v1.5.2` attaches `.mcpb` only |
-| **AppImage** (`.AppImage`) | Portable Linux | `x86_64`, `aarch64` | Attached on [Release `v1.6.0`](https://github.com/Colorado-Startups/linken/releases/tag/v1.6.0); known blank-render bug on Ubuntu 26.04 LTS ([#336](https://github.com/Colorado-Startups/linken/issues/336)) |
-| **Checksums** (`SHA256SUMS-<arch>.txt`) | Verification | `x64`, `arm64` | Attached beside `.deb`, `.AppImage`, `.flatpak`, manifest, and metainfo on `v1.6.0` |
+| **Flatpak** (`org.coloradostartups.linken`) | Any Linux with Flatpak + Flathub (`org.gnome.Platform//51`) | `x86_64`, `aarch64` | **Recommended**: live and verified end-to-end on [Release `v1.6.1`](https://github.com/Colorado-Startups/linken/releases/tag/v1.6.1); `v1.5.2` attaches `.mcpb` only |
+| **Debian Package** (`.deb`) | Ubuntu 22.04+ / Debian 12+ | `amd64`, `arm64` | Live and verified end-to-end on [Release `v1.6.1`](https://github.com/Colorado-Startups/linken/releases/tag/v1.6.1); `v1.5.2` attaches `.mcpb` only |
+| **AppImage** (`.AppImage`) | Portable Linux | `x86_64`, `aarch64` | Live and verified end-to-end on [Release `v1.6.1`](https://github.com/Colorado-Startups/linken/releases/tag/v1.6.1) (GStreamer media framework bundled; `#336` fixed) |
+| **Desktop Extension** (`.mcpb`) | Claude Desktop / MCP hosts | universal | Attached atomically on [Release `v1.6.1`](https://github.com/Colorado-Startups/linken/releases/tag/v1.6.1) (`linken-v1.6.1.mcpb`; `#337` fixed) |
+| **Checksums** (`SHA256SUMS-*.txt`) | Verification | `x64`, `arm64`, `mcpb` | Attached beside `.deb`, `.AppImage`, `.flatpak`, `.mcpb`, manifest, and metainfo on `v1.6.1` |
 
 | Proof boundary | Meaning |
 |---|---|
-| Release `v1.6.0` | Immutable release attaching Linux `.flatpak`, `.deb`, `.AppImage`, `SHA256SUMS-x64.txt`, `SHA256SUMS-arm64.txt`, manifest, and metainfo. Flatpak and `.deb` are verified end-to-end on Ubuntu 26.04.1 LTS; `.AppImage` blank rendering is tracked in [#336](https://github.com/Colorado-Startups/linken/issues/336) and pre-publish `.mcpb` attachment is tracked in [#337](https://github.com/Colorado-Startups/linken/issues/337) (`npm run bundle:plugin` builds `dist/linken-v1.6.0.mcpb` locally) |
+| Release `v1.6.1` | Immutable release attaching all `12` assets (Linux `.flatpak`, `.deb`, `.AppImage`, `linken-v1.6.1.mcpb`, `SHA256SUMS-x64.txt`, `SHA256SUMS-arm64.txt`, `SHA256SUMS-mcpb.txt`, manifest, and metainfo). Clean Ubuntu 26.04.1 LTS walkthrough passed `16/16` checks across `flatpak,deb,appimage` with `mode=600` state and non-blank HUD screenshots (`#336`, `#337` fixed; decorative video loop poster/codec tracked in [#339](https://github.com/Colorado-Startups/linken/issues/339)) |
+| Release `v1.6.0` | Immutable release preserved unchanged (superseded by `v1.6.1` for `#336` and `#337`) |
 | Release `v1.5.2` | Preserved unchanged; attaches `linken-v1.5.2.mcpb` only (no Linux desktop bundles) |
 | Desktop HUD scope | Runs all 3 Adventures locally with safe rehearsal and Guided checklists; live LinkedIn API publishing still uses `LINKEN_HELPER_CMD` and the Human Publish Gate |
 
@@ -137,5 +139,5 @@ flatpak-builder --user --force-clean --disable-rofiles-fuse --install-deps-from=
   --repo=/tmp/linken-fp-repo /tmp/linken-fp-build \
   desktop-linux/flatpak/org.coloradostartups.linken.yml
 flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
-  /tmp/linken-fp-repo Linken_1.6.0_$(uname -m).flatpak org.coloradostartups.linken
+  /tmp/linken-fp-repo Linken_1.6.1_$(uname -m).flatpak org.coloradostartups.linken
 ```

@@ -4,7 +4,7 @@
 set -euo pipefail
 shopt -s inherit_errexit
 
-TAG="${1:-v1.6.0}"
+TAG="${1:-v1.6.1}"
 OUT_DIR="${2:-/tmp/linken-walkthrough-out}"
 FORMATS="${3:-flatpak,deb,appimage}"
 if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z]+)*$ ]]; then
