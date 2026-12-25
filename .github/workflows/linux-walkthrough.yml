@@ -37,6 +37,10 @@ jobs:
             flatpak xvfb xdotool dbus-x11 x11-utils imagemagick jq curl ca-certificates
       - name: Run clean-Linux walkthrough against live Release assets
         run: |
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z]+)*$ ]]; then
+            echo "::error::Invalid release_tag: $RELEASE_TAG"
+            exit 1
+          fi
           bash tools/linux-walkthrough.sh "$RELEASE_TAG" "$RUNNER_TEMP/walkthrough-out"
       - name: Upload walkthrough screenshots and report
         if: always()
