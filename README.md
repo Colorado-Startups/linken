@@ -82,6 +82,7 @@ A first capture is a baseline. Missing observations never mark anyone removed or
 | Quality | <https://colorado-startups.github.io/linken/> |
 | Process | <https://colorado-Startups.github.io/linken/process.html> |
 | Setup | [docs/setup.md](docs/setup.md) |
+| Linux Desktop | [desktop-linux/README.md](desktop-linux/README.md) (`.flatpak`, `.deb`, `.AppImage`, FUSE fallback, recovery, and removal) |
 | Multi-host MCP setup | [docs/setup-hosts.md](docs/setup-hosts.md) |
 | Spec | [SPEC.md](SPEC.md) |
 | Decision rules | [docs/decide.md](docs/decide.md) |

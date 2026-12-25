@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.coloradostartups.linken</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>Apache-2.0</project_license>
+  <name>Linken</name>
+  <summary>Open-source LinkedIn MCP studio and 3-Adventure Lightbringer's Realm HUD</summary>
+  <developer id="org.coloradostartups">
+    <name>Colorado Startups</name>
+  </developer>
+  <description>
+    <p>Linken is a free, open-source Linux desktop application for drafting LinkedIn posts, rehearsing comment replies, managing Company Page Guided checklists, and triaging Group requests behind an explicit human Publish gate.</p>
+    <p>It bundles the playable 3-Adventure Lightbringer's Realm HUD alongside an isolated OS Keyring allowlist, Cloudflare health-smoke Worker setup, and GitHub Device Flow vault controls.</p>
+  </description>
+  <launchable type="desktop-id">org.coloradostartups.linken.desktop</launchable>
+  <provides>
+    <binary>linken-desktop</binary>
+  </provides>
+  <url type="homepage">https://coloradostartups.org/linken-app/</url>
+  <url type="bugtracker">https://github.com/Colorado-Startups/linken/issues</url>
+  <url type="vcs-browser">https://github.com/Colorado-Startups/linken</url>
+  <content_rating type="oars-1.1" />
+  <categories>
+    <category>Utility</category>
+    <category>Office</category>
+  </categories>
+  <releases>
+    <release version="1.5.2" date="2026-12-12">
+      <description>
+        <p>Open-source Linux desktop shell and 3-Adventure Lightbringer's Realm HUD candidate.</p>
+      </description>
+    </release>
+  </releases>
+</component>

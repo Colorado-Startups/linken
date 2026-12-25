@@ -8,7 +8,13 @@
     {
       "identifier": "opener:allow-open-url",
       "allow": [
-        { "url": "https://*" }
+        { "url": "https://dash.cloudflare.com/*" },
+        { "url": "https://developers.cloudflare.com/*" },
+        { "url": "https://github.com/*" },
+        { "url": "https://www.linkedin.com/*" },
+        { "url": "https://linkedin.com/*" },
+        { "url": "https://coloradostartups.org/*" },
+        { "url": "https://colorado-startups.github.io/*" }
       ]
     },
     "dialog:default",

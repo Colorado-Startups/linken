@@ -20,7 +20,7 @@ flowchart TB
   Adv2 --> C2["Company Draft Studio + Human Gate"]
   Adv2 --> C3["Company Comments Queue + KPI Engagement Ring"]
 
-  Adv3 --> G1["Join Requests / Member Hygiene + 25/10 Pace"]
+  Adv3 --> G1["Join Requests / Member Hygiene + 25/25 Pace"]
   Adv3 --> G2["Elf / Troll Gate Card Scorer"]
   Adv3 --> G3["Weekly Threads Builder (Mon / Wed / Fri)"]
 ```
@@ -31,7 +31,7 @@ flowchart TB
 | --- | --- | --- |
 | **Adventure 1: Personal Profile** | `9` sub-tabs (`All`, `Overworld`, `Forge`, `Arena`, `Watch`, `Allies`, `Dungeon`, `Codex`, `AI Apps`), 7-island tilt canvas, virality fold meter, 90m Golden Hour bar, Notifications Watch (`+10 XP` done), isolated `R/S/X/D` Inbox triage, Top Voice SVG gauge | `GET /api/state`, `/api/notifications`, `/api/game/*`, `/api/replies`, `/api/inbox`, `/api/connections`; `POST /api/analyze-post`, `/api/hookshot`, `/api/publish`, `/api/analyze-comment`, `/api/notifications/{add,mark}`, `/api/replies/mark`, `/api/inbox/mark`, `/api/connections/rate`, `/api/game/act`, `/api/analytics/sync` |
 | **Adventure 2: Company Page** | Page selector (`company.json`), `API-ready` vs `Guided` mode badge, 3,000-char / `15-140` hook / `0-1` link / `0-3` tag meter, Human Publish Gate checkbox (`202` / dry-run / Guided checklist / API publish), comments queue, KPI + SVG Engagement Ring | `GET /api/company`, `/api/analytics`; `POST /api/company/analyze`, `/api/company/publish`, `/api/company/comments`, `/api/analytics/sync` |
-| **Adventure 3: Group Citadel** | Group selector, `Join Requests` vs `Member Hygiene`, Halt Guard lock, `Today: 0/25` & `Sitting: 0/10` pace badges (`15-45s` gap, `>= 5` mutual trust), Elf/Troll card scorer, per-`(group, day)` Weekly Threads Builder (`Mon Welcome`, `Wed Asks & Offers`, `Fri Colorado Wins`) | `GET /api/groups`; `POST /api/groups/check`, `/api/groups/mark` |
+| **Adventure 3: Group Citadel** | Group selector, `Join Requests` vs `Member Hygiene`, Halt Guard lock, `Today: 0/25` & `Sitting: 0/25` pace badges (day 1-3; sitting rises to `40` from day 8 per `src/connections.ts`, `15-45s` gap, `>= 5` mutual trust), Elf/Troll card scorer, per-`(group, day)` Weekly Threads Builder (`Mon Welcome`, `Wed Asks & Offers`, `Fri Colorado Wins`) | `GET /api/groups`; `POST /api/groups/check`, `/api/groups/mark` |
 
 ## HUD Quality, WebP Assets & Security Contract
 
