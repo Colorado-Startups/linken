@@ -34,6 +34,7 @@ export function initApprove({
   let currentDigest = "";
   let verified = false;
   let armed = false;
+  let cancelled = false;
   let submitting = false;
   let armTimer = null;
 
@@ -49,7 +50,7 @@ export function initApprove({
   }
 
   function setButtonsDisabled(disabled) {
-    if (approveBtn) approveBtn.disabled = disabled || !verified || !armed || !currentDigest;
+    if (approveBtn) approveBtn.disabled = disabled || cancelled || !verified || !armed || !currentDigest;
     if (denyBtn) denyBtn.disabled = disabled;
   }
 
@@ -75,6 +76,7 @@ export function initApprove({
     }
     try {
       const view = await invoke("approve_ready");
+      if (cancelled) return;
       const payload = typeof view?.payload === "string" ? view.payload : null;
       const digest = typeof view?.digest === "string" ? view.digest.trim() : "";
       if (payloadBox) payloadBox.textContent = payload ?? "";
@@ -89,12 +91,14 @@ export function initApprove({
       try {
         computed = await sha256Hex(payload, subtle);
       } catch {
+        if (cancelled) return;
         failClosed(
           "Digest mismatch",
           "Approval payload digest verification failed; approval blocked. Click Cancel.",
         );
         return;
       }
+      if (cancelled) return;
       if (computed !== digest.toLowerCase()) {
         failClosed(
           "Digest mismatch",
@@ -111,7 +115,7 @@ export function initApprove({
       clearArmTimer();
       armTimer = setTimer(() => {
         armTimer = null;
-        if (submitting || !verified || !currentDigest) return;
+        if (cancelled || submitting || !verified || !currentDigest) return;
         armed = true;
         if (approveBtn) approveBtn.disabled = false;
         focusCancel();
@@ -124,7 +128,8 @@ export function initApprove({
   async function answer(approved) {
     const nextApproved = approved === true;
     if (!invoke || submitting) return;
-    if (nextApproved && (!verified || !armed || !currentDigest)) return;
+    if (nextApproved && (cancelled || !verified || !armed || !currentDigest)) return;
+    if (!nextApproved) cancelled = true;
     submitting = true;
     clearArmTimer();
     setButtonsDisabled(true);

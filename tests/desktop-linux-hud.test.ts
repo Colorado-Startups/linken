@@ -290,4 +290,31 @@ test('approve.js verifies SHA-256, delays arming by 400ms, keeps Cancel focused,
   dom3.elements.get('denyBtn')!.click();
   await Promise.resolve();
   assert.deepEqual(calls3.at(-1), { cmd: 'approve_answer', args: { approved: false, digest: '' } });
+
+  // 4. Early Escape before approve_ready resolves (even if cancel rejects) never schedules arming or enables Approve.
+  const dom4 = createFakeApproveDom();
+  let resolveReady!: (v: { payload: string; digest: string }) => void;
+  let timerCount4 = 0;
+  const ctrl4 = initApprove({
+    doc: dom4.doc,
+    invoke: async (cmd: string) => {
+      if (cmd === 'approve_ready') {
+        return await new Promise<{ payload: string; digest: string }>((resolve) => { resolveReady = resolve; });
+      }
+      throw new Error('IPC transient error');
+    },
+    setTimer: () => { timerCount4 += 1; return timerCount4; },
+    clearTimer: () => {},
+  });
+  assert.equal(dom4.doc.dispatchKey('Escape'), true);
+  await Promise.resolve();
+  await Promise.resolve();
+  resolveReady({ payload, digest });
+  await ctrl4.ready;
+  assert.equal(timerCount4, 0);
+  assert.equal(dom4.elements.get('approveBtn')!.disabled, true);
+  assert.equal(dom4.elements.get('denyBtn')!.disabled, false);
+  await ctrl4.answer(true);
+  assert.equal(dom4.elements.get('approveBtn')!.disabled, true);
+  assert.equal(dom4.focusLog.at(-1), 'denyBtn');
 });
