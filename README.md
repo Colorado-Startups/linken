@@ -22,8 +22,9 @@ flowchart LR
 
 | Artifact | MCP tool surface |
 |---|---|
-| Released `v1.5.2` tag | `38` tools |
-| This source checkout | `44` tools, including `6` snapshot-history tools not in `v1.5.2` |
+| Released `v1.6.0` tag | `44` tools, including `6` snapshot-history tools, plus Linux desktop bundles (`.flatpak`, `.deb`, `.AppImage`) and `SHA256SUMS` (immutable release; `dist/linken-v1.6.0.mcpb` builds via `npm run bundle:plugin`) |
+| Released `v1.5.2` tag | `38` tools (`linken-v1.5.2.mcpb` only; preserved unchanged) |
+| This source checkout | `44` tools, including `6` snapshot-history tools |
 
 The scoped npm package is `@colorado-startups/linken`. Commands that use `npx -y @colorado-startups/linken` apply after that package is published and available; a source checkout runs `node src/cli.ts` instead. Linken does not claim ownership of the unscoped `linken` npm name.
 

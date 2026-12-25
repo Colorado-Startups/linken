@@ -4,15 +4,15 @@ Free open-source Tauri 2 desktop shell for Linux (`.flatpak`, `.deb`, and `.AppI
 
 | Artifact | Target | Architecture | Availability |
 |---|---|---|---|
-| **Flatpak** (`org.coloradostartups.linken`) | Any Linux with Flatpak + Flathub (`org.gnome.Platform//51`) | `x86_64`, `aarch64` | CI workflow artifacts until a version `> 1.5.2` is tagged; `v1.5.2` does not attach Linux bundles |
-| **Debian Package** (`.deb`) | Ubuntu 22.04+ / Debian 12+ | `amd64`, `arm64` | CI workflow artifacts until a version `> 1.5.2` is tagged; `v1.5.2` does not attach Linux bundles |
-| **AppImage** (`.AppImage`) | Portable Linux | `x86_64`, `aarch64` | CI workflow artifacts until a version `> 1.5.2` is tagged; `v1.5.2` does not attach Linux bundles |
-| **Checksums** (`SHA256SUMS-<arch>.txt`) | Verification | `x64`, `arm64` | Generated beside `.deb`, `.AppImage`, `.flatpak`, manifest, and metainfo |
+| **Flatpak** (`org.coloradostartups.linken`) | Any Linux with Flatpak + Flathub (`org.gnome.Platform//51`) | `x86_64`, `aarch64` | Live on [Release `v1.6.0`](https://github.com/Colorado-Startups/linken/releases/tag/v1.6.0); `v1.5.2` attaches `.mcpb` only |
+| **Debian Package** (`.deb`) | Ubuntu 22.04+ / Debian 12+ | `amd64`, `arm64` | Live on [Release `v1.6.0`](https://github.com/Colorado-Startups/linken/releases/tag/v1.6.0); `v1.5.2` attaches `.mcpb` only |
+| **AppImage** (`.AppImage`) | Portable Linux | `x86_64`, `aarch64` | Live on [Release `v1.6.0`](https://github.com/Colorado-Startups/linken/releases/tag/v1.6.0); `v1.5.2` attaches `.mcpb` only |
+| **Checksums** (`SHA256SUMS-<arch>.txt`) | Verification | `x64`, `arm64` | Attached beside `.deb`, `.AppImage`, `.flatpak`, manifest, and metainfo on `v1.6.0` |
 
 | Proof boundary | Meaning |
 |---|---|
-| Release `v1.5.2` | Attaches `linken-v1.5.2.mcpb` only; no `.flatpak`, `.deb`, or `.AppImage` downloads are attached to `v1.5.2` |
-| Version `> 1.5.2` | Release download links will apply only after a new version is frozen, tagged, and verified end-to-end |
+| Release `v1.6.0` | Immutable release attaching Linux `.flatpak`, `.deb`, `.AppImage`, `SHA256SUMS-x64.txt`, `SHA256SUMS-arm64.txt`, manifest, and metainfo (`npm run bundle:plugin` builds `dist/linken-v1.6.0.mcpb` locally) |
+| Release `v1.5.2` | Preserved unchanged; attaches `linken-v1.5.2.mcpb` only (no Linux desktop bundles) |
 | Desktop HUD scope | Runs all 3 Adventures locally with safe rehearsal and Guided checklists; live LinkedIn API publishing still uses `LINKEN_HELPER_CMD` and the Human Publish Gate |
 
 ## Verify Checksums
