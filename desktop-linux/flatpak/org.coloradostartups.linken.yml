@@ -10,7 +10,6 @@ finish-args:
   - --device=dri
   - --share=network
   - --talk-name=org.freedesktop.secrets
-  - --talk-name=org.kde.StatusNotifierWatcher
 
 modules:
   - name: linken

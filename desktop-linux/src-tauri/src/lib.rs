@@ -1334,6 +1334,39 @@ fn state_save<R: Runtime>(
     store.save(&state_json).map_err(|e| e.to_string())
 }
 
+/// Returns `false` inside a Flatpak sandbox (`FLATPAK_ID` or `/.flatpak-info`), where
+/// `org.gnome.Platform//48` omits `libayatana-appindicator3.so.1` / `libappindicator3.so.1`.
+fn should_build_tray(is_flatpak: bool) -> bool {
+    !is_flatpak
+}
+
+fn is_flatpak_runtime() -> bool {
+    std::env::var_os("FLATPAK_ID").is_some() || std::path::Path::new("/.flatpak-info").exists()
+}
+
+fn build_desktop_tray<R: Runtime>(app: &tauri::App<R>) -> tauri::Result<()> {
+    let open = MenuItem::with_id(app, "open", "Open Linken", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit Linken", true, None::<&str>)?;
+    let mut tray = TrayIconBuilder::with_id("linken")
+        .tooltip("Linken")
+        .menu(&Menu::with_items(app, &[&open, &quit])?)
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            "open" => {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.show();
+                    let _ = w.set_focus();
+                }
+            }
+            "quit" => app.exit(0),
+            _ => {}
+        });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?;
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let desktop_state =
@@ -1373,25 +1406,9 @@ pub fn run() {
             state_save,
         ])
         .setup(|app| {
-            let open = MenuItem::with_id(app, "open", "Open Linken", true, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", "Quit Linken", true, None::<&str>)?;
-            let mut tray = TrayIconBuilder::with_id("linken")
-                .tooltip("Linken")
-                .menu(&Menu::with_items(app, &[&open, &quit])?)
-                .on_menu_event(|app, event| match event.id.as_ref() {
-                    "open" => {
-                        if let Some(w) = app.get_webview_window("main") {
-                            let _ = w.show();
-                            let _ = w.set_focus();
-                        }
-                    }
-                    "quit" => app.exit(0),
-                    _ => {}
-                });
-            if let Some(icon) = app.default_window_icon() {
-                tray = tray.icon(icon.clone());
+            if should_build_tray(is_flatpak_runtime()) {
+                build_desktop_tray(app)?;
             }
-            tray.build(app)?;
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -2068,11 +2085,16 @@ mod tests {
         let perms = cap["permissions"]
             .as_array()
             .expect("permissions must be an array");
-        let opener = perms
+        let openers: Vec<&Value> = perms
             .iter()
-            .find(|p| p["identifier"].as_str() == Some("opener:allow-open-url"))
-            .expect("opener:allow-open-url must be configured");
-        let allow = opener["allow"]
+            .filter(|p| p["identifier"].as_str() == Some("opener:allow-open-url"))
+            .collect();
+        assert_eq!(
+            openers.len(),
+            1,
+            "exactly one opener:allow-open-url permission must be configured"
+        );
+        let allow = openers[0]["allow"]
             .as_array()
             .expect("opener:allow-open-url allow must be an array");
         assert!(!allow.is_empty(), "opener allowlist must not be empty");
@@ -2108,6 +2130,12 @@ mod tests {
                 "missing required opener host: {required}"
             );
         }
+    }
+
+    #[test]
+    fn tray_icon_skipped_inside_flatpak_sandbox() {
+        assert!(should_build_tray(false));
+        assert!(!should_build_tray(true));
     }
 
     fn encode_b64(bytes: &[u8]) -> String {
