@@ -8,7 +8,7 @@ This folder (`docs/wiki/`) in `Colorado-Startups/linken` is the canonical wiki s
 | --- | --- |
 | Public product page | [coloradostartups.org/linken-app/](https://coloradostartups.org/linken-app/) (linked from `README.md` via `#308`, `589262f`) |
 | Released `v1.5.2` (`73ba29f`) | `38` tools, `8` skills, Schema v3. Dated receipts below (Lighthouse, timings, sizes) describe this tag as written, not current buyer or deployed proof |
-| Unreleased source (`0eb` era) | `44` tools, Schema v4, `6` snapshot-history tools. Not yet released, frozen, or buyer-proven; see [SPEC acceptance index](https://github.com/Colorado-Startups/linken/blob/main/SPEC.md) |
+| Candidate source (`1.6.0` manifests at `f26af54`, PR `#333`) | `44` tools, Schema v4, `6` snapshot-history tools. Not yet tagged, frozen, or published; see [SPEC acceptance index](https://github.com/Colorado-Startups/linken/blob/main/SPEC.md) |
 | Host coverage | Run your own open-weight model on Cloudflare paired with Linken's docs, or connect AI apps you already use like Hermes, OpenCode, and Devin over MCP. Only you see your data. Documented recipes are schema/handshake proof, not end-to-end buyer testing on every host/OS combination |
 | Package identity | `@colorado-startups/linken` metadata exists in source. npm publication and Official MCP Registry registration are **not** claimed until the frozen artifact is verified |
 
@@ -41,7 +41,7 @@ Dated receipts for the released `v1.5.2` tag (`73ba29f`) as written. They are hi
 | --- | --- |
 | [Realm Regions and HUD](https://github.com/Colorado-Startups/linken/wiki/Realm-Regions-and-HUD) | 3-Adventure Hub (Personal Profile, Company Page `API`+`Guided`, Group Citadel + Weekly Threads), `100/100/100/100` Lighthouse, `534 KB` WebP sprites |
 | [Top Voice and Outcome Radar](https://github.com/Colorado-Startups/linken/wiki/Top-Voice-and-Outcome-Radar) | 6 editorial pillars (`< 1 ms`), `analytics_sync` Outcome Ledger, `company_analytics_sync` KPIs |
-| [AI App MCP Pairing](https://github.com/Colorado-Startups/linken/wiki/AI-App-MCP-Pairing) | Running your own open-weight model on Cloudflare or connecting AI apps you already use, `server.json`, `SKILL.md`, `dist/linken-v1.5.2.mcpb` |
+| [AI App MCP Pairing](https://github.com/Colorado-Startups/linken/wiki/AI-App-MCP-Pairing) | Running your own open-weight model on Cloudflare or connecting AI apps you already use, `server.json`, `SKILL.md`, `dist/linken-v1.6.0.mcpb` |
 | [Lightbringer Codex and Arena](https://github.com/Colorado-Startups/linken/wiki/Lightbringer-Codex-and-Arena) | 5-boss Troll Combat matrix (`.webp`), 6 60-second Codex guides, Group Elf/Troll & Weekly Threads rhythm |
 | [Safety Gates and Schema](https://github.com/Colorado-Startups/linken/wiki/Safety-Gates-and-Schema) | macOS + Linux (`zenity`/`kdialog`/`/dev/tty`) Human Publish Gate, Keychain & Secret Service isolation, Schema v3 |
 | [Ecosystem Alignment](https://github.com/Colorado-Startups/linken/wiki/Ecosystem-Alignment) | `v1.5.2` shipped alignment (`#269` via `#277`; Notifications Watch `#278`/`#280`/`#281`), TypeScript `81%+` footprint, Apache-2.0 OSS |
@@ -81,7 +81,7 @@ Current status, priorities, and sequencing live only on [Project Board #9](https
 | Canonical item | Scope |
 | --- | --- |
 | Snapshot history | [S1 `339185607`](https://github.com/orgs/Colorado-Startups/projects/9?pane=issue&itemId=339185607) read-only diagnosis and ownership-safe resume; [S2 `344737365`](https://github.com/orgs/Colorado-Startups/projects/9?pane=issue&itemId=344737365) guarded manual abandon (primitives merged via PR `#292` and PR `#314`, verified on clean tarball + local `workerd 2026-12-17` at unreleased `main` `7497c47`; contracts open pending buyer/device UI proof) |
-| Release proof | [R1 `339185571`](https://github.com/orgs/Colorado-Startups/projects/9?pane=issue&itemId=339185571) candidate artifact identity; [R2 `344737375`](https://github.com/orgs/Colorado-Startups/projects/9?pane=issue&itemId=344737375) runnable free Linux; [R3 `344737387`](https://github.com/orgs/Colorado-Startups/projects/9?pane=issue&itemId=344737387) npm then Registry resolution |
+| Release proof | [R1 `339185571`](https://github.com/orgs/Colorado-Startups/projects/9?pane=issue&itemId=339185571) Done (`#333`, `f26af54`, `1.6.0` candidate); [R2 `344737375`](https://github.com/orgs/Colorado-Startups/projects/9?pane=issue&itemId=344737375) In Progress (GNOME 51 green on `x64`/`arm64`; Step 5 open); [R3 `344737387`](https://github.com/orgs/Colorado-Startups/projects/9?pane=issue&itemId=344737387) npm then Registry resolution |
 | Portability | [P1 `343786379`](https://github.com/orgs/Colorado-Startups/projects/9?pane=issue&itemId=343786379) official third-party eligibility and consent; [P2 `344737368`](https://github.com/orgs/Colorado-Startups/projects/9?pane=issue&itemId=344737368) authorized baseline; [P3 `344737370`](https://github.com/orgs/Colorado-Startups/projects/9?pane=issue&itemId=344737370) changelog within consent |
 | [Issue `#293`](https://github.com/Colorado-Startups/linken/issues/293) | Archive input ambiguity and schema validation (merged in unreleased source via PR `#312`) |
 | [Card `344688073`](https://github.com/orgs/Colorado-Startups/projects/9?pane=issue&itemId=344688073) | W1 public tracking-rules cleanup |
