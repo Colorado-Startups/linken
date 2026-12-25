@@ -2,11 +2,13 @@
 // Tests Linux desktop HUD staging, desktop-api.js 3-Adventure state bridge, Flatpak manifest/metainfo, and doc alignment.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { stageLinuxHud } from '../tools/stage-linux-hud.ts';
 import { createDesktopHudApi } from '../desktop-linux/dist/desktop-api.js';
+import { ARM_MS, initApprove, sha256Hex } from '../desktop-linux/dist/approve.js';
 
 const ROOT = new URL('..', import.meta.url);
 const readRel = (p: string) => readFileSync(new URL(p, ROOT), 'utf8');
@@ -37,6 +39,8 @@ test('stageLinuxHud emits the playable 3-Adventure HUD, Vault drawer, and safe a
     ]) {
       assert.ok(existsSync(join(tmp, rel)), `missing staged file: ${rel}`);
     }
+    const approveHtml = readFileSync(join(tmp, 'approve.html'), 'utf8');
+    assert.match(approveHtml, /<script type="module" src="\.\/approve\.js"><\/script>/);
     const html = readFileSync(join(tmp, 'index.html'), 'utf8');
     assert.match(html, /Sitting: 0\/25/);
     assert.doesNotMatch(html, /Sitting: 0\/10/);
@@ -139,4 +143,151 @@ test('Flatpak manifest, AppStream metainfo, tauri.conf.json, and docs align clea
     assert.equal(text.includes('\u2014'), false, `${name} must not contain em dashes`);
     assert.doesNotMatch(text, /\b(Zelda|Ocarina of Time|Hyrule)\b/i, `${name} must exclude third-party trademarks`);
   }
+});
+
+function createFakeApproveDom() {
+  const focusLog: string[] = [];
+  const docListeners = new Map<string, Array<(event: unknown) => void>>();
+  const makeEl = (id: string) => {
+    const listeners = new Map<string, Array<(event: unknown) => void>>();
+    return {
+      id,
+      disabled: id === 'approveBtn',
+      textContent: '',
+      focus() { focusLog.push(id); },
+      addEventListener(type: string, fn: (event: unknown) => void) {
+        const list = listeners.get(type) ?? [];
+        list.push(fn);
+        listeners.set(type, list);
+      },
+      click() {
+        for (const fn of listeners.get('click') ?? []) fn({ type: 'click' });
+      },
+    };
+  };
+  const elements = new Map([
+    ['approveBtn', makeEl('approveBtn')],
+    ['denyBtn', makeEl('denyBtn')],
+    ['digestPill', makeEl('digestPill')],
+    ['payloadBox', makeEl('payloadBox')],
+    ['approveError', makeEl('approveError')],
+  ]);
+  const doc = {
+    getElementById(id: string) { return elements.get(id) ?? null; },
+    addEventListener(type: string, fn: (event: unknown) => void) {
+      const list = docListeners.get(type) ?? [];
+      list.push(fn);
+      docListeners.set(type, list);
+    },
+    dispatchKey(key: string) {
+      let prevented = false;
+      const event = { key, preventDefault() { prevented = true; } };
+      for (const fn of docListeners.get('keydown') ?? []) fn(event);
+      return prevented;
+    },
+  };
+  return { doc, elements, focusLog };
+}
+
+test('approve.js verifies SHA-256, delays arming by 400ms, keeps Cancel focused, and binds Escape', async () => {
+  assert.equal(ARM_MS, 400);
+  const payload = JSON.stringify({ action: 'cf_deploy', script: 'linken-edge-health' });
+  const digest = createHash('sha256').update(payload, 'utf8').digest('hex');
+  assert.equal(await sha256Hex(payload), digest);
+
+  // 1. Valid payload: disabled at 0ms, Cancel focused, enabled only after 400ms timer fires.
+  const dom1 = createFakeApproveDom();
+  const calls1: Array<{ cmd: string; args?: Record<string, unknown> }> = [];
+  const timers1: Array<{ id: number; fn: () => void; ms: number; cleared: boolean }> = [];
+  const ctrl1 = initApprove({
+    doc: dom1.doc,
+    invoke: async (cmd: string, args?: Record<string, unknown>) => {
+      calls1.push({ cmd, args });
+      if (cmd === 'approve_ready') return { payload, digest };
+      return true;
+    },
+    setTimer: (fn: () => void, ms: number) => {
+      const entry = { id: timers1.length + 1, fn, ms, cleared: false };
+      timers1.push(entry);
+      return entry.id;
+    },
+    clearTimer: (id: number) => {
+      const hit = timers1.find((t) => t.id === id);
+      if (hit) hit.cleared = true;
+    },
+  });
+  await ctrl1.ready;
+  assert.equal(dom1.elements.get('approveBtn')!.disabled, true);
+  assert.equal(dom1.focusLog.at(-1), 'denyBtn');
+  assert.equal(timers1.length, 1);
+  assert.equal(timers1[0].ms, 400);
+
+  // Clicking Approve before 400ms must not call approve_answer.
+  dom1.elements.get('approveBtn')!.click();
+  await ctrl1.answer(true);
+  assert.equal(calls1.filter((c) => c.cmd === 'approve_answer').length, 0);
+
+  // Fire 400ms timer: Approve enables, Cancel stays focused.
+  timers1[0].fn();
+  assert.equal(dom1.elements.get('approveBtn')!.disabled, false);
+  assert.equal(dom1.focusLog.at(-1), 'denyBtn');
+  dom1.elements.get('approveBtn')!.click();
+  await Promise.resolve();
+  assert.deepEqual(calls1.at(-1), { cmd: 'approve_answer', args: { approved: true, digest } });
+
+  // 2. Escape before arm delay cancels immediately and clears pending timer.
+  const dom2 = createFakeApproveDom();
+  const calls2: Array<{ cmd: string; args?: Record<string, unknown> }> = [];
+  const timers2: Array<{ id: number; fn: () => void; ms: number; cleared: boolean }> = [];
+  const ctrl2 = initApprove({
+    doc: dom2.doc,
+    invoke: async (cmd: string, args?: Record<string, unknown>) => {
+      calls2.push({ cmd, args });
+      if (cmd === 'approve_ready') return { payload, digest };
+      return true;
+    },
+    setTimer: (fn: () => void, ms: number) => {
+      const entry = { id: timers2.length + 1, fn, ms, cleared: false };
+      timers2.push(entry);
+      return entry.id;
+    },
+    clearTimer: (id: number) => {
+      const hit = timers2.find((t) => t.id === id);
+      if (hit) hit.cleared = true;
+    },
+  });
+  await ctrl2.ready;
+  assert.equal(dom2.doc.dispatchKey('Escape'), true);
+  await Promise.resolve();
+  assert.equal(timers2[0].cleared, true);
+  assert.deepEqual(calls2.at(-1), { cmd: 'approve_answer', args: { approved: false, digest } });
+  timers2[0].fn();
+  assert.equal(dom2.elements.get('approveBtn')!.disabled, true);
+
+  // 3. Digest mismatch / tampered payload fails closed and still permits Cancel.
+  const dom3 = createFakeApproveDom();
+  const calls3: Array<{ cmd: string; args?: Record<string, unknown> }> = [];
+  let timerCount3 = 0;
+  const ctrl3 = initApprove({
+    doc: dom3.doc,
+    invoke: async (cmd: string, args?: Record<string, unknown>) => {
+      calls3.push({ cmd, args });
+      if (cmd === 'approve_ready') return { payload: `${payload} `, digest };
+      return true;
+    },
+    setTimer: () => { timerCount3 += 1; return timerCount3; },
+    clearTimer: () => {},
+  });
+  await ctrl3.ready;
+  assert.equal(timerCount3, 0);
+  assert.equal(dom3.elements.get('approveBtn')!.disabled, true);
+  assert.equal(dom3.elements.get('denyBtn')!.disabled, false);
+  assert.equal(dom3.elements.get('digestPill')!.textContent, 'Digest mismatch');
+  assert.match(dom3.elements.get('approveError')!.textContent, /verification failed/i);
+  assert.equal(dom3.focusLog.at(-1), 'denyBtn');
+  await ctrl3.answer(true);
+  assert.equal(calls3.filter((c) => c.cmd === 'approve_answer').length, 0);
+  dom3.elements.get('denyBtn')!.click();
+  await Promise.resolve();
+  assert.deepEqual(calls3.at(-1), { cmd: 'approve_answer', args: { approved: false, digest: '' } });
 });
