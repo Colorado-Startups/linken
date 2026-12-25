@@ -32,6 +32,10 @@ const EXPECTED_HOST_IDS = [
   'goose',
   'ollama',
   'lmstudio',
+  'hermes',
+  'openclaw',
+  'jan',
+  'anythingllm',
 ];
 
 const EXCLUDED_CHINA_RE = /\b(deepseek|qwen|kimi|moonshot|zhipu|glm|minimax|baidu|alibaba|tencent|bytedance)\b/i;
@@ -156,7 +160,24 @@ test('buildHostRecipes emits recipes derived from official host docs', () => {
 
   const lmstudio = byId.get('lmstudio')!;
   assert.equal(lmstudio.configPath, '~/.lmstudio/mcp.json');
-  assert.match(lmstudio.stdioStep, /AnythingLLM/);
+  assert.match(lmstudio.stdioStep, /~\/\.lmstudio\/mcp\.json/);
+
+  const hermes = byId.get('hermes')!;
+  assert.equal(hermes.configPath, '~/.hermes/config.yaml');
+  assert.match(hermes.remoteConfig!, /mcp_servers:[\s\S]*url:\s+https:\/\/worker\.example\.dev\/mcp/);
+
+  const openclaw = byId.get('openclaw')!;
+  assert.equal(openclaw.configPath, '~/.openclaw/openclaw.json');
+  const openclawRemote = JSON.parse(openclaw.remoteConfig!) as { mcp: { servers: { linken: { url: string; transport: string } } } };
+  assert.equal(openclawRemote.mcp.servers.linken.url, url);
+  assert.equal(openclawRemote.mcp.servers.linken.transport, 'streamable-http');
+
+  const jan = byId.get('jan')!;
+  assert.equal(jan.configPath, '~/jan/settings/mcp_config.json');
+
+  const anythingllm = byId.get('anythingllm')!;
+  assert.equal(anythingllm.configPath, '~/.config/anythingllm-desktop/storage/plugins/anythingllm_mcp_servers.json');
+  assert.match(anythingllm.stdioStep, /anythingllm_mcp_servers\.json/);
 });
 
 test('src/guides.ts and src/hosts.ts have zero static/dynamic node:* imports', () => {
@@ -180,8 +201,19 @@ test('buildHostRecipes escapes quotes and newlines cleanly in custom mcpUrl', ()
   const recipes = new Map(buildHostRecipes(nastyUrl).map((r) => [r.id, r]));
   const openai = recipes.get('openai')!;
   const goose = recipes.get('goose')!;
+  const hermes = recipes.get('hermes')!;
   assert.equal(openai.remoteConfig, `[mcp_servers.linken]\nurl = ${JSON.stringify(nastyUrl)}`);
   assert.equal(openai.remoteCli!.includes('\n'), false);
   assert.equal(goose.remoteConfig!.split('\n')[4], `    uri: ${JSON.stringify(nastyUrl)}`);
   assert.equal(goose.remoteConfig!.split('\n').length, 6);
+  assert.equal(hermes.remoteConfig!.split('\n')[2], `    url: ${JSON.stringify(nastyUrl)}`);
+  assert.equal(hermes.remoteConfig!.split('\n').length, 4);
+
+  const dollarUrl = 'https://evil.example/mcp$&injected$$test';
+  const dollarRecipes = new Map(buildHostRecipes(dollarUrl).map((r) => [r.id, r]));
+  assert.equal(dollarRecipes.get('hermes')!.remoteConfig!.split('\n')[2], `    url: ${JSON.stringify(dollarUrl)}`);
+  assert.equal(dollarRecipes.get('goose')!.remoteConfig!.split('\n')[4], `    uri: ${JSON.stringify(dollarUrl)}`);
+  const openclawDollar = JSON.parse(dollarRecipes.get('openclaw')!.remoteConfig!) as { mcp: { servers: { linken: { url: string } } } };
+  assert.equal(openclawDollar.mcp.servers.linken.url, dollarUrl);
+  assert.equal(dollarRecipes.get('claude')!.remoteCli, `claude mcp add --transport http linken ${dollarUrl}`);
 });

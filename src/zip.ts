@@ -3,9 +3,10 @@
 // Windows and Linux with no unzip program. It reads stored and deflated entries, with ZIP64 sizes. It refuses what a
 // fresh export never holds: a symbolic link, an encrypted entry, a path that leaves the folder, another compression
 // method, a bad checksum, or more data than the limits below.
+import { crc32, normalizeZipPath } from '@colorado-startups/character-kit/pack';
 import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
-import { crc32, inflateRawSync } from 'node:zlib';
+import { inflateRawSync } from 'node:zlib';
 import { LinkError } from './core.ts';
 
 /** One file or folder in the zip's central directory. */
@@ -165,7 +166,12 @@ export function safeParts(name: string): string[] {
   if (/^[/\\]/.test(name) || /^[A-Za-z]:/.test(name) || name.includes('\0')) throw bad(`an entry has an unsafe path (${name.slice(0, 80)})`);
   const parts = name.split(/[/\\]/).filter((part) => part !== '' && part !== '.');
   if (parts.some((part) => part === '..' || part.includes(':'))) throw bad(`an entry has an unsafe path (${name.slice(0, 80)})`);
-  return parts;
+  if (parts.length === 0) return parts;
+  try {
+    return normalizeZipPath(parts.join('/')).split('/');
+  } catch {
+    throw bad(`an entry has an unsafe path (${name.slice(0, 80)})`);
+  }
 }
 
 /** The bytes of one file entry, inflated and checked against its size and CRC-32. */

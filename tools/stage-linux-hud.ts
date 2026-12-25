@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const UI_FILES = ['game.css', 'api.js', 'dom.js', 'map.js', 'audio.js', 'adventure1.js', 'adventures23.js', 'game.js'];
+const UI_FILES = ['game.css', 'api.js', 'dom.js', 'map.js', 'character-kit-audio.js', 'audio.js', 'adventure1.js', 'adventures23.js', 'game.js'];
 const DESKTOP_FILES = ['approve.html', 'approve.js', 'styles.css', 'app.js', 'desktop-api.js'];
 
 const VAULT_SECTION = `  <section id="desktopVaultPanel" class="panel hidden" aria-label="Desktop Vault and Setup">

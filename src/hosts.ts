@@ -2,7 +2,7 @@
 // December 2026 AI host catalog and MCP connection recipe builder across 13+ AI platforms. Recipes derive from official host documentation; they are recipe and schema proof, not end-to-end testing on every host.
 // Pure data with zero static or dynamic node:* imports so Cloudflare Workers and browser bundles load it unchanged.
 
-import { AI_CLIENTS, renderClientRecipe, type AiClientEntry } from '@colorado-startups/character-kit/registry';
+import { AI_CLIENTS, isAllowedAiClient, renderClientRecipe, type AiClientEntry } from '@colorado-startups/character-kit/registry';
 
 export type HostId = string;
 
@@ -53,13 +53,16 @@ const NPX_PKG = '@colorado-startups/linken';
 function configKeyFor(entry: AiClientEntry, id: HostId): string {
   if (id === 'xai' || id === 'copilot') return 'mcpServers.linken';
   if (entry.configFormat === 'toml') return 'mcp_servers.linken';
-  if (entry.configFormat === 'yaml') return 'extensions.linken';
+  if (entry.configFormat === 'yaml') return entry.remoteConfigKind === 'hermesYaml' ? 'mcp_servers.linken' : 'extensions.linken';
+  if (entry.remoteConfigKind === 'openclawMcp') return 'mcp.servers.linken';
   const rendered = renderClientRecipe(entry, { slug: 'linken', name: 'Linken', mcpUrl: DEFAULT_MCP_URL });
   const topKey = Object.keys(JSON.parse(rendered.remoteConfig) as Record<string, unknown>)[0] ?? 'mcpServers';
   return `${topKey}.linken`;
 }
 
-const KIT_HOSTS: readonly AiClientEntry[] = AI_CLIENTS.filter((c) => c.configFormat !== 'portal');
+const KIT_HOSTS: readonly AiClientEntry[] = AI_CLIENTS.filter(
+  (c) => c.configFormat !== 'portal' && isAllowedAiClient(c.id) && isAllowedAiClient(c.name),
+);
 
 function resolveHostId(entry: AiClientEntry): HostId {
   if (entry.id === 'grok') return 'xai';
@@ -89,7 +92,7 @@ function toHostInfo(entry: AiClientEntry): HostInfo {
   const category: HostInfo['category'] =
     id === 'copilot'
       ? 'enterprise'
-      : entry.aliases.includes('ollmcp') || entry.aliases.includes('anythingllm')
+      : entry.tier === 'oss-local' || id === 'lmstudio' || id === 'anythingllm' || id === 'ollama' || id === 'jan'
         ? 'open_weight'
         : entry.remoteCliTemplate
           ? 'desktop_and_cli'
@@ -131,17 +134,19 @@ export function buildHostRecipes(mcpUrl?: string): HostRecipe[] {
       id === 'xai' || id === 'copilot'
         ? remoteMcpJson
         : entry.configFormat === 'yaml'
-          ? base.remoteConfig.replace(`uri: ${JSON.stringify(DEFAULT_MCP_URL)}`, `uri: ${yamlScalar(url)}`)
-          : base.remoteConfig.replaceAll(JSON.stringify(DEFAULT_MCP_URL), JSON.stringify(url));
+          ? entry.remoteConfigKind === 'hermesYaml'
+            ? base.remoteConfig.replace(`url: ${JSON.stringify(DEFAULT_MCP_URL)}`, () => `url: ${yamlScalar(url)}`)
+            : base.remoteConfig.replace(`uri: ${JSON.stringify(DEFAULT_MCP_URL)}`, () => `uri: ${yamlScalar(url)}`)
+          : base.remoteConfig.replaceAll(JSON.stringify(DEFAULT_MCP_URL), () => JSON.stringify(url));
 
     const stdioConfig = id === 'xai' || id === 'copilot' ? stdMcpJson : (base.stdioConfig ?? stdMcpJson);
-    const remoteCli = id === 'xai' ? `grok mcp add linken --url ${safeUrl}` : base.remoteCli?.replaceAll(DEFAULT_MCP_URL, safeUrl);
+    const remoteCli = id === 'xai' ? `grok mcp add linken --url ${safeUrl}` : base.remoteCli?.replaceAll(DEFAULT_MCP_URL, () => safeUrl);
     const stdioCli = id === 'claude' ? '/plugin install linken --marketplace Colorado-Startups/linken' : base.stdioCli ?? undefined;
-    const deeplink = base.deeplink ? base.deeplink.replaceAll(encodeURIComponent(DEFAULT_MCP_URL), encodeURIComponent(url)) : undefined;
+    const deeplink = base.deeplink ? base.deeplink.replaceAll(encodeURIComponent(DEFAULT_MCP_URL), () => encodeURIComponent(url)) : undefined;
 
     let configPath = entry.configPath;
     let name = entry.name;
-    let remoteStep = base.steps.map((s) => s.replaceAll(DEFAULT_MCP_URL, safeUrl)).join(' ');
+    let remoteStep = base.steps.map((s) => s.replaceAll(DEFAULT_MCP_URL, () => safeUrl)).join(' ');
     let stdioStep = `Configure ${name} via ${configPath} running npx -y ${NPX_PKG}.`;
 
     if (id === 'claude') {
@@ -160,7 +165,7 @@ export function buildHostRecipes(mcpUrl?: string): HostRecipe[] {
       stdioStep = `Add mcpServers.linken with npx -y ${NPX_PKG} in ~/.cursor/mcp.json, or load .cursor-plugin/plugin.json.`;
     } else if (entry.aliases.includes('ollmcp')) {
       remoteStep = `${remoteCli ?? safeUrl} (or add ${safeUrl} in Open WebUI External Tools).`;
-    } else if (entry.aliases.includes('anythingllm')) {
+    } else if (id === 'anythingllm') {
       stdioStep = `Add mcpServers.linken with command "npx" and args ["-y", "${NPX_PKG}"] in ${configPath} or AnythingLLM anythingllm_mcp_servers.json.`;
     }
 

@@ -10,6 +10,7 @@ import { writeInbox } from '../src/inbox.ts';
 import { repliesAdd } from '../src/replies.ts';
 import { stateOf } from '../src/state.ts';
 import { startUiServer } from '../src/ui.ts';
+import { createAudioController } from '../ui/audio.js';
 import { parseCountInput } from '../ui/dom.js';
 import { assertMode, fakeLinkedIn, liveConfig, mediaFile, POST_URN, reply } from './fake-linkedin.ts';
 
@@ -42,6 +43,7 @@ test('UI HUD serves HTML under strict CSP, enforces asset traversal boundaries, 
       ['/adventure1.js', 'application/javascript'],
       ['/adventures23.js', 'application/javascript'],
       ['/game.js', 'application/javascript'],
+      ['/character-kit-audio.js', 'application/javascript'],
       ['/audio.js', 'application/javascript'],
     ]) {
       const sRes = await fetch(`${srv.url}${staticPath}`);
@@ -191,7 +193,7 @@ test('UI HUD serves HTML under strict CSP, enforces asset traversal boundaries, 
     assert.equal(gGuidesRes.status, 200);
     const gGuides = (await gGuidesRes.json()) as { guides: unknown[]; hosts: unknown[] };
     assert.equal(gGuides.guides.length, 6);
-    assert.equal(gGuides.hosts.length, 13);
+    assert.equal(gGuides.hosts.length, 17);
 
     const gRadarRes = await fetch(`${srv.url}/api/game/radar`);
     assert.equal(gRadarRes.status, 200);
@@ -274,6 +276,7 @@ test('all ui/*.{html,css,js} files enforce zero HTML sinks and strict CSP', () =
   assert.ok(files.includes('adventure1.js'));
   assert.ok(files.includes('adventures23.js'));
   assert.ok(files.includes('game.js'));
+  assert.ok(files.includes('character-kit-audio.js'));
   assert.ok(files.includes('audio.js'));
   for (const name of files) {
     const src = readFileSync(new URL(name, uiDir), 'utf8');
@@ -410,4 +413,49 @@ test('UI HUD helper-gated GET/POST routes and publish gate enforce transport and
     assert.equal((await postOk('/api/connections/rate', { action: 'warning', note: 'Slow down' })).halted, true);
     assert.equal((await fetch(`${srv.url}/api/publish`, { method: 'POST', headers: hdr, body: JSON.stringify({ text: 'Halted' }) })).status, 400);
   } finally { await srv.close(); }
+});
+
+test('createAudioController delegates chimes to character-kit procedural SFX and honors mute state', () => {
+  const prevAudio = (globalThis as { AudioContext?: unknown }).AudioContext;
+  let started = 0;
+  let stopped = 0;
+  class MockAudioContext {
+    currentTime = 0;
+    state = 'running';
+    destination = {};
+    createOscillator() {
+      return {
+        type: 'sine',
+        frequency: { setValueAtTime() {}, exponentialRampToValueAtTime() {} },
+        connect() {},
+        start() { started += 1; },
+        stop() { stopped += 1; },
+      };
+    }
+    createGain() {
+      return {
+        gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} },
+        connect() {},
+      };
+    }
+  }
+  (globalThis as { AudioContext?: unknown }).AudioContext = MockAudioContext;
+  try {
+    const audio = createAudioController();
+    assert.equal(audio.isMuted(), false);
+    audio.playChime('chime');
+    audio.playChime('chest');
+    audio.playChime('hit');
+    audio.playChime('warn');
+    assert.equal(started, 8);
+    assert.equal(stopped, 8);
+    assert.equal(audio.toggleMute(), true);
+    assert.equal(audio.isMuted(), true);
+    audio.playChime('chime');
+    assert.equal(started, 8);
+    assert.equal(audio.toggleMute(), false);
+  } finally {
+    if (prevAudio === undefined) delete (globalThis as { AudioContext?: unknown }).AudioContext;
+    else (globalThis as { AudioContext?: unknown }).AudioContext = prevAudio;
+  }
 });
