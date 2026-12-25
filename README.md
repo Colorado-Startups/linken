@@ -4,6 +4,8 @@
 
 Host-agnostic LinkedIn MCP server, workflow skills, and local sunlit game HUD with documented recipes for 13+ AI platforms including Claude, OpenAI/Codex, xAI/Grok, Antigravity, Copilot, Devin, Cursor, Windsurf, Zed, OpenCode, Goose, Ollama, and LM Studio. Nothing publishes until you click Publish in your own approval dialog.
 
+> Linken is an open-source Hero Agent from Colorado Startups. It runs in your own AI tool and can make mistakes, so check its work before anything posts ([`Colorado-Startups/brand@v5.10.0`](https://github.com/Colorado-Startups/brand/releases/tag/v5.10.0), Decision 147).
+
 | Beacon Forge | Troll Arena | Bridge of Allies | Inbox & Notifications | Codex & Radar |
 | --- | --- | --- | --- | --- |
 | Score human wit, dryness, and mission fit before your click | 5-boss sparring arena with trap detection and witty replies | Rank dormant export allies with zero scraping | Triage inbox (`R/S/X/D`) and Notifications Watch (`+10 XP` done) | 6 Top Voice pillars, 6 guides, daily quests, and 13+ host setup |

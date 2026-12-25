@@ -5,6 +5,8 @@ description: Publish, reply, triage inbox, clean up connections, grow allies, st
 
 # Linken: LinkedIn MCP Entrypoint
 
+Linken is an open-source Hero Agent from Colorado Startups. It runs in your own AI tool and can make mistakes, so check its work before anything posts ([`Colorado-Startups/brand@v5.10.0`](https://github.com/Colorado-Startups/brand/releases/tag/v5.10.0), Decision 147).
+
 Linken exposes MCP tools, 8 workflow skills, and the Lightbringer's Realm HUD (`node src/cli.ts ui` in a source checkout or `linken ui` after package installation) over standard stdio (`node /absolute/path/to/linken/src/cli.ts` in a checkout, or `npx -y @colorado-startups/linken` only after scoped package publication) and remote Streamable HTTP (`server.json` -> `io.github.Colorado-Startups/linken`). Every post, comment, and media upload waits for your explicit click in the approval dialog.
 
 ```mermaid

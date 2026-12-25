@@ -4,7 +4,7 @@
     "name": "Colorado Startups"
   },
   "metadata": {
-    "description": "Linken, by Colorado Startups: LinkedIn from Claude, every write approved by you."
+    "description": "Linken, an open-source AI-powered Hero Agent by Colorado Startups: LinkedIn from Claude, every write approved by you."
   },
   "renames": {
     "link": "linken"
@@ -13,7 +13,7 @@
     {
       "name": "linken",
       "source": "./",
-      "description": "LinkedIn from Claude: posts, comments, inbox triage and connection cleanup, each one approved by you."
+      "description": "Linken (AI-powered Hero Agent) from Claude: posts, comments, inbox triage and connection cleanup, each one approved by you."
     }
   ]
 }
