@@ -49,7 +49,7 @@ import { appendOutcomeLedger } from './ui-rpg.ts';
 
 const Tier = z.enum(['PROTECTED', 'KEEP', 'REVIEW', 'REMOVE']);
 
-const VERSION = '1.6.0';
+const VERSION = '1.6.1';
 export const PROTOCOL_VERSIONS = DUAL_SPEC_PROTOCOL_VERSIONS;
 export const LATEST_PROTOCOL = LATEST_PROTOCOL_VERSION;
 

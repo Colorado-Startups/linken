@@ -10,6 +10,9 @@ on:
       - "desktop-linux/**"
       - "ui/**"
       - "tools/stage-linux-hud.ts"
+      - "tools/linux-walkthrough.sh"
+      - "tools/build-plugin-bundle.ts"
+      - "package.json"
       - ".github/workflows/linux-release.yml"
 
 permissions:
@@ -38,11 +41,49 @@ jobs:
       - name: Run Rust unit tests
         run: cargo test --locked --manifest-path desktop-linux/src-tauri/Cargo.toml
 
+  bundle-plugin:
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+          cache: npm
+      - name: Build .mcpb plugin bundle and checksum
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts
+          npm run bundle:plugin
+          ver="$(node -p "JSON.parse(require('fs').readFileSync('package.json','utf8')).version")"
+          if [ "$EVENT_NAME" = "push" ] && [ "v${ver}" != "$REF_NAME" ]; then
+            echo "::error::package.json version v${ver} does not match pushed tag ${REF_NAME}"
+            exit 1
+          fi
+          out="$RUNNER_TEMP/out-mcpb"
+          mkdir -p "$out"
+          cp -- "dist/linken-v${ver}.mcpb" "$out/"
+          cd "$out"
+          sha256sum -- "linken-v${ver}.mcpb" > SHA256SUMS-mcpb.txt
+          cat SHA256SUMS-mcpb.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linken-mcpb
+          path: ${{ runner.temp }}/out-mcpb/
+          if-no-files-found: error
+
   package:
-    needs: test
+    needs: [test, bundle-plugin]
     permissions:
       contents: write
-    uses: Colorado-Startups/character-kit/.github/workflows/linux-build.yml@4ff8fdf7f08c8ed9abad05c326d7fb6b83bcf88c # main (flatpak-builder)
+    uses: Colorado-Startups/character-kit/.github/workflows/linux-build.yml@13d99e527be8ccaf31180a396a63ce7e428b4856 # main (ubuntu-24.04 + gstreamer + extra-release-artifact-pattern)
     with:
       app-dir: desktop-linux
       tauri-cli: "2.13.0"
@@ -54,4 +95,43 @@ jobs:
       flatpak-metainfo: desktop-linux/flatpak/org.coloradostartups.linken.metainfo.xml
       flatpak-app-id: org.coloradostartups.linken
       artifact-prefix: linken-linux
+      extra-release-artifact-pattern: linken-mcpb
       attach-release: true
+
+  verify-x64:
+    needs: [package, bundle-plugin]
+    if: ${{ github.event_name != 'push' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install minimal headless X11 and Flatpak harness
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            flatpak xvfb xdotool dbus-x11 x11-utils imagemagick jq curl ca-certificates
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linken-linux-x64
+          path: ${{ runner.temp }}/verify-assets
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linken-mcpb
+          path: ${{ runner.temp }}/verify-assets
+      - name: Verify newly built x64 flatpak, deb, AppImage, and .mcpb on clean Ubuntu
+        run: |
+          set -euo pipefail
+          ver="$(node -p "JSON.parse(require('fs').readFileSync('package.json','utf8')).version")"
+          WALKTHROUGH_ASSETS_DIR="$RUNNER_TEMP/verify-assets" \
+            bash tools/linux-walkthrough.sh "v${ver}" "$RUNNER_TEMP/verify-out" "flatpak,deb,appimage"
+      - name: Upload pre-release walkthrough screenshots and report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-release-verify-x64
+          path: ${{ runner.temp }}/verify-out/
+          if-no-files-found: warn

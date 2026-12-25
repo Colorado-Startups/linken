@@ -1,6 +1,6 @@
 [package]
 name = "linken-desktop"
-version = "1.6.0"
+version = "1.6.1"
 description = "Open-source Apache-2.0 Linux desktop shell for Linken using character-kit-core."
 authors = ["Colorado Startups"]
 license = "Apache-2.0"
