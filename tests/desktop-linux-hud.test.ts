@@ -339,7 +339,9 @@ test('desktop-api.js caps notifications, enforces 128 KiB UTF-8 limit, and rolls
 
   const post = (p: string, b: unknown) => api.handle(p, { method: 'POST', body: JSON.stringify(b) });
 
-  // 1. Over-25 batch rejected cleanly without saving.
+  // 1. Empty and over-25 batches rejected cleanly without saving.
+  const emptyBatch = await post('/api/notifications/add', { items: [] });
+  assert.equal(emptyBatch.status, 400);
   const tooMany = await post('/api/notifications/add', {
     items: Array.from({ length: 26 }, (_, i) => ({ text: `Extra ${i}` })),
   });
@@ -399,4 +401,48 @@ test('desktop-api.js caps notifications, enforces 128 KiB UTF-8 limit, and rolls
   assert.equal(recovered.status, 200);
   assert.equal((await api.getSnapshot()).game.guidesDone.includes('hooks_and_saves'), true);
   assert.equal(JSON.parse(stored!).game.guidesDone.includes('hooks_and_saves'), true);
+
+  // 5. Company comments (200) and group events (500) stay capped.
+  const commentRes = await post('/api/company/comments', {
+    company: 'colorado-builders',
+    add: Array.from({ length: 210 }, (_, i) => ({ text: `Comment ${i}` })),
+  });
+  assert.equal(commentRes.status, 200);
+  assert.equal((await api.getSnapshot()).company.comments['colorado-builders'].length, 200);
+
+  const preloadGroups = JSON.stringify({
+    groups: { events: Array.from({ length: 505 }, (_, i) => ({ time: '2026-12-01T00:00:00.000Z', group: 'front-range-builders', action: 'skipped', note: `e-${i}` })) },
+  });
+  const capApi = createDesktopHudApi({ loadState: async () => preloadGroups, saveState: async () => {}, secretHas: async () => true });
+  assert.equal((await capApi.getSnapshot()).groups.events.length, 500);
+  assert.equal((await capApi.getSnapshot()).groups.events.at(-1).note, 'e-504');
+
+  // 6. Pending-save read isolation: concurrent reads see committed state until saveState resolves.
+  let releaseSave!: () => void;
+  const isoApi = createDesktopHudApi({
+    loadState: async () => null,
+    saveState: async () => new Promise<void>((resolve) => { releaseSave = resolve; }),
+    secretHas: async () => true,
+  });
+  const pendingHalt = isoApi.handle('/api/connections/rate', { method: 'POST', body: JSON.stringify({ action: 'warning' }) });
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal((await isoApi.getSnapshot()).halted, false);
+  releaseSave();
+  assert.equal((await pendingHalt).status, 200);
+  assert.equal((await isoApi.getSnapshot()).halted, true);
+
+  // 7. Reset during slow initial load drops stale disk state.
+  let releaseLoad!: (v: string) => void;
+  const raceApi = createDesktopHudApi({
+    loadState: async () => new Promise<string>((resolve) => { releaseLoad = resolve; }),
+    saveState: async () => {},
+    secretHas: async () => true,
+  });
+  const loadP = raceApi.getSnapshot();
+  await raceApi.reset();
+  releaseLoad(JSON.stringify({ workspace: 'stale-disk-note', game: { xp: 999 } }));
+  await loadP;
+  assert.equal((await raceApi.getSnapshot()).workspace, '');
+  assert.equal((await raceApi.getSnapshot()).game.xp, 0);
 });

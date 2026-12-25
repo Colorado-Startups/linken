@@ -326,18 +326,22 @@ export function createDesktopHudApi(deps = {}) {
   let state = createDefaultState();
   let corruptWarning = '';
   let readyPromise = null;
+  let loadGen = 0;
   let persistQueue = Promise.resolve();
   const skipSave = (value) => ({ __skipSave: true, value });
 
   const ensureLoaded = async () => {
     if (!readyPromise) {
+      const gen = ++loadGen;
       readyPromise = (async () => {
         try {
           const raw = await loadState();
+          if (gen !== loadGen) return;
           if (raw && String(raw).trim()) {
             state = mergeState(JSON.parse(raw));
           }
         } catch {
+          if (gen !== loadGen) return;
           state = createDefaultState();
           corruptWarning = 'Saved desktop state JSON was unreadable; started in safe recovery mode. Click Reset Local State or delete linken-state.json.';
         }
@@ -348,36 +352,21 @@ export function createDesktopHudApi(deps = {}) {
 
   const mutate = (fn) => {
     const run = async () => {
-      const prevState = structuredClone(state);
-      const prevCorruptWarning = corruptWarning;
-      let out;
-      try {
-        out = fn();
-      } catch (e) {
-        state = prevState;
-        corruptWarning = prevCorruptWarning;
-        throw e;
-      }
+      const draft = structuredClone(state);
+      const out = fn(draft);
       if (out && typeof out === 'object' && out.__skipSave === true) {
         return out.value;
       }
-      const serialized = JSON.stringify(state);
+      const serialized = JSON.stringify(draft);
       const byteLength = utf8ByteLength(serialized);
       if (byteLength > MAX_STATE_BYTES) {
-        state = prevState;
-        corruptWarning = prevCorruptWarning;
         throw new StateSizeLimitError(
           `Desktop state exceeds ${MAX_STATE_BYTES} bytes limit (${byteLength} bytes); change rolled back.`,
         );
       }
+      await saveState(serialized);
+      state = draft;
       corruptWarning = '';
-      try {
-        await saveState(serialized);
-      } catch (saveErr) {
-        state = prevState;
-        corruptWarning = prevCorruptWarning;
-        throw saveErr;
-      }
       return out;
     };
     const next = persistQueue.catch(() => {}).then(run);
@@ -391,16 +380,17 @@ export function createDesktopHudApi(deps = {}) {
   };
 
   const reset = async () => {
+    const gen = ++loadGen;
     const prevReady = readyPromise;
+    readyPromise = Promise.resolve();
     try {
-      const view = await mutate(() => {
-        state = createDefaultState();
-        return gameStateView(state);
+      return await mutate((draft) => {
+        for (const k of Object.keys(draft)) delete draft[k];
+        Object.assign(draft, createDefaultState());
+        return gameStateView(draft);
       });
-      readyPromise = Promise.resolve();
-      return view;
     } catch (e) {
-      readyPromise = prevReady;
+      if (gen === loadGen) readyPromise = prevReady;
       throw e;
     }
   };
@@ -412,14 +402,15 @@ export function createDesktopHudApi(deps = {}) {
 
   const saveWorkspace = async (note) => {
     await ensureLoaded();
-    return mutate(() => {
-      state.workspace = String(note || '');
-      return state.workspace;
+    return mutate((draft) => {
+      draft.workspace = String(note || '');
+      return draft.workspace;
     });
   };
 
   const reload = async () => {
     await persistQueue.catch(() => {});
+    loadGen += 1;
     readyPromise = null;
     corruptWarning = '';
     await ensureLoaded();
@@ -492,7 +483,7 @@ export function createDesktopHudApi(deps = {}) {
           if (!text.trim()) return err(400, 'Draft post text is required.');
           const res = scoreDraft(text, String(b.goal || ''));
           if (res.verdict === 'ready') {
-            await mutate(() => { state.game.xp += 15; state.game.stats.influence += 10; bumpQuest(state, 'daily_beacon'); });
+            await mutate((draft) => { draft.game.xp += 15; draft.game.stats.influence += 10; bumpQuest(draft, 'daily_beacon'); });
           }
           return ok(res);
         }
@@ -509,48 +500,48 @@ export function createDesktopHudApi(deps = {}) {
         }
         if (path === '/api/game/act') {
           const action = String(b.action || '');
-          return await mutate(() => {
-            if (action === 'set_class') state.game.class = String(b.heroClass || 'beacon_builder');
+          return await mutate((draft) => {
+            if (action === 'set_class') draft.game.class = String(b.heroClass || 'beacon_builder');
             else if (action === 'complete_guide') {
               const gid = String(b.guideId || '');
-              if (!state.game.guidesDone.includes(gid)) { state.game.guidesDone.push(gid); state.game.xp += 25; state.game.stats.renown += 10; }
+              if (!draft.game.guidesDone.includes(gid)) { draft.game.guidesDone.push(gid); draft.game.xp += 25; draft.game.stats.renown += 10; }
             } else if (action === 'claim_quest') {
               const qid = String(b.questId || '');
               const def = QUEST_DEFS.find((d) => d.id === qid);
-              const q = def && Object.hasOwn(state.game.quests, qid) ? state.game.quests[qid] : null;
+              const q = def && Object.hasOwn(draft.game.quests, qid) ? draft.game.quests[qid] : null;
               if (!def || !q || q.claimed || q.progress < def.target) return skipSave(err(400, `Quest "${qid}" is not ready to claim.`));
               q.claimed = true;
-              state.game.xp += 40;
+              draft.game.xp += 40;
             } else if (action === 'profile_audit') {
-              state.game.profileAuditedAt = new Date().toISOString();
-              state.game.xp += 15;
-              state.game.stats.renown += 10;
+              draft.game.profileAuditedAt = new Date().toISOString();
+              draft.game.xp += 15;
+              draft.game.stats.renown += 10;
             } else if (action === 'log_outcome') {
               const impressions = Math.max(0, Math.round(Number(b.impressions) || 0));
               const comments = Math.max(0, Math.round(Number(b.comments) || 0));
               const reactions = Math.max(0, Math.round(Number(b.reactions) || 0));
               const rareDrop = comments >= 3 || impressions >= 500 || reactions >= 15;
               const entry = { time: todayStr(), title: String(b.title || 'Post Outcome').slice(0, 80), pillar: String(b.pillar || DEFAULT_PILLARS[0]).slice(0, 40), impressions, comments, reactions, rareDrop };
-              state.postLog = [entry, ...state.postLog].slice(0, 50);
-              state.game.xp += rareDrop ? 40 : 20;
-              return ok({ outcome: entry, summary: summarizePostLog(state.postLog) });
-            } else if (action === 'spar_win') { state.game.xp += 20; state.game.stats.wit += 12; bumpQuest(state, 'daily_engage'); }
-            else if (action === 'bait_trap') { state.game.hearts = Math.max(0, state.game.hearts - 1); }
+              draft.postLog = [entry, ...draft.postLog].slice(0, 50);
+              draft.game.xp += rareDrop ? 40 : 20;
+              return ok({ outcome: entry, summary: summarizePostLog(draft.postLog) });
+            } else if (action === 'spar_win') { draft.game.xp += 20; draft.game.stats.wit += 12; bumpQuest(draft, 'daily_engage'); }
+            else if (action === 'bait_trap') { draft.game.hearts = Math.max(0, draft.game.hearts - 1); }
             else return skipSave(err(400, `Unsupported game action "${action}".`));
-            return ok(gameStateView(state));
+            return ok(gameStateView(draft));
           });
         }
         if (path === '/api/post-log') {
-          return await mutate(() => {
+          return await mutate((draft) => {
             const entry = { time: todayStr(), title: String(b.title || 'Post Outcome').slice(0, 80), pillar: String(b.pillar || DEFAULT_PILLARS[0]).slice(0, 40), impressions: Math.max(0, Math.round(Number(b.impressions) || 0)), comments: Math.max(0, Math.round(Number(b.comments) || 0)), reactions: Math.max(0, Math.round(Number(b.reactions) || 0)), rareDrop: false };
-            state.postLog = [entry, ...state.postLog].slice(0, 50);
-            return ok({ entries: state.postLog, summary: summarizePostLog(state.postLog) });
+            draft.postLog = [entry, ...draft.postLog].slice(0, 50);
+            return ok({ entries: draft.postLog, summary: summarizePostLog(draft.postLog) });
           });
         }
         if (path === '/api/notifications/add') {
           const items = Array.isArray(b.items) ? b.items : b.text ? [b] : [];
           if (!items.length || items.length > 25) return err(400, 'Provide 1 to 25 notifications.');
-          return await mutate(() => {
+          return await mutate((draft) => {
             const incoming = items.map((it) => ({
               id: `n-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
               kind: String(it.kind || 'other'),
@@ -562,44 +553,44 @@ export function createDesktopHudApi(deps = {}) {
               date: todayStr(),
               status: 'pending',
             })).reverse();
-            state.notifications = capNotifications([...incoming, ...state.notifications]);
-            return ok({ added: items.length, deduplicated: 0, pending: state.notifications.filter((n) => n.status === 'pending').length });
+            draft.notifications = capNotifications([...incoming, ...draft.notifications]);
+            return ok({ added: items.length, deduplicated: 0, pending: draft.notifications.filter((n) => n.status === 'pending').length });
           });
         }
         if (path === '/api/notifications/mark') {
-          return await mutate(() => {
-            const item = state.notifications.find((n) => n.id === String(b.id || ''));
+          return await mutate((draft) => {
+            const item = draft.notifications.find((n) => n.id === String(b.id || ''));
             if (!item) return skipSave(err(404, 'Notification not found.'));
             item.status = String(b.action || 'done');
-            if (item.status === 'done') { state.game.xp += 10; state.game.stats.fellowship += 5; bumpQuest(state, 'daily_engage'); }
+            if (item.status === 'done') { draft.game.xp += 10; draft.game.stats.fellowship += 5; bumpQuest(draft, 'daily_engage'); }
             return ok({ marked: item.status });
           });
         }
         if (path === '/api/replies/mark') {
-          return await mutate(() => {
-            const item = state.replies.find((r) => r.id === String(b.id || ''));
+          return await mutate((draft) => {
+            const item = draft.replies.find((r) => r.id === String(b.id || ''));
             if (!item) return skipSave(err(404, 'Reply item not found.'));
             item.status = String(b.action || 'done');
-            if (item.status === 'done') { state.game.xp += 25; bumpQuest(state, 'daily_engage'); }
+            if (item.status === 'done') { draft.game.xp += 25; bumpQuest(draft, 'daily_engage'); }
             return ok({ marked: item.status });
           });
         }
         if (path === '/api/inbox/mark') {
-          return await mutate(() => {
-            const thr = state.inbox.find((t) => t.id === String(b.thread || ''));
+          return await mutate((draft) => {
+            const thr = draft.inbox.find((t) => t.id === String(b.thread || ''));
             if (!thr) return skipSave(err(404, 'Inbox thread not found.'));
             thr.status = String(b.action || 'done');
-            if (thr.status !== 'skip') { state.game.xp += 15; state.game.stats.fellowship += 6; bumpQuest(state, 'daily_engage'); }
+            if (thr.status !== 'skip') { draft.game.xp += 15; draft.game.stats.fellowship += 6; bumpQuest(draft, 'daily_engage'); }
             return ok({ marked: thr.status });
           });
         }
         if (path === '/api/connections/rate') {
-          return await mutate(() => {
-            if (b.action === 'warning') { state.halted = true; return ok({ halted: true }); }
-            if (state.halted) return skipSave(err(400, 'HALT active: connection actions are paused.'));
-            const row = state.connections.find((c) => c.url === String(b.url || ''));
+          return await mutate((draft) => {
+            if (b.action === 'warning') { draft.halted = true; return ok({ halted: true }); }
+            if (draft.halted) return skipSave(err(400, 'HALT active: connection actions are paused.'));
+            const row = draft.connections.find((c) => c.url === String(b.url || ''));
             if (row) row.tier = String(b.action || 'keep').toUpperCase();
-            bumpQuest(state, 'daily_ally');
+            bumpQuest(draft, 'daily_ally');
             return ok({ marked: String(b.action || 'keep') });
           });
         }
@@ -619,8 +610,8 @@ export function createDesktopHudApi(deps = {}) {
           const hasAdd = Array.isArray(b.add) && b.add.length > 0;
           const hasMark = Boolean(b.mark_id);
           if (hasAdd || hasMark) {
-            return await mutate(() => {
-              const list = Object.hasOwn(state.company.comments, slug) ? state.company.comments[slug] : [];
+            return await mutate((draft) => {
+              const list = Object.hasOwn(draft.company.comments, slug) ? draft.company.comments[slug] : [];
               let nextList = list;
               if (hasAdd) {
                 const incoming = b.add.map((c) => ({ id: `cc-${Date.now()}-${Math.floor(Math.random() * 1000)}`, author_name: c.author_name || 'Reader', text: String(c.text || ''), status: 'pending' })).reverse();
@@ -630,7 +621,7 @@ export function createDesktopHudApi(deps = {}) {
                 const hit = nextList.find((c) => c.id === b.mark_id);
                 if (hit) hit.status = String(b.mark_action || 'done');
               }
-              state.company.comments[slug] = nextList;
+              draft.company.comments[slug] = nextList;
               const pending = nextList.filter((c) => c.status === 'pending');
               return ok({ company: { slug }, remaining: pending.length, items: pending, checklist: ['Guided mode: reply manually on LinkedIn.'] });
             });
@@ -659,27 +650,27 @@ export function createDesktopHudApi(deps = {}) {
         }
         if (path === '/api/groups/mark') {
           const action = String(b.action || 'skipped');
-          return await mutate(() => {
+          return await mutate((draft) => {
             if (action !== 'warning') {
-              if (state.halted) return skipSave(err(400, 'HALT active: group writes are paused.'));
-              const p = groupPaceView(state);
+              if (draft.halted) return skipSave(err(400, 'HALT active: group writes are paused.'));
+              const p = groupPaceView(draft);
               if ((action === 'declined' || action === 'removed') && (p.today.done >= p.today.cap || p.sitting.done >= p.sitting.cap)) {
                 return skipSave(err(400, 'Daily or sitting pace cap reached.'));
               }
             }
-            state.groups.events = [...state.groups.events, { time: new Date().toISOString(), group: String(b.group || 'default'), action, note: String(b.note || '') }].slice(-MAX_GROUP_EVENTS);
-            if (action === 'warning') state.halted = true;
-            else if (action !== 'skipped') { state.game.xp += 15; state.game.stats.renown += 6; }
-            return ok({ marked: action, halted: action === 'warning', pace: groupPaceView(state) });
+            draft.groups.events = [...draft.groups.events, { time: new Date().toISOString(), group: String(b.group || 'default'), action, note: String(b.note || '') }].slice(-MAX_GROUP_EVENTS);
+            if (action === 'warning') draft.halted = true;
+            else if (action !== 'skipped') { draft.game.xp += 15; draft.game.stats.renown += 6; }
+            return ok({ marked: action, halted: action === 'warning', pace: groupPaceView(draft) });
           });
         }
         if (path === '/api/analytics/sync') {
           const slug = String(b.company || 'default');
           if (!isSafeKey(slug)) return err(400, 'Invalid company slug.');
           if (b.snapshot && typeof b.snapshot === 'object' && !Array.isArray(b.snapshot)) {
-            return await mutate(() => {
+            return await mutate((draft) => {
               const latest = { ...b.snapshot, source: 'manual', recorded_at: new Date().toISOString() };
-              state.company.analytics[slug] = { latest };
+              draft.company.analytics[slug] = { latest };
               return ok({ stored: true, snapshot: latest, latest });
             });
           }
