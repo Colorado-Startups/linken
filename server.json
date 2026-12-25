@@ -3,7 +3,7 @@
   "name": "io.github.Colorado-Startups/linken",
   "title": "Linken",
   "description": "Linken (AI-powered Hero Agent): LinkedIn MCP server and workflow skills behind your Publish gate.",
-  "version": "1.5.2",
+  "version": "1.6.0",
   "repository": {
     "url": "https://github.com/Colorado-Startups/linken",
     "source": "github"
@@ -14,7 +14,7 @@
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "@colorado-startups/linken",
-      "version": "1.5.2",
+      "version": "1.6.0",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"

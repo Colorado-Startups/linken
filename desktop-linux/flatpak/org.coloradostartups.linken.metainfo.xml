@@ -25,6 +25,11 @@
     <category>Office</category>
   </categories>
   <releases>
+    <release version="1.6.0" date="2026-12-25">
+      <description>
+        <p>Candidate release with 44 MCP tools (6 snapshot-history tools), 17 pinned host recipes, hardened Linux approval and state guards, and GNOME 51 Flatpak runtime.</p>
+      </description>
+    </release>
     <release version="1.5.2" date="2026-12-12">
       <description>
         <p>Open-source Linux desktop shell and 3-Adventure Lightbringer's Realm HUD candidate.</p>

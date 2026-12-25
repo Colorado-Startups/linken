@@ -129,7 +129,7 @@ test('Flatpak manifest, AppStream metainfo, tauri.conf.json, and docs align clea
   assert.match(conf.bundle.shortDescription, /3-Adventure/);
   assert.ok(manifest.includes(`id: ${conf.identifier}`));
   assert.match(manifest, /runtime: org\.gnome\.Platform/);
-  assert.match(manifest, /runtime-version: '48'/);
+  assert.match(manifest, /runtime-version: '51'/);
   assert.ok(metainfo.includes(`<id>${conf.identifier}</id>`));
   assert.ok(metainfo.includes(`<release version="${conf.version}"`));
   assert.ok(metainfo.includes('<project_license>Apache-2.0</project_license>'));
