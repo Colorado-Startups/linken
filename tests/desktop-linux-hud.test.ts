@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { stageLinuxHud } from '../tools/stage-linux-hud.ts';
 import { createDesktopHudApi, MAX_NOTIFICATIONS, MAX_STATE_BYTES } from '../desktop-linux/dist/desktop-api.js';
 import { ARM_MS, initApprove, sha256Hex } from '../desktop-linux/dist/approve.js';
+import { safeLinkedInUrl } from '../ui/adventure1.js';
 
 const ROOT = new URL('..', import.meta.url);
 const readRel = (p: string) => readFileSync(new URL(p, ROOT), 'utf8');
@@ -445,4 +446,53 @@ test('desktop-api.js caps notifications, enforces 128 KiB UTF-8 limit, and rolls
   await loadP;
   assert.equal((await raceApi.getSnapshot()).workspace, '');
   assert.equal((await raceApi.getSnapshot()).game.xp, 0);
+});
+
+test('Watch safeLinkedInUrl normalizes regional and mobile hosts to match explicit opener allowlist', () => {
+  const cap = JSON.parse(readRel('desktop-linux/src-tauri/capabilities/default.json')) as {
+    permissions: Array<string | { identifier: string; allow?: Array<{ url: string }> }>;
+  };
+  const opener = cap.permissions.find(
+    (p): p is { identifier: string; allow: Array<{ url: string }> } =>
+      typeof p === 'object' && p !== null && p.identifier === 'opener:allow-open-url',
+  );
+  assert.ok(opener, 'opener:allow-open-url must be configured');
+  const allowedHosts = new Set(
+    opener.allow.map((entry) => {
+      assert.match(entry.url, /^https:\/\/[^/*]+\/\*$/);
+      return new URL(entry.url.replace(/\*$/, '')).hostname.toLowerCase();
+    }),
+  );
+
+  for (const input of [
+    'https://www.linkedin.com/feed/update/1/',
+    'https://linkedin.com/notifications/',
+    'https://uk.linkedin.com/in/example-member',
+    'https://de.linkedin.com/in/example-member?trk=test#top',
+    'https://fr.linkedin.com/posts/example',
+    'https://jp.linkedin.com/in/example-member',
+    'https://ca.linkedin.com/in/example-member',
+    'https://in.linkedin.com/in/example-member',
+    'https://br.linkedin.com/in/example-member',
+    'https://au.linkedin.com/in/example-member',
+    'https://m.linkedin.com/in/example-member',
+    'https://mobile.linkedin.com/in/example-member',
+    'https://touch.linkedin.com/in/example-member',
+    'http://uk.linkedin.com/in/example-member',
+    'https://uk.linkedin.com:8443/in/example-member',
+    'https://user@uk.linkedin.com/in/example-member',
+    'https://sub.uk.linkedin.com/in/example-member',
+    'https://unknown.linkedin.com/in/example-member',
+    'https://evil.example/phish',
+    'https://linkedin.com.evil.example/phish',
+    'not-a-url',
+  ]) {
+    const out = safeLinkedInUrl(input);
+    const parsed = new URL(out);
+    assert.equal(parsed.protocol, 'https:', `must be https for ${input}`);
+    assert.equal(parsed.port, '', `must have no explicit port for ${input}`);
+    assert.equal(parsed.username, '', `must have no username for ${input}`);
+    assert.ok(allowedHosts.has(parsed.hostname.toLowerCase()), `${out} (from ${input}) not allowed by opener allowlist`);
+  }
+  assert.equal(safeLinkedInUrl('https://uk.linkedin.com/in/example-member'), 'https://www.linkedin.com/in/example-member');
 });

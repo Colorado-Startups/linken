@@ -95,12 +95,19 @@ export function parseNotificationBatch(raw        , selectedKind = 'auto', actor
   });
 }
 
-/** Restricts Watch Open links strictly to https://*.linkedin.com hosts so untrusted text cannot redirect off-site. */
+/** Restricts Watch Open links to https://linkedin.com or https://www.linkedin.com, normalizing regional/mobile subdomains to www.linkedin.com to match the explicit desktop opener allowlist. */
 export function safeLinkedInUrl(raw                )         {
   if (raw) {
     try {
       const u = new URL(raw);
-      if (u.protocol === 'https:' && (u.hostname === 'linkedin.com' || u.hostname.endsWith('.linkedin.com'))) return u.toString();
+      if (u.protocol === 'https:' && !u.username && !u.password && !u.port) {
+        const host = u.hostname.toLowerCase();
+        if (host === 'www.linkedin.com' || host === 'linkedin.com') return u.toString();
+        if (/^(?:[a-z]{2}|m|mobile|touch)\.linkedin\.com$/.test(host)) {
+          u.hostname = 'www.linkedin.com';
+          return u.toString();
+        }
+      }
     } catch { /* fallback below */ }
   }
   return 'https://www.linkedin.com/notifications/';
