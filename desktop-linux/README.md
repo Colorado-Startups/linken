@@ -4,7 +4,7 @@ Free open-source Tauri 2 desktop shell for Linux (`.flatpak`, `.deb`, and `.AppI
 
 | Artifact | Target | Architecture | Availability |
 |---|---|---|---|
-| **Flatpak** (`org.coloradostartups.linken`) | Any Linux with Flatpak + Flathub (`org.gnome.Platform//48`) | `x86_64`, `aarch64` | CI workflow artifacts until a version `> 1.5.2` is tagged; `v1.5.2` does not attach Linux bundles |
+| **Flatpak** (`org.coloradostartups.linken`) | Any Linux with Flatpak + Flathub (`org.gnome.Platform//51`) | `x86_64`, `aarch64` | CI workflow artifacts until a version `> 1.5.2` is tagged; `v1.5.2` does not attach Linux bundles |
 | **Debian Package** (`.deb`) | Ubuntu 22.04+ / Debian 12+ | `amd64`, `arm64` | CI workflow artifacts until a version `> 1.5.2` is tagged; `v1.5.2` does not attach Linux bundles |
 | **AppImage** (`.AppImage`) | Portable Linux | `x86_64`, `aarch64` | CI workflow artifacts until a version `> 1.5.2` is tagged; `v1.5.2` does not attach Linux bundles |
 | **Checksums** (`SHA256SUMS-<arch>.txt`) | Verification | `x64`, `arm64` | Generated beside `.deb`, `.AppImage`, `.flatpak`, manifest, and metainfo |
@@ -137,5 +137,5 @@ flatpak-builder --user --force-clean --disable-rofiles-fuse --install-deps-from=
   --repo=/tmp/linken-fp-repo /tmp/linken-fp-build \
   desktop-linux/flatpak/org.coloradostartups.linken.yml
 flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
-  /tmp/linken-fp-repo Linken_1.5.2_$(uname -m).flatpak org.coloradostartups.linken
+  /tmp/linken-fp-repo Linken_1.6.0_$(uname -m).flatpak org.coloradostartups.linken
 ```

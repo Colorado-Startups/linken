@@ -25,7 +25,7 @@ test('root Agent Plugins 1.0.0 and Cursor manifests declare Linken MCP server an
   assert.equal(pkg.mcpName, 'io.github.Colorado-Startups/linken');
   assert.equal(pkg.private, undefined, 'package.json must be publishable to npm');
   assert.equal(pkg.publishConfig?.access, 'public');
-  assert.equal(pkg.version, '1.5.2');
+  assert.equal(pkg.version, '1.6.0');
   assert.equal(pkg.engines.node, '>=26');
   assert.equal(pkg.bin.linken, './dist/cli.js');
   assert.equal(plugin.$schema, 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json');

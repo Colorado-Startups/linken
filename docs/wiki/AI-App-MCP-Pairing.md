@@ -7,7 +7,7 @@ Recipes live in `src/hosts.ts` and [`docs/setup-hosts.md`](https://github.com/Co
 ```mermaid
 flowchart LR
   Clients["Cloudflare Open-Weight Model & AI Apps"] -->|Local stdio| Stdio["Source: node src/cli.ts / installed: linken (src/cli.ts)"]
-  Clients -->|Universal bundle| Pkg["dist/linken-v1.5.2.mcpb + dist/linken-plugin/"]
+  Clients -->|Universal bundle| Pkg["dist/linken-v1.6.0.mcpb + dist/linken-plugin/"]
   Clients -->|Remote Streamable HTTP + OAuth| Remote["HTTPS /mcp Endpoint"]
   Registry["Registry metadata (server.json + mcpName)"] -.->|declares identity, not registration| Stdio
   Stdio -->|LINKEN_HELPER_CMD| Helper["Trusted Helper + Keychain / Linux Secret Service"]
@@ -15,7 +15,7 @@ flowchart LR
   Pkg --> Stdio
 ```
 
-## Package, Registry & Bundle Identity (`v1.5.2`)
+## Package, Registry & Bundle Identity (`1.6.0` candidate; released `v1.5.2` remains unchanged)
 
 Metadata in source is not npm publication or Official MCP Registry registration. The scoped `npx -y @colorado-startups/linken` command form applies only after the exact published version is verified; until then use the source checkout (`node /absolute/path/to/linken/src/cli.ts`) or an installed package (`linken`) per the [canonical README](https://github.com/Colorado-Startups/linken/blob/main/README.md) and [`docs/setup-hosts.md`](https://github.com/Colorado-Startups/linken/blob/main/docs/setup-hosts.md).
 
@@ -24,7 +24,7 @@ Metadata in source is not npm publication or Official MCP Registry registration.
 | npm Package metadata | `@colorado-startups/linken` (`Node >= 26`, `bin.linken = ./dist/cli.js`) | Scoped package identity declared in `package.json`; publication not claimed |
 | Registry `mcpName` | `io.github.Colorado-Startups/linken` (`server.json` `$schema` `2025-12-11`) | Declared registry identity metadata; registration not claimed |
 | Canonical `SKILL.md` | Root `SKILL.md` (`linken`) + `8` workflow skills + MCP `skills/list` | Cross-host entrypoint (`LINKEN_MCP_SKILLS=0` disables MCP skill serving) |
-| Desktop Extension | `dist/linken-v1.5.2.mcpb` (`manifest.json` `0.3`, `102` files, `29,415` B `icon.png`) | One-click Claude Desktop extension with `plugin/run.sh`, `src/`, `skills/` |
+| Desktop Extension | `dist/linken-v1.6.0.mcpb` (`manifest.json` `0.3`, `104` files, `94,609` B `icon.png`) | One-click Claude Desktop extension with `plugin/run.sh`, `src/`, `skills/` |
 | Universal Plugin | `dist/linken-plugin/` (`plugin.json`, `mcp.json`, `server.json`, `.claude-plugin/`, `.cursor-plugin/`, `8` skills) | Agent Plugins `1.0.0` bundle; `tools/build-plugin-bundle.ts` strips `AGENTS.md`, `CLAUDE.md`, `.git`, `node_modules` (`#224`) |
 
 ## Documented AI App Configs
