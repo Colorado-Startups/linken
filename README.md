@@ -22,7 +22,7 @@ flowchart LR
 
 | Artifact | MCP tool surface |
 |---|---|
-| Released `v1.6.0` tag | `44` tools, including `6` snapshot-history tools, plus Linux desktop bundles (`.flatpak`, `.deb`, `.AppImage`) and `SHA256SUMS` (immutable release; `dist/linken-v1.6.0.mcpb` builds via `npm run bundle:plugin`) |
+| Released `v1.6.0` tag | `44` tools, including `6` snapshot-history tools, plus Linux Flatpak and `.deb` verified on Ubuntu 26.04.1 LTS (`.AppImage` blank-render bug [#336](https://github.com/Colorado-Startups/linken/issues/336); immutable release `.mcpb` attachment [#337](https://github.com/Colorado-Startups/linken/issues/337), builds via `npm run bundle:plugin`) |
 | Released `v1.5.2` tag | `38` tools (`linken-v1.5.2.mcpb` only; preserved unchanged) |
 | This source checkout | `44` tools, including `6` snapshot-history tools |
 

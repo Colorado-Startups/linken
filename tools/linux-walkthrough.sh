@@ -6,10 +6,19 @@ shopt -s inherit_errexit
 
 TAG="${1:-v1.6.0}"
 OUT_DIR="${2:-/tmp/linken-walkthrough-out}"
+FORMATS="${3:-flatpak,deb,appimage}"
 if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z]+)*$ ]]; then
   echo "Invalid release tag: $TAG" >&2
   exit 1
 fi
+if [[ ! "$FORMATS" =~ ^(flatpak|deb|appimage)(,(flatpak|deb|appimage))*$ ]]; then
+  echo "Invalid formats list: $FORMATS (expected comma-separated subset of flatpak,deb,appimage)" >&2
+  exit 1
+fi
+has_format() {
+  [[ ",${FORMATS}," == *",$1,"* ]]
+}
+
 VER="${TAG#v}"
 REPO="${GITHUB_REPOSITORY:-Colorado-Startups/linken}"
 BASE_URL="https://github.com/${REPO}/releases/download/${TAG}"
@@ -61,8 +70,8 @@ cleanup() {
     wait "${XVFB_PID}" 2>/dev/null || true
   fi
   if [[ -f "${STEPS_NDJSON}" ]]; then
-    jq -s --arg tag "$TAG" --arg version "$VER" --arg repo "$REPO" \
-      '{releaseTag: $tag, version: $version, repo: $repo, steps: .}' \
+    jq -s --arg tag "$TAG" --arg version "$VER" --arg repo "$REPO" --arg formats "$FORMATS" \
+      '{releaseTag: $tag, version: $version, repo: $repo, formats: $formats, steps: .}' \
       "${STEPS_NDJSON}" > "${REPORT_FILE}" 2>/dev/null || true
   fi
   rm -rf "${WORK_DIR}"
@@ -176,105 +185,125 @@ record_step "start-xvfb" "pass" "Xvfb running on ${DISPLAY_NUM} (1280x900x24)"
 # ---------------------------------------------------------------------------
 # Walkthrough A: Flatpak (primary sandboxed route)
 # ---------------------------------------------------------------------------
-FP_STATE="${HOME}/.var/app/org.coloradostartups.linken/data/org.coloradostartups.linken/linken-state.json"
+if has_format flatpak; then
+  FP_STATE="${HOME}/.var/app/org.coloradostartups.linken/data/org.coloradostartups.linken/linken-state.json"
 
-flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-flatpak install --user -y "${DL_DIR}/Linken_${VER}_x86_64.flatpak"
-FP_INFO="$(flatpak info --user org.coloradostartups.linken)"
-echo "$FP_INFO"
-grep -q "org.gnome.Platform/x86_64/51" <<< "$FP_INFO"
-record_step "flatpak-install" "pass" "Installed org.coloradostartups.linken (${VER}) on org.gnome.Platform/x86_64/51"
+  flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+  flatpak install --user -y "${DL_DIR}/Linken_${VER}_x86_64.flatpak"
+  FP_INFO="$(flatpak info --user org.coloradostartups.linken)"
+  echo "$FP_INFO"
+  grep -q "org.gnome.Platform/x86_64/51" <<< "$FP_INFO"
+  record_step "flatpak-install" "pass" "Installed org.coloradostartups.linken (${VER}) on org.gnome.Platform/x86_64/51"
 
-# Launch
-launch_and_wait dbus-run-session -- flatpak run org.coloradostartups.linken
-shot "flatpak-launch.png"
-assert_non_blank_png "flatpak-launch.png"
-record_step "flatpak-launch" "pass" "Window opened (wid=${WID}) and non-blank screenshot captured"
+  # Launch
+  launch_and_wait dbus-run-session -- flatpak run org.coloradostartups.linken
+  shot "flatpak-launch.png"
+  assert_non_blank_png "flatpak-launch.png"
+  record_step "flatpak-launch" "pass" "Window opened (wid=${WID}) and non-blank screenshot captured"
 
-# Play & persist state (Tab #1 = #heroClassSelect -> Down triggers POST /api/game/act -> saves state)
-xdotool windowactivate --sync "$WID" 2>/dev/null || true
-xdotool key Tab
-sleep 0.2
-xdotool key Down
-sleep 2
+  # Play & persist state (Tab #1 = #heroClassSelect -> Down triggers POST /api/game/act -> saves state)
+  xdotool windowactivate --sync "$WID" 2>/dev/null || true
+  xdotool key Tab
+  sleep 0.2
+  xdotool key Down
+  sleep 2
 
-# Open Vault & Setup (Tab #2 = #vaultToggleBtn)
-xdotool key Tab
-sleep 0.2
-xdotool key Return
-sleep 1
-shot "flatpak-play.png"
-assert_non_blank_png "flatpak-play.png"
+  # Open Vault & Setup (Tab #2 = #vaultToggleBtn)
+  xdotool key Tab
+  sleep 0.2
+  xdotool key Return
+  sleep 1
+  shot "flatpak-play.png"
+  assert_non_blank_png "flatpak-play.png"
 
-# Navigate from #vaultToggleBtn (2) -> #stateNote (27) = 25 Tabs, enter workspace note, save (#saveStateBtn = +1 Tab)
-send_tabs 25
-xdotool type --delay 20 "r2-clean-linux-walkthrough"
-sleep 0.2
-xdotool key Tab
-sleep 0.2
-xdotool key Return
-sleep 2
+  # Navigate from #vaultToggleBtn (2) -> #stateNote (27) = 25 Tabs, enter workspace note, save (#saveStateBtn = +1 Tab)
+  send_tabs 25
+  xdotool type --delay 20 "r2-clean-linux-walkthrough"
+  sleep 0.2
+  xdotool key Tab
+  sleep 0.2
+  xdotool key Return
+  sleep 2
 
-# Navigate from #saveStateBtn (28) -> #advTab1 (31) = 3 Tabs, then Right -> Adventure 2: Company Page
-send_tabs 3
-xdotool key Right
-sleep 1
-shot "flatpak-adventures.png"
-assert_non_blank_png "flatpak-adventures.png"
-stop_app
+  # Navigate from #saveStateBtn (28) -> #advTab1 (31) = 3 Tabs, then Right -> Adventure 2: Company Page
+  send_tabs 3
+  xdotool key Right
+  sleep 1
+  shot "flatpak-adventures.png"
+  assert_non_blank_png "flatpak-adventures.png"
+  stop_app
 
-FP_MODE="$(check_state_file "$FP_STATE")"
-FP_CLASS="$(jq -r '.game.class // ""' "$FP_STATE")"
-FP_WS="$(jq -r '.workspace // ""' "$FP_STATE")"
-FP_SHA_BEFORE="$(sha256sum "$FP_STATE" | awk '{print $1}')"
-cp "$FP_STATE" "${OUT_DIR}/flatpak-state-after-play.json"
-chmod 600 "${OUT_DIR}/flatpak-state-after-play.json"
-if [[ "$FP_CLASS" == "town_crier" && "$FP_WS" == "r2-clean-linux-walkthrough" ]]; then
-  record_step "flatpak-play-state" "pass" "mode=${FP_MODE} class=${FP_CLASS} workspace=${FP_WS} sha256=${FP_SHA_BEFORE}"
-else
-  record_step "flatpak-play-state" "fail" "Expected class=town_crier and workspace=r2-clean-linux-walkthrough; got mode=${FP_MODE} class=${FP_CLASS} workspace=${FP_WS}"
-  exit 1
-fi
+  FP_MODE="$(check_state_file "$FP_STATE")"
+  FP_CLASS="$(jq -r '.game.class // ""' "$FP_STATE")"
+  FP_WS="$(jq -r '.workspace // ""' "$FP_STATE")"
+  FP_SHA_BEFORE="$(sha256sum "$FP_STATE" | awk '{print $1}')"
+  cp "$FP_STATE" "${OUT_DIR}/flatpak-state-after-play.json"
+  chmod 600 "${OUT_DIR}/flatpak-state-after-play.json"
+  if [[ "$FP_CLASS" == "town_crier" && "$FP_WS" == "r2-clean-linux-walkthrough" ]]; then
+    record_step "flatpak-play-state" "pass" "mode=${FP_MODE} class=${FP_CLASS} workspace=${FP_WS} sha256=${FP_SHA_BEFORE}"
+  else
+    record_step "flatpak-play-state" "fail" "Expected class=town_crier and workspace=r2-clean-linux-walkthrough; got mode=${FP_MODE} class=${FP_CLASS} workspace=${FP_WS}"
+    exit 1
+  fi
 
-# Update retaining local state
-flatpak install --user -y --reinstall "${DL_DIR}/Linken_${VER}_x86_64.flatpak"
-FP_SHA_AFTER_REINSTALL="$(sha256sum "$FP_STATE" | awk '{print $1}')"
-test "$FP_SHA_BEFORE" = "$FP_SHA_AFTER_REINSTALL"
-launch_and_wait dbus-run-session -- flatpak run org.coloradostartups.linken
-sleep 1
-stop_app
-FP_SHA_AFTER_RELAUNCH="$(sha256sum "$FP_STATE" | awk '{print $1}')"
-test "$FP_SHA_BEFORE" = "$FP_SHA_AFTER_RELAUNCH"
-record_step "flatpak-update-retain-state" "pass" "Reinstall + relaunch preserved state sha256=${FP_SHA_AFTER_RELAUNCH}"
+  # Update retaining local state
+  flatpak install --user -y --reinstall "${DL_DIR}/Linken_${VER}_x86_64.flatpak"
+  FP_SHA_AFTER_REINSTALL="$(sha256sum "$FP_STATE" | awk '{print $1}')"
+  test "$FP_SHA_BEFORE" = "$FP_SHA_AFTER_REINSTALL"
+  launch_and_wait dbus-run-session -- flatpak run org.coloradostartups.linken
+  sleep 1
+  stop_app
+  FP_SHA_AFTER_RELAUNCH="$(sha256sum "$FP_STATE" | awk '{print $1}')"
+  test "$FP_SHA_BEFORE" = "$FP_SHA_AFTER_RELAUNCH"
+  record_step "flatpak-update-retain-state" "pass" "Reinstall + relaunch preserved state sha256=${FP_SHA_AFTER_RELAUNCH}"
 
-# Recover: corrupt JSON
-printf '{corrupt' > "$FP_STATE"
-chmod 600 "$FP_STATE"
-launch_and_wait dbus-run-session -- flatpak run org.coloradostartups.linken
-xdotool windowactivate --sync "$WID" 2>/dev/null || true
-# Open Vault & Setup (2 Tabs to #vaultToggleBtn -> Return)
-send_tabs 2
-xdotool key Return
-sleep 1
-shot "flatpak-corrupt-recovery.png"
-assert_non_blank_png "flatpak-corrupt-recovery.png"
-# Tab 28 times from #vaultToggleBtn to #desktopResetStateBtn -> Return (pops window.confirm dialog; Cancel is focused by default)
-send_tabs 28
-xdotool key Return
-sleep 1
-shot "flatpak-confirm.png"
-# Move focus from Cancel -> OK and press Return.
-xdotool key Tab
-sleep 0.2
-xdotool key Return
-sleep 2
-stop_app
+  # Recover: corrupt JSON
+  printf '{corrupt' > "$FP_STATE"
+  chmod 600 "$FP_STATE"
+  launch_and_wait dbus-run-session -- flatpak run org.coloradostartups.linken
+  xdotool windowactivate --sync "$WID" 2>/dev/null || true
+  send_tabs 2
+  xdotool key Return
+  sleep 1
+  shot "flatpak-corrupt-recovery.png"
+  assert_non_blank_png "flatpak-corrupt-recovery.png"
+  # Tab 28 times from #vaultToggleBtn to #desktopResetStateBtn -> Return (Cancel is focused by default)
+  send_tabs 28
+  xdotool key Return
+  sleep 1
+  shot "flatpak-confirm.png"
+  xdotool key Tab
+  sleep 0.2
+  xdotool key Return
+  sleep 2
+  stop_app
 
-if jq -e 'type == "object" and (.halted == false)' "$FP_STATE" >/dev/null 2>&1; then
-  FP_RESET_MODE="$(check_state_file "$FP_STATE")"
-  record_step "flatpak-recover-corrupt" "pass" "UI Reset Local State (OK) restored valid JSON (mode=${FP_RESET_MODE}, halted=false)"
-else
-  # Fallback check for documented delete + relaunch recovery path.
+  if jq -e 'type == "object" and (.halted == false)' "$FP_STATE" >/dev/null 2>&1; then
+    FP_RESET_MODE="$(check_state_file "$FP_STATE")"
+    record_step "flatpak-recover-corrupt" "pass" "UI Reset Local State (OK) restored valid JSON (mode=${FP_RESET_MODE}, halted=false)"
+  else
+    rm -f "$FP_STATE"
+    launch_and_wait dbus-run-session -- flatpak run org.coloradostartups.linken
+    xdotool windowactivate --sync "$WID" 2>/dev/null || true
+    xdotool key Tab
+    sleep 0.2
+    xdotool key Down
+    sleep 2
+    stop_app
+    FP_RESET_MODE="$(check_state_file "$FP_STATE")"
+    jq -e '.halted == false' "$FP_STATE" >/dev/null
+    record_step "flatpak-recover-corrupt" "pass" "Booted safely in recovery mode; documented delete+relaunch restored valid JSON (mode=${FP_RESET_MODE}, halted=false)"
+  fi
+
+  # Recover: Halt Guard
+  jq -n '{halted: true, workspace: "halt-test"}' > "$FP_STATE"
+  chmod 600 "$FP_STATE"
+  launch_and_wait dbus-run-session -- flatpak run org.coloradostartups.linken
+  shot "flatpak-halt.png"
+  assert_non_blank_png "flatpak-halt.png"
+  stop_app
+  HALT_STILL_TRUE="$(jq -r '.halted' "$FP_STATE")"
+  test "$HALT_STILL_TRUE" = "true"
   rm -f "$FP_STATE"
   launch_and_wait dbus-run-session -- flatpak run org.coloradostartups.linken
   xdotool windowactivate --sync "$WID" 2>/dev/null || true
@@ -283,144 +312,77 @@ else
   xdotool key Down
   sleep 2
   stop_app
-  FP_RESET_MODE="$(check_state_file "$FP_STATE")"
-  jq -e '.halted == false' "$FP_STATE" >/dev/null
-  record_step "flatpak-recover-corrupt" "pass" "Booted safely in recovery mode; documented delete+relaunch restored valid JSON (mode=${FP_RESET_MODE}, halted=false)"
-fi
+  HALT_RESTORED="$(jq -r '.halted' "$FP_STATE")"
+  test "$HALT_RESTORED" = "false"
+  record_step "flatpak-recover-halt" "pass" "Halt Guard state rendered without crash (halted=${HALT_STILL_TRUE}) and cleared cleanly (halted=${HALT_RESTORED})"
 
-# Recover: Halt Guard (verify halted=true renders banner and blocks class switch mutation)
-jq -n '{halted: true, workspace: "halt-test"}' > "$FP_STATE"
-chmod 600 "$FP_STATE"
-launch_and_wait dbus-run-session -- flatpak run org.coloradostartups.linken
-shot "flatpak-halt.png"
-assert_non_blank_png "flatpak-halt.png"
-stop_app
-HALT_STILL_TRUE="$(jq -r '.halted' "$FP_STATE")"
-test "$HALT_STILL_TRUE" = "true"
-rm -f "$FP_STATE"
-launch_and_wait dbus-run-session -- flatpak run org.coloradostartups.linken
-xdotool windowactivate --sync "$WID" 2>/dev/null || true
-xdotool key Tab
-sleep 0.2
-xdotool key Down
-sleep 2
-stop_app
-HALT_RESTORED="$(jq -r '.halted' "$FP_STATE")"
-test "$HALT_RESTORED" = "false"
-record_step "flatpak-recover-halt" "pass" "Halt Guard state rendered without crash (halted=${HALT_STILL_TRUE}) and cleared cleanly (halted=${HALT_RESTORED})"
-
-# Uninstall & delete data
-flatpak uninstall --user -y --delete-data org.coloradostartups.linken
-if flatpak info --user org.coloradostartups.linken >/dev/null 2>&1; then
-  record_step "flatpak-uninstall" "fail" "org.coloradostartups.linken still reported installed"
-  exit 1
+  # Uninstall & delete data
+  flatpak uninstall --user -y --delete-data org.coloradostartups.linken
+  if flatpak info --user org.coloradostartups.linken >/dev/null 2>&1; then
+    record_step "flatpak-uninstall" "fail" "org.coloradostartups.linken still reported installed"
+    exit 1
+  fi
+  test ! -e "${HOME}/.var/app/org.coloradostartups.linken"
+  record_step "flatpak-uninstall" "pass" "Uninstalled app and deleted ~/.var/app/org.coloradostartups.linken"
 fi
-test ! -e "${HOME}/.var/app/org.coloradostartups.linken"
-record_step "flatpak-uninstall" "pass" "Uninstalled app and deleted ~/.var/app/org.coloradostartups.linken"
 
 # ---------------------------------------------------------------------------
 # Walkthrough B: Debian Package (.deb)
 # ---------------------------------------------------------------------------
-DEB_STATE="${HOME}/.local/share/org.coloradostartups.linken/linken-state.json"
-rm -rf "${HOME}/.local/share/org.coloradostartups.linken"
+if has_format deb; then
+  DEB_STATE="${HOME}/.local/share/org.coloradostartups.linken/linken-state.json"
+  rm -rf "${HOME}/.local/share/org.coloradostartups.linken"
 
-sudo DEBIAN_FRONTEND=noninteractive apt-get install -y "${DL_DIR}/Linken_${VER}_amd64.deb"
-command -v linken-desktop >/dev/null
-record_step "deb-install" "pass" "Installed Linken_${VER}_amd64.deb with apt dependency resolution"
+  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y "${DL_DIR}/Linken_${VER}_amd64.deb"
+  command -v linken-desktop >/dev/null
+  record_step "deb-install" "pass" "Installed Linken_${VER}_amd64.deb with apt dependency resolution"
 
-launch_and_wait dbus-run-session -- linken-desktop
-shot "deb-launch.png"
-assert_non_blank_png "deb-launch.png"
-xdotool windowactivate --sync "$WID" 2>/dev/null || true
-xdotool key Tab
-sleep 0.2
-xdotool key Down
-sleep 2
-stop_app
+  launch_and_wait dbus-run-session -- linken-desktop
+  shot "deb-launch.png"
+  assert_non_blank_png "deb-launch.png"
+  xdotool windowactivate --sync "$WID" 2>/dev/null || true
+  xdotool key Tab
+  sleep 0.2
+  xdotool key Down
+  sleep 2
+  stop_app
 
-DEB_MODE="$(check_state_file "$DEB_STATE")"
-DEB_SHA_BEFORE="$(sha256sum "$DEB_STATE" | awk '{print $1}')"
-record_step "deb-launch-and-state" "pass" "Launched linken-desktop and saved state (mode=${DEB_MODE}, sha256=${DEB_SHA_BEFORE})"
+  DEB_MODE="$(check_state_file "$DEB_STATE")"
+  DEB_SHA_BEFORE="$(sha256sum "$DEB_STATE" | awk '{print $1}')"
+  record_step "deb-launch-and-state" "pass" "Launched linken-desktop and saved state (mode=${DEB_MODE}, sha256=${DEB_SHA_BEFORE})"
 
-sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --reinstall "${DL_DIR}/Linken_${VER}_amd64.deb"
-DEB_SHA_AFTER="$(sha256sum "$DEB_STATE" | awk '{print $1}')"
-test "$DEB_SHA_BEFORE" = "$DEB_SHA_AFTER"
-record_step "deb-update-retain-state" "pass" "Reinstall preserved state sha256=${DEB_SHA_AFTER}"
+  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --reinstall "${DL_DIR}/Linken_${VER}_amd64.deb"
+  DEB_SHA_AFTER="$(sha256sum "$DEB_STATE" | awk '{print $1}')"
+  test "$DEB_SHA_BEFORE" = "$DEB_SHA_AFTER"
+  record_step "deb-update-retain-state" "pass" "Reinstall preserved state sha256=${DEB_SHA_AFTER}"
 
-sudo DEBIAN_FRONTEND=noninteractive apt-get purge -y linken
-rm -rf "${HOME}/.local/share/org.coloradostartups.linken"
-if command -v linken-desktop >/dev/null 2>&1; then
-  record_step "deb-uninstall" "fail" "linken-desktop still present after purge"
-  exit 1
+  sudo DEBIAN_FRONTEND=noninteractive apt-get purge -y linken
+  rm -rf "${HOME}/.local/share/org.coloradostartups.linken"
+  if command -v linken-desktop >/dev/null 2>&1; then
+    record_step "deb-uninstall" "fail" "linken-desktop still present after purge"
+    exit 1
+  fi
+  test ! -e "${HOME}/.local/share/org.coloradostartups.linken"
+  record_step "deb-uninstall" "pass" "Purged linken and removed ~/.local/share/org.coloradostartups.linken"
 fi
-test ! -e "${HOME}/.local/share/org.coloradostartups.linken"
-record_step "deb-uninstall" "pass" "Purged linken and removed ~/.local/share/org.coloradostartups.linken"
 
 # ---------------------------------------------------------------------------
 # Walkthrough C: Portable AppImage (.AppImage with FUSE-free fallback)
 # ---------------------------------------------------------------------------
-APPIMG="${DL_DIR}/Linken_${VER}_amd64.AppImage"
-APPIMG_STATE="${HOME}/.local/share/org.coloradostartups.linken/linken-state.json"
-DEBUG_FILE="${OUT_DIR}/appimage-debug.txt"
-chmod +x "$APPIMG"
+if has_format appimage; then
+  APPIMG="${DL_DIR}/Linken_${VER}_amd64.AppImage"
+  APPIMG_STATE="${HOME}/.local/share/org.coloradostartups.linken/linken-state.json"
+  chmod +x "$APPIMG"
 
-{
-  echo "=== os-release ==="
-  cat /etc/os-release 2>&1 || true
-  echo "=== /dev/fuse ==="
-  ls -la /dev/fuse 2>&1 || true
-  echo "=== --appimage-extract ==="
-  (cd "$WORK_DIR" && rm -rf squashfs-root && "$APPIMG" --appimage-extract >/dev/null 2>&1)
-  test -x "${WORK_DIR}/squashfs-root/AppRun" && echo "AppRun: executable"
-  echo "=== AppRun ==="
-  cat "${WORK_DIR}/squashfs-root/AppRun" 2>&1 || true
-  echo "=== linuxdeploy-plugin-gtk.sh ==="
-  cat "${WORK_DIR}/squashfs-root/apprun-hooks/linuxdeploy-plugin-gtk.sh" 2>&1 || true
-  echo "=== AppRun.wrapped ==="
-  file "${WORK_DIR}/squashfs-root/AppRun.wrapped" 2>&1 || true
-  strings "${WORK_DIR}/squashfs-root/AppRun.wrapped" 2>/dev/null | grep -E 'WEBKIT|GST|LD_|APPDIR|GSETTINGS|GDK|GIO' | head -n 60 || true
-  echo "=== usr/lib/x86_64-linux-gnu ==="
-  ls -la "${WORK_DIR}/squashfs-root/usr/lib/x86_64-linux-gnu/" 2>&1 || true
-  echo "=== gstreamer libs ==="
-  ls -la "${WORK_DIR}/squashfs-root/usr/lib/"*gstreamer* "${WORK_DIR}/squashfs-root/usr/lib/gstreamer-1.0" 2>&1 || true
-} > "$DEBUG_FILE"
-
-run_appimage_diag() {
-  local name="$1"
-  shift
-  rm -f "$APPIMG_STATE"
-  WALKTHROUGH_PAINT_SECS=8 launch_and_wait "$@"
-  shot "${name}.png"
-  if assert_non_blank_png "${name}.png"; then
-    xdotool windowactivate --sync "$WID" 2>/dev/null || true
-    xdotool key Tab
-    sleep 0.2
-    xdotool key Down
-    sleep 2
-    stop_app
-    cp "${APP_LOG}" "${OUT_DIR}/${name}.log" || true
-    if [[ -f "$APPIMG_STATE" ]]; then
-      local mode
-      mode="$(check_state_file "$APPIMG_STATE")"
-      record_step "$name" "pass" "Non-blank HUD and saved state (mode=${mode})"
-    else
-      record_step "$name" "fail" "Non-blank HUD but no state saved"
-    fi
-  else
-    stop_app
-    cp "${APP_LOG}" "${OUT_DIR}/${name}.log" || true
-    record_step "$name" "fail" "Blank white screenshot; see ${name}.log"
+  WALKTHROUGH_PAINT_SECS=10 launch_and_wait env APPIMAGE_EXTRACT_AND_RUN=1 dbus-run-session -- "$APPIMG"
+  cp "${APP_LOG}" "${OUT_DIR}/appimage.log" || true
+  shot "appimage-launch.png"
+  if ! assert_non_blank_png "appimage-launch.png"; then
+    echo "--- appimage.log ---" >&2
+    cat "${APP_LOG}" >&2 || true
+    record_step "appimage-fuse-free-run" "fail" "appimage-launch.png rendered blank white; see appimage.log"
+    exit 1
   fi
-}
-
-WALKTHROUGH_PAINT_SECS=10 launch_and_wait env APPIMAGE_EXTRACT_AND_RUN=1 dbus-run-session -- "$APPIMG"
-{
-  echo "=== Case 1 processes ==="
-  ps -ef | grep -iE 'linken|webkit|appimage' | grep -v grep || true
-} >> "$DEBUG_FILE"
-cp "${APP_LOG}" "${OUT_DIR}/appimage.log" || true
-shot "appimage-launch.png"
-if assert_non_blank_png "appimage-launch.png"; then
   xdotool windowactivate --sync "$WID" 2>/dev/null || true
   xdotool key Tab
   sleep 0.2
@@ -428,28 +390,15 @@ if assert_non_blank_png "appimage-launch.png"; then
   sleep 2
   stop_app
   cp "${APP_LOG}" "${OUT_DIR}/appimage.log" || true
+
   APPIMG_MODE="$(check_state_file "$APPIMG_STATE")"
   record_step "appimage-fuse-free-run" "pass" "APPIMAGE_EXTRACT_AND_RUN=1 opened non-blank HUD and saved state (mode=${APPIMG_MODE})"
-else
-  stop_app
-  record_step "appimage-fuse-free-run" "fail" "Case 1 (default flags) blank white; running Diag 1-4"
 
-  run_appimage_diag "appimage-nosandbox" \
-    env APPIMAGE_EXTRACT_AND_RUN=1 WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 dbus-run-session -- "$APPIMG"
-  run_appimage_diag "appimage-gst10" \
-    env APPIMAGE_EXTRACT_AND_RUN=1 WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 GST_PLUGIN_SYSTEM_PATH_1_0=/usr/lib/x86_64-linux-gnu/gstreamer-1.0 dbus-run-session -- "$APPIMG"
-  run_appimage_diag "appimage-extracted" \
-    dbus-run-session -- "${WORK_DIR}/squashfs-root/AppRun"
-  run_appimage_diag "appimage-extracted-cleanenv" \
-    dbus-run-session -- "${WORK_DIR}/squashfs-root/usr/bin/linken-desktop"
-
+  (cd "$WORK_DIR" && "$APPIMG" --appimage-extract >/dev/null 2>&1 && test -x squashfs-root/AppRun)
   rm -rf "$APPIMG" "${WORK_DIR}/squashfs-root" "${HOME}/.local/share/org.coloradostartups.linken"
-  exit 1
+  test ! -e "$APPIMG"
+  test ! -e "${HOME}/.local/share/org.coloradostartups.linken"
+  record_step "appimage-extract-and-uninstall" "pass" "--appimage-extract produced executable AppRun; removed AppImage, squashfs-root, and data"
 fi
-
-rm -rf "$APPIMG" "${WORK_DIR}/squashfs-root" "${HOME}/.local/share/org.coloradostartups.linken"
-test ! -e "$APPIMG"
-test ! -e "${HOME}/.local/share/org.coloradostartups.linken"
-record_step "appimage-extract-and-uninstall" "pass" "--appimage-extract produced executable AppRun; removed AppImage, squashfs-root, and data"
 
 echo "ALL_WALKTHROUGH_CHECKS_PASSED"
