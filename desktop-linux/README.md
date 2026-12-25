@@ -91,14 +91,14 @@ If you stored credentials in Linux Secret Service, clear them in **Vault & Setup
 
 ## Architecture
 
-- **Staged HUD (`tools/stage-linux-hud.ts` -> `desktop-linux/dist-stage/`)**: Combines the playable 3-Adventure HUD (`ui/`), `desktop-linux/dist/desktop-api.js` (local API bridge over `state_load`/`state_save`/`secret_has`), the collapsible **Vault & Setup** drawer, and the isolated approval modal (`approve.html`, `approve.js`).
+- **Staged HUD (`tools/stage-linux-hud.ts` -> `desktop-linux/dist-stage/`)**: Combines the playable 3-Adventure HUD (`ui/`), `desktop-linux/dist/desktop-api.js` (local API bridge over `state_load`/`state_save`/`secret_has`), the collapsible **Vault & Setup** drawer, and the isolated approval modal (`approve.html`, `approve.js`). Watch Open links normalize regional and mobile LinkedIn hostnames to `www.linkedin.com` matching the explicit non-wildcard `opener:allow-open-url` allowlist (`#327`, PR `#331`).
 - **Base Shell (`desktop-linux/dist/`)**: Keeps the standalone Apache-2.0 setup/control UI intact alongside the staged config (`desktop-linux/src-tauri/tauri.stage.conf.json`).
 - **Native Core (`character-kit-core` v1.1.1)**:
   - **Keyring `AllowlistStore`**: Write-only allowlisted credentials (`linkedin-token`, `app-secret`) via Linux Secret Service (`keyring` 4.2.0) with `READABLE_SECRETS = &[]`.
   - **OAuth 2.0 PKCE + GitHub Device Flow**: Ephemeral `127.0.0.1` loopback PKCE (`oauth::Flow`) and fine-grained GitHub App Device Flow (`github::GitHubAuth`).
   - **Cloudflare Workers + Pinned Bundle Deploy**: Compile-time pinned health-smoke `Bundle` multipart deploys via `cloudflare::Api` gated behind `ApprovalGate`.
-  - **Approval Modal Isolation**: `capabilities/approve.json` restricts `approve-*` windows exclusively to `core:event:allow-listen`, `core:event:allow-unlisten`, `allow-approve-ready`, and `allow-approve-answer`.
-  - **Atomic Files & Bounded State**: `files::validate_save_name`, `files::write_atomic` (`0o600`), and `state::StateStore`.
+  - **Approval Modal Isolation**: `capabilities/approve.json` restricts `approve-*` windows exclusively to `core:event:allow-listen`, `core:event:allow-unlisten`, `allow-approve-ready`, and `allow-approve-answer`. `approve.js` verifies `view.payload` SHA-256 client-side, delays arming Approve by `400 ms`, defaults focus to Cancel, binds `Escape` to cancel, and guards against early-cancel races (`#322`, PR `#329`).
+  - **Atomic Files & Bounded State**: `files::validate_save_name`, `files::write_atomic` (`0o600`), and `state::StateStore`. `desktop-api.js` caps stored queues (`200` notifications, `200` company comments, `500` group events), checks the UTF-8 `128 KiB` limit before saving, and isolates draft mutations with rollback on save failure (`#325`, PR `#330`).
 
 ## Build from Source on Linux
 
