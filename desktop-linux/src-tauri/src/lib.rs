@@ -2061,6 +2061,55 @@ mod tests {
         });
     }
 
+    #[test]
+    fn default_capability_restricts_opener_urls_without_wildcards() {
+        let raw = include_str!("../capabilities/default.json");
+        let cap: Value = serde_json::from_str(raw).expect("valid capabilities/default.json");
+        let perms = cap["permissions"]
+            .as_array()
+            .expect("permissions must be an array");
+        let opener = perms
+            .iter()
+            .find(|p| p["identifier"].as_str() == Some("opener:allow-open-url"))
+            .expect("opener:allow-open-url must be configured");
+        let allow = opener["allow"]
+            .as_array()
+            .expect("opener:allow-open-url allow must be an array");
+        assert!(!allow.is_empty(), "opener allowlist must not be empty");
+
+        let mut urls = Vec::with_capacity(allow.len());
+        for entry in allow {
+            let url = entry["url"].as_str().expect("allow entry must have url");
+            assert!(
+                url.starts_with("https://"),
+                "opener URL must use https://: {url}"
+            );
+            assert!(
+                !matches!(url, "https://*" | "http://*" | "https://**" | "http://**"),
+                "wildcard scheme opener URL forbidden: {url}"
+            );
+            let rest = &url["https://".len()..];
+            let host = rest.split('/').next().unwrap_or("");
+            assert!(
+                !host.is_empty() && !host.contains('*'),
+                "opener host must be explicit with no wildcard: {url}"
+            );
+            urls.push(url);
+        }
+
+        for required in [
+            "https://dash.cloudflare.com/*",
+            "https://github.com/*",
+            "https://www.linkedin.com/*",
+            "https://coloradostartups.org/*",
+        ] {
+            assert!(
+                urls.contains(&required),
+                "missing required opener host: {required}"
+            );
+        }
+    }
+
     fn encode_b64(bytes: &[u8]) -> String {
         const TABLE: &[u8; 64] =
             b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";

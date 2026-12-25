@@ -49,7 +49,7 @@ jobs:
       node-version: "26"
       architectures: x64,arm64
       bundle-command: node tools/stage-linux-hud.ts
-      extra-config: desktop-linux/src-tauri/tauri.stage.conf.json
+      extra-config: src-tauri/tauri.stage.conf.json
       flatpak-manifest: desktop-linux/flatpak/org.coloradostartups.linken.yml
       flatpak-metainfo: desktop-linux/flatpak/org.coloradostartups.linken.metainfo.xml
       flatpak-app-id: org.coloradostartups.linken
