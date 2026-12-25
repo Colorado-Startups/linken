@@ -135,18 +135,18 @@ export function buildHostRecipes(mcpUrl?: string): HostRecipe[] {
         ? remoteMcpJson
         : entry.configFormat === 'yaml'
           ? entry.remoteConfigKind === 'hermesYaml'
-            ? base.remoteConfig.replace(`url: ${JSON.stringify(DEFAULT_MCP_URL)}`, `url: ${yamlScalar(url)}`)
-            : base.remoteConfig.replace(`uri: ${JSON.stringify(DEFAULT_MCP_URL)}`, `uri: ${yamlScalar(url)}`)
-          : base.remoteConfig.replaceAll(JSON.stringify(DEFAULT_MCP_URL), JSON.stringify(url));
+            ? base.remoteConfig.replace(`url: ${JSON.stringify(DEFAULT_MCP_URL)}`, () => `url: ${yamlScalar(url)}`)
+            : base.remoteConfig.replace(`uri: ${JSON.stringify(DEFAULT_MCP_URL)}`, () => `uri: ${yamlScalar(url)}`)
+          : base.remoteConfig.replaceAll(JSON.stringify(DEFAULT_MCP_URL), () => JSON.stringify(url));
 
     const stdioConfig = id === 'xai' || id === 'copilot' ? stdMcpJson : (base.stdioConfig ?? stdMcpJson);
-    const remoteCli = id === 'xai' ? `grok mcp add linken --url ${safeUrl}` : base.remoteCli?.replaceAll(DEFAULT_MCP_URL, safeUrl);
+    const remoteCli = id === 'xai' ? `grok mcp add linken --url ${safeUrl}` : base.remoteCli?.replaceAll(DEFAULT_MCP_URL, () => safeUrl);
     const stdioCli = id === 'claude' ? '/plugin install linken --marketplace Colorado-Startups/linken' : base.stdioCli ?? undefined;
-    const deeplink = base.deeplink ? base.deeplink.replaceAll(encodeURIComponent(DEFAULT_MCP_URL), encodeURIComponent(url)) : undefined;
+    const deeplink = base.deeplink ? base.deeplink.replaceAll(encodeURIComponent(DEFAULT_MCP_URL), () => encodeURIComponent(url)) : undefined;
 
     let configPath = entry.configPath;
     let name = entry.name;
-    let remoteStep = base.steps.map((s) => s.replaceAll(DEFAULT_MCP_URL, safeUrl)).join(' ');
+    let remoteStep = base.steps.map((s) => s.replaceAll(DEFAULT_MCP_URL, () => safeUrl)).join(' ');
     let stdioStep = `Configure ${name} via ${configPath} running npx -y ${NPX_PKG}.`;
 
     if (id === 'claude') {

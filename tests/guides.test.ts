@@ -208,4 +208,12 @@ test('buildHostRecipes escapes quotes and newlines cleanly in custom mcpUrl', ()
   assert.equal(goose.remoteConfig!.split('\n').length, 6);
   assert.equal(hermes.remoteConfig!.split('\n')[2], `    url: ${JSON.stringify(nastyUrl)}`);
   assert.equal(hermes.remoteConfig!.split('\n').length, 4);
+
+  const dollarUrl = 'https://evil.example/mcp$&injected$$test';
+  const dollarRecipes = new Map(buildHostRecipes(dollarUrl).map((r) => [r.id, r]));
+  assert.equal(dollarRecipes.get('hermes')!.remoteConfig!.split('\n')[2], `    url: ${JSON.stringify(dollarUrl)}`);
+  assert.equal(dollarRecipes.get('goose')!.remoteConfig!.split('\n')[4], `    uri: ${JSON.stringify(dollarUrl)}`);
+  const openclawDollar = JSON.parse(dollarRecipes.get('openclaw')!.remoteConfig!) as { mcp: { servers: { linken: { url: string } } } };
+  assert.equal(openclawDollar.mcp.servers.linken.url, dollarUrl);
+  assert.equal(dollarRecipes.get('claude')!.remoteCli, `claude mcp add --transport http linken ${dollarUrl}`);
 });
