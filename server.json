@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.Colorado-Startups/linken",
   "title": "Linken",
-  "description": "LinkedIn MCP server and workflow skills for AI hosts behind your human Publish gate.",
+  "description": "Linken is an open-source AI-powered Hero Agent: LinkedIn MCP server and workflow skills for AI hosts behind your human Publish gate.",
   "version": "1.5.2",
   "repository": {
     "url": "https://github.com/Colorado-Startups/linken",
