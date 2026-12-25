@@ -14,6 +14,9 @@ finish-args:
 modules:
   - name: linken
     buildsystem: simple
+    build-options:
+      strip: false
+      no-debuginfo: true
     build-commands:
       - install -Dm755 usr/bin/linken-desktop /app/bin/linken-desktop
       - |
