@@ -365,18 +365,53 @@ DEBUG_FILE="${OUT_DIR}/appimage-debug.txt"
 chmod +x "$APPIMG"
 
 {
+  echo "=== os-release ==="
+  cat /etc/os-release 2>&1 || true
+  echo "=== /dev/fuse ==="
+  ls -la /dev/fuse 2>&1 || true
   echo "=== --appimage-extract ==="
   (cd "$WORK_DIR" && rm -rf squashfs-root && "$APPIMG" --appimage-extract >/dev/null 2>&1)
   test -x "${WORK_DIR}/squashfs-root/AppRun" && echo "AppRun: executable"
   echo "=== AppRun ==="
   cat "${WORK_DIR}/squashfs-root/AppRun" 2>&1 || true
-  echo "=== find squashfs-root -maxdepth 3 ==="
-  find "${WORK_DIR}/squashfs-root" -maxdepth 3 2>&1 || true
+  echo "=== linuxdeploy-plugin-gtk.sh ==="
+  cat "${WORK_DIR}/squashfs-root/apprun-hooks/linuxdeploy-plugin-gtk.sh" 2>&1 || true
+  echo "=== AppRun.wrapped ==="
+  file "${WORK_DIR}/squashfs-root/AppRun.wrapped" 2>&1 || true
+  strings "${WORK_DIR}/squashfs-root/AppRun.wrapped" 2>/dev/null | grep -E 'WEBKIT|GST|LD_|APPDIR|GSETTINGS|GDK|GIO' | head -n 60 || true
+  echo "=== usr/lib/x86_64-linux-gnu ==="
+  ls -la "${WORK_DIR}/squashfs-root/usr/lib/x86_64-linux-gnu/" 2>&1 || true
   echo "=== gstreamer libs ==="
   ls -la "${WORK_DIR}/squashfs-root/usr/lib/"*gstreamer* "${WORK_DIR}/squashfs-root/usr/lib/gstreamer-1.0" 2>&1 || true
-  echo "=== host gstreamer dir ==="
-  ls -la /usr/lib/x86_64-linux-gnu/gstreamer-1.0 2>&1 | head -n 40 || true
 } > "$DEBUG_FILE"
+
+run_appimage_diag() {
+  local name="$1"
+  shift
+  rm -f "$APPIMG_STATE"
+  WALKTHROUGH_PAINT_SECS=8 launch_and_wait "$@"
+  shot "${name}.png"
+  if assert_non_blank_png "${name}.png"; then
+    xdotool windowactivate --sync "$WID" 2>/dev/null || true
+    xdotool key Tab
+    sleep 0.2
+    xdotool key Down
+    sleep 2
+    stop_app
+    cp "${APP_LOG}" "${OUT_DIR}/${name}.log" || true
+    if [[ -f "$APPIMG_STATE" ]]; then
+      local mode
+      mode="$(check_state_file "$APPIMG_STATE")"
+      record_step "$name" "pass" "Non-blank HUD and saved state (mode=${mode})"
+    else
+      record_step "$name" "fail" "Non-blank HUD but no state saved"
+    fi
+  else
+    stop_app
+    cp "${APP_LOG}" "${OUT_DIR}/${name}.log" || true
+    record_step "$name" "fail" "Blank white screenshot; see ${name}.log"
+  fi
+}
 
 WALKTHROUGH_PAINT_SECS=10 launch_and_wait env APPIMAGE_EXTRACT_AND_RUN=1 dbus-run-session -- "$APPIMG"
 {
@@ -397,55 +432,16 @@ if assert_non_blank_png "appimage-launch.png"; then
   record_step "appimage-fuse-free-run" "pass" "APPIMAGE_EXTRACT_AND_RUN=1 opened non-blank HUD and saved state (mode=${APPIMG_MODE})"
 else
   stop_app
-  record_step "appimage-fuse-free-run" "fail" "Case 1 (default flags) blank white; running Case 2/3 diagnostics"
+  record_step "appimage-fuse-free-run" "fail" "Case 1 (default flags) blank white; running Diag 1-4"
 
-  # Case 2: WEBKIT_DISABLE_COMPOSITING_MODE=1
-  rm -f "$APPIMG_STATE"
-  WALKTHROUGH_PAINT_SECS=10 launch_and_wait env APPIMAGE_EXTRACT_AND_RUN=1 WEBKIT_DISABLE_COMPOSITING_MODE=1 dbus-run-session -- "$APPIMG"
-  shot "appimage-nocomp.png"
-  if assert_non_blank_png "appimage-nocomp.png"; then
-    xdotool windowactivate --sync "$WID" 2>/dev/null || true
-    xdotool key Tab
-    sleep 0.2
-    xdotool key Down
-    sleep 2
-    stop_app
-    cp "${APP_LOG}" "${OUT_DIR}/appimage-nocomp.log" || true
-    if [[ -f "$APPIMG_STATE" ]]; then
-      C2_MODE="$(check_state_file "$APPIMG_STATE")"
-      record_step "appimage-diag-nocomp" "pass" "Case 2 (WEBKIT_DISABLE_COMPOSITING_MODE=1) non-blank and saved state (mode=${C2_MODE})"
-    else
-      record_step "appimage-diag-nocomp" "fail" "Case 2 non-blank but no state saved"
-    fi
-  else
-    stop_app
-    cp "${APP_LOG}" "${OUT_DIR}/appimage-nocomp.log" || true
-    record_step "appimage-diag-nocomp" "fail" "Case 2 (WEBKIT_DISABLE_COMPOSITING_MODE=1) still blank white"
-
-    # Case 3: WEBKIT_DISABLE_COMPOSITING_MODE=1 + GST_PLUGIN_SYSTEM_PATH
-    rm -f "$APPIMG_STATE"
-    WALKTHROUGH_PAINT_SECS=10 launch_and_wait env APPIMAGE_EXTRACT_AND_RUN=1 WEBKIT_DISABLE_COMPOSITING_MODE=1 GST_PLUGIN_SYSTEM_PATH=/usr/lib/x86_64-linux-gnu/gstreamer-1.0 dbus-run-session -- "$APPIMG"
-    shot "appimage-gst.png"
-    if assert_non_blank_png "appimage-gst.png"; then
-      xdotool windowactivate --sync "$WID" 2>/dev/null || true
-      xdotool key Tab
-      sleep 0.2
-      xdotool key Down
-      sleep 2
-      stop_app
-      cp "${APP_LOG}" "${OUT_DIR}/appimage-gst.log" || true
-      if [[ -f "$APPIMG_STATE" ]]; then
-        C3_MODE="$(check_state_file "$APPIMG_STATE")"
-        record_step "appimage-diag-gst" "pass" "Case 3 (nocomp + GST_PLUGIN_SYSTEM_PATH) non-blank and saved state (mode=${C3_MODE})"
-      else
-        record_step "appimage-diag-gst" "fail" "Case 3 non-blank but no state saved"
-      fi
-    else
-      stop_app
-      cp "${APP_LOG}" "${OUT_DIR}/appimage-gst.log" || true
-      record_step "appimage-diag-gst" "fail" "Case 3 (nocomp + GST_PLUGIN_SYSTEM_PATH) still blank white"
-    fi
-  fi
+  run_appimage_diag "appimage-nosandbox" \
+    env APPIMAGE_EXTRACT_AND_RUN=1 WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 dbus-run-session -- "$APPIMG"
+  run_appimage_diag "appimage-gst10" \
+    env APPIMAGE_EXTRACT_AND_RUN=1 WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 GST_PLUGIN_SYSTEM_PATH_1_0=/usr/lib/x86_64-linux-gnu/gstreamer-1.0 dbus-run-session -- "$APPIMG"
+  run_appimage_diag "appimage-extracted" \
+    dbus-run-session -- "${WORK_DIR}/squashfs-root/AppRun"
+  run_appimage_diag "appimage-extracted-cleanenv" \
+    dbus-run-session -- "${WORK_DIR}/squashfs-root/usr/bin/linken-desktop"
 
   rm -rf "$APPIMG" "${WORK_DIR}/squashfs-root" "${HOME}/.local/share/org.coloradostartups.linken"
   exit 1
