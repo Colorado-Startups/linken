@@ -1,6 +1,6 @@
 # Linken Wiki (released `v1.5.2` + unreleased source)
 
-Local-first LinkedIn MCP server and sunlit 3-Adventure 3D HUD framed as **The Lightbringer's Realm** (`$0` Apache-2.0 Linux & macOS OSS behind an explicit human Publish gate).
+Linken is an open-source Hero Agent from Colorado Startups. It runs in your own AI tool and can make mistakes, so check its work before anything posts ([`Colorado-Startups/brand@v5.10.0`](https://github.com/Colorado-Startups/brand/releases/tag/v5.10.0), Decision 147). Local-first LinkedIn MCP server and sunlit 3-Adventure 3D HUD framed as **The Lightbringer's Realm** (`$0` Apache-2.0 Linux & macOS OSS behind an explicit human Publish gate).
 
 This folder (`docs/wiki/`) in `Colorado-Startups/linken` is the canonical wiki source. `.github/workflows/wiki.yml` publishes changes on `main` automatically to the repository wiki tab.
 
@@ -86,7 +86,9 @@ Current status, priorities, and sequencing live only on [Project Board #9](https
 | [Issue `#293`](https://github.com/Colorado-Startups/linken/issues/293) | Archive input ambiguity and schema validation (merged in unreleased source via PR `#312`) |
 | [Card `344688073`](https://github.com/orgs/Colorado-Startups/projects/9?pane=issue&itemId=344688073) | W1 public tracking-rules cleanup |
 
-## Canonical Character Art (Brand Decision 141)
+## Canonical Character Art & Naming (Brand Decisions 141 & 147)
+
+Per Brand Decision 147 ([`Colorado-Startups/brand@v5.10.0`](https://github.com/Colorado-Startups/brand/releases/tag/v5.10.0)): **Linken is an open-source Hero Agent from Colorado Startups. It runs in your own AI tool and can make mistakes, so check its work before anything posts.**
 
 | Asset | Canonical Source |
 | --- | --- |
