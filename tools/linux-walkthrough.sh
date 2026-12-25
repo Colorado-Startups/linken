@@ -162,7 +162,7 @@ send_tabs() {
   done
 }
 
-# 0. Download live Release assets and verify SHA-256 checksums.
+# 0. Obtain x64 Release assets (local artifact dir for pre-tag PR checks, or live GitHub Release) and verify SHA-256 checksums.
 DL_DIR="${WORK_DIR}/downloads"
 mkdir -p "$DL_DIR"
 ASSETS=(
@@ -173,11 +173,41 @@ ASSETS=(
   "org.coloradostartups.linken.yml"
   "org.coloradostartups.linken.metainfo.xml"
 )
-for asset in "${ASSETS[@]}"; do
-  curl -fsSL --retry 3 -o "${DL_DIR}/${asset}" "${BASE_URL}/${asset}"
-done
+MCPB_ASSETS=(
+  "linken-v${VER}.mcpb"
+  "SHA256SUMS-mcpb.txt"
+)
+if [[ -n "${WALKTHROUGH_ASSETS_DIR:-}" ]]; then
+  for asset in "${ASSETS[@]}"; do
+    test -f "${WALKTHROUGH_ASSETS_DIR}/${asset}"
+    cp -- "${WALKTHROUGH_ASSETS_DIR}/${asset}" "${DL_DIR}/${asset}"
+  done
+  ASSET_SOURCE="local artifact dir"
+else
+  for asset in "${ASSETS[@]}"; do
+    curl -fsSL --retry 3 -o "${DL_DIR}/${asset}" "${BASE_URL}/${asset}"
+  done
+  ASSET_SOURCE="live Release ${TAG}"
+fi
 (cd "$DL_DIR" && sha256sum -c SHA256SUMS-x64.txt)
-record_step "download-and-verify-checksums" "pass" "Downloaded 6 live x64 assets; 5/5 verified against SHA256SUMS-x64.txt"
+record_step "download-and-verify-checksums" "pass" "Loaded 6 x64 assets from ${ASSET_SOURCE}; 5/5 verified against SHA256SUMS-x64.txt"
+
+if [[ "$TAG" != "v1.6.0" ]]; then
+  if [[ -n "${WALKTHROUGH_ASSETS_DIR:-}" ]]; then
+    for asset in "${MCPB_ASSETS[@]}"; do
+      test -f "${WALKTHROUGH_ASSETS_DIR}/${asset}"
+      cp -- "${WALKTHROUGH_ASSETS_DIR}/${asset}" "${DL_DIR}/${asset}"
+    done
+  else
+    for asset in "${MCPB_ASSETS[@]}"; do
+      curl -fsSL --retry 3 -o "${DL_DIR}/${asset}" "${BASE_URL}/${asset}"
+    done
+  fi
+  test -s "${DL_DIR}/linken-v${VER}.mcpb"
+  (cd "$DL_DIR" && sha256sum -c SHA256SUMS-mcpb.txt)
+  MCPB_SHA="$(sha256sum "${DL_DIR}/linken-v${VER}.mcpb" | awk '{print $1}')"
+  record_step "verify-mcpb-checksum" "pass" "Verified linken-v${VER}.mcpb from ${ASSET_SOURCE} (sha256=${MCPB_SHA})"
+fi
 
 start_xvfb
 record_step "start-xvfb" "pass" "Xvfb running on ${DISPLAY_NUM} (1280x900x24)"
@@ -378,9 +408,25 @@ if has_format appimage; then
   cp "${APP_LOG}" "${OUT_DIR}/appimage.log" || true
   shot "appimage-launch.png"
   if ! assert_non_blank_png "appimage-launch.png"; then
+    {
+      echo "=== os-release ==="
+      cat /etc/os-release 2>/dev/null || true
+      echo "=== extract & inspect ==="
+      (
+        cd "$WORK_DIR" && rm -rf squashfs-root && "$APPIMG" --appimage-extract >/dev/null 2>&1 || true
+        echo "--- apprun-hooks ---"
+        ls -la squashfs-root/apprun-hooks/ 2>&1 || true
+        echo "--- usr/lib/gstreamer-1.0 ---"
+        ls -la squashfs-root/usr/lib/gstreamer-1.0/ 2>&1 | head -n 60 || true
+        echo "--- gstreamer libs ---"
+        ls -la squashfs-root/usr/lib/libgst* 2>&1 || true
+        echo "--- AppRun ---"
+        cat squashfs-root/AppRun 2>&1 || true
+      )
+    } > "${OUT_DIR}/appimage-debug.txt" 2>&1 || true
     echo "--- appimage.log ---" >&2
     cat "${APP_LOG}" >&2 || true
-    record_step "appimage-fuse-free-run" "fail" "appimage-launch.png rendered blank white; see appimage.log"
+    record_step "appimage-fuse-free-run" "fail" "appimage-launch.png rendered blank white; see appimage.log and appimage-debug.txt"
     exit 1
   fi
   xdotool windowactivate --sync "$WID" 2>/dev/null || true

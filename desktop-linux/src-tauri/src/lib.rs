@@ -32,7 +32,7 @@ use tauri_plugin_opener::{Opener, OpenerExt};
 
 const SERVICE_ID: &str = "org.coloradostartups.linken";
 const APP_NAME: &str = "Linken";
-const USER_AGENT: &str = "linken-desktop/1.6.0";
+const USER_AGENT: &str = "linken-desktop/1.6.1";
 const STATE_FILENAME: &str = "linken-state.json";
 const APPROVAL_PATH: &str = "approve.html";
 const CF_TOKEN_KEY: &str = "__character_kit_cf_token";

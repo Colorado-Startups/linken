@@ -116,7 +116,7 @@ test('createDesktopHudApi drives all 3 Adventures, persists state, and recovers 
 });
 
 test('Flatpak manifest, AppStream metainfo, tauri.conf.json, and docs align cleanly', () => {
-  const conf = JSON.parse(readRel('desktop-linux/src-tauri/tauri.conf.json')) as { identifier: string; version: string; shortDescription?: string; bundle: { shortDescription: string }; app: { security: { csp: string } } };
+  const conf = JSON.parse(readRel('desktop-linux/src-tauri/tauri.conf.json')) as { identifier: string; version: string; shortDescription?: string; bundle: { shortDescription: string; linux?: { appimage?: { bundleMediaFramework?: boolean } } }; app: { security: { csp: string } } };
   const stageConf = JSON.parse(readRel('desktop-linux/src-tauri/tauri.stage.conf.json')) as { build: { frontendDist: string } };
   const manifest = readRel('desktop-linux/flatpak/org.coloradostartups.linken.yml');
   const metainfo = readRel('desktop-linux/flatpak/org.coloradostartups.linken.metainfo.xml');
@@ -127,6 +127,7 @@ test('Flatpak manifest, AppStream metainfo, tauri.conf.json, and docs align clea
   assert.equal(stageConf.build.frontendDist, '../dist-stage');
   assert.match(conf.app.security.csp, /connect-src 'self' ipc: http:\/\/ipc\.localhost/);
   assert.match(conf.bundle.shortDescription, /3-Adventure/);
+  assert.equal(conf.bundle.linux?.appimage?.bundleMediaFramework, true);
   assert.ok(manifest.includes(`id: ${conf.identifier}`));
   assert.match(manifest, /runtime: org\.gnome\.Platform/);
   assert.match(manifest, /runtime-version: '51'/);

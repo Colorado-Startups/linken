@@ -25,6 +25,11 @@
     <category>Office</category>
   </categories>
   <releases>
+    <release version="1.6.1" date="2026-12-25">
+      <description>
+        <p>Bundles the GStreamer media framework for AppImage rendering (#336) and attaches linken-v1.6.1.mcpb atomically before immutable release publish (#337).</p>
+      </description>
+    </release>
     <release version="1.6.0" date="2026-12-25">
       <description>
         <p>Candidate release with 44 MCP tools (6 snapshot-history tools), 17 pinned host recipes, hardened Linux approval and state guards, and GNOME 51 Flatpak runtime.</p>
