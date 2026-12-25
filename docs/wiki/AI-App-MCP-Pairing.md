@@ -46,7 +46,13 @@ The canonical, current host config matrix with exact JSON/TOML/YAML recipes and 
 | **OpenCode Desktop / CLI** | `~/.config/opencode/opencode.json` |
 | **Goose Desktop / CLI** | `~/.config/goose/config.yaml` |
 | **Ollama / Open WebUI** | `~/.ollama/mcp_config.json` |
-| **LM Studio / AnythingLLM** | `~/.lmstudio/mcp.json` |
+| **LM Studio** | `~/.lmstudio/mcp.json` |
+| **Hermes Desktop** | `~/.hermes/config.yaml` |
+| **OpenClaw Desktop** | `~/.openclaw/openclaw.json` |
+| **Jan Desktop** | `~/jan/settings/mcp_config.json` |
+| **AnythingLLM** | `~/.config/anythingllm-desktop/storage/plugins/anythingllm_mcp_servers.json` |
+
+Source `main` pins `@colorado-startups/character-kit@1.7.0` (`#326`), yielding `17` non-portal host recipes in `src/hosts.ts` with all `9` China-hosted platforms excluded via `EXCLUDED_AI_PLATFORMS`.
 
 Every post, comment, and media upload in every host still waits for the explicit human Publish approval; host pairing never bypasses that gate.
 
