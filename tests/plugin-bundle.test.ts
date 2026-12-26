@@ -13,13 +13,13 @@ import { readZip, unpackZip } from '../src/zip.ts';
 
 const REPO = fileURLToPath(new URL('..', import.meta.url));
 
-test('root Agent Plugins 1.0.0 and Cursor manifests declare Linken MCP server and skills cleanly (#224)', () => {
+test('root Agent Plugins 1.0.0 and Cursor manifests declare Linken MCP server and skills cleanly', () => {
   const pkg = JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8'));
   const plugin = JSON.parse(readFileSync(join(REPO, 'plugin.json'), 'utf8'));
   const mcp = JSON.parse(readFileSync(join(REPO, 'mcp.json'), 'utf8'));
   const cursor = JSON.parse(readFileSync(join(REPO, '.cursor-plugin/plugin.json'), 'utf8'));
 
-  assert.equal(existsSync(join(REPO, 'AGENTS.md')), false, 'repo root must omit AGENTS.md so plugin hosts do not load contributor rules into every session (#224)');
+  assert.equal(existsSync(join(REPO, 'AGENTS.md')), true, 'repo root must include AGENTS.md for Hero Agent contributor parity');
   assert.match(readFileSync(join(REPO, 'CLAUDE.md'), 'utf8'), /^@CONTRIBUTING\.md/);
   assert.equal(pkg.name, '@colorado-startups/linken');
   assert.equal(pkg.mcpName, 'io.github.Colorado-Startups/linken');
