@@ -51,7 +51,7 @@ Durable public acceptance for the three large workstreams. Every state is an exp
 
 ### Snapshot history
 
-Merged primitives (`#286` to `#292`, `#293` via PR `#312`, and S2 via PR `#314`, in unreleased source):
+Merged primitives (`#286` to `#292`, `#293` via PR `#312`, and S2 via PR `#314`, shipped in `v1.6.1`):
 
 | Primitive | Requirement it must keep satisfying |
 | --- | --- |
@@ -68,8 +68,8 @@ Open contracts:
 
 | Contract | State | Acceptance requirement |
 | --- | --- | --- |
-| [S1 · Diagnose and resume an interrupted import](https://github.com/orgs/Colorado-Startups/projects/9?pane=issue&itemId=339185607) | Primitives merged; Node (`44/44`) and local `workerd` verified (`7497c47`); contract open | Read-only inspection shows the source, reliable progress, and whether the original importer can retry, without exposing ownership identifiers; corrupt, future, legacy, and inconsistent records remain unknown; no mutation through inspection |
-| [S2 · Abandon an eligible manual import](https://github.com/orgs/Colorado-Startups/projects/9?pane=issue&itemId=344737365) | Core primitive merged (PR `#314`); Node (`44/44`) and local `workerd` verified (`7497c47`); contract open | An authorized importer abandons one eligible manual import only; the transaction rechecks owner, source, state, generation/revision, count, age, and raw save marker; refusal changes nothing; no age-only sweeper |
+| [S1 · Diagnose and resume an interrupted import](https://github.com/orgs/Colorado-Startups/projects/9?pane=issue&itemId=339185607) | Primitives in `v1.6.1` (`3f419e6`); clean tarball, Node (`44/44`), and local `workerd` (`2026-12-17`) verified; contract open pending buyer UI proof | Read-only inspection shows the source, reliable progress, and whether the original importer can retry, without exposing ownership identifiers; corrupt, future, legacy, and inconsistent records remain unknown; no mutation through inspection |
+| [S2 · Abandon an eligible manual import](https://github.com/orgs/Colorado-Startups/projects/9?pane=issue&itemId=344737365) | Core primitive in `v1.6.1` (`3f419e6`, PR `#314`); clean tarball, Node (`44/44`), and local `workerd` (`2026-12-17`, `16/16` refusals + `300`-row DO-eviction abandon) verified; contract open pending buyer UI proof | An authorized importer abandons one eligible manual import only; the transaction rechecks owner, source, state, generation/revision, count, age, and raw save marker; refusal changes nothing; no age-only sweeper |
 
 ### Release proof
 
