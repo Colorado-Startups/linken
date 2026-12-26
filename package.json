@@ -39,7 +39,7 @@
   },
   "dependencies": {
     "@colorado-startups/character-kit": "1.7.0",
-    "@modelcontextprotocol/server": "2.4.0",
+    "@modelcontextprotocol/server": "2.5.0",
     "zod": "4.6.7"
   }
 }
