@@ -49,7 +49,7 @@ Dated receipts for the released `v1.5.2` tag (`73ba29f`) as written. They are hi
 
 ## 38 MCP Tools Across 8 Workflow Skills (released `v1.5.2`)
 
-Tool counts below describe the released `v1.5.2` artifact. Unreleased source carries `44` tools including `6` snapshot-history tools; measure the chosen artifact, never assume one count covers both.
+Tool counts below describe the released `v1.5.2` artifact. Released `v1.6.1` (`3f419e6`) carries `44` tools including `6` snapshot-history tools; measure the chosen artifact, never assume one count covers both.
 
 | Skill | Tools (`38` total) | Role |
 | --- | --- | --- |
@@ -83,7 +83,7 @@ Current status, priorities, and sequencing live only on [Project Board #9](https
 
 | Canonical item | Scope |
 | --- | --- |
-| Snapshot history | [S1 `339185607`](https://github.com/orgs/Colorado-Startups/projects/9?pane=issue&itemId=339185607) read-only diagnosis and ownership-safe resume; [S2 `344737365`](https://github.com/orgs/Colorado-Startups/projects/9?pane=issue&itemId=344737365) guarded manual abandon (primitives merged via PR `#292` and PR `#314`, verified on clean tarball + local `workerd 2026-12-17` at unreleased `main` `7497c47`; contracts open pending buyer/device UI proof) |
+| Snapshot history | [S1 `339185607`](https://github.com/orgs/Colorado-Startups/projects/9?pane=issue&itemId=339185607) read-only diagnosis and ownership-safe resume; [S2 `344737365`](https://github.com/orgs/Colorado-Startups/projects/9?pane=issue&itemId=344737365) guarded manual abandon (primitives in `v1.6.1` `3f419e6`, PR `#292` and PR `#314`, verified on clean tarball + local `workerd 2026-12-17` with `16/16` S2 refusals and `300`-row DO-eviction abandon; contracts open pending buyer/device UI proof) |
 | Release proof | [R1 `339185571`](https://github.com/orgs/Colorado-Startups/projects/9?pane=issue&itemId=339185571) Done (`#333`, `f26af54`); [R2 `344737375`](https://github.com/orgs/Colorado-Startups/projects/9?pane=issue&itemId=344737375) Done (`v1.6.1`, `3f419e6`, `linux-release` `51853444114`, `linux-walkthrough` `51854673746` `16/16` pass across `flatpak,deb,appimage` + `.mcpb`; `#336`/`#337` closed; `#339` open for decorative video loops); [R3 `344737387`](https://github.com/orgs/Colorado-Startups/projects/9?pane=issue&itemId=344737387) npm then Registry resolution |
 | Portability | [P1 `343786379`](https://github.com/orgs/Colorado-Startups/projects/9?pane=issue&itemId=343786379) official third-party eligibility and consent; [P2 `344737368`](https://github.com/orgs/Colorado-Startups/projects/9?pane=issue&itemId=344737368) authorized baseline; [P3 `344737370`](https://github.com/orgs/Colorado-Startups/projects/9?pane=issue&itemId=344737370) changelog within consent |
 | [Issue `#293`](https://github.com/Colorado-Startups/linken/issues/293) | Archive input ambiguity and schema validation (merged in unreleased source via PR `#312`) |
