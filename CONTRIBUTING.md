@@ -83,7 +83,7 @@ A maintainer reviews every PR and squash-merges it once CI and DCO pass. A fork'
 
 ## 8 · Agent contributor rules
 
-Contributing coding agents follow these rules ([Claude Code memory](https://code.claude.com/docs/en/memory) loads them through `CLAUDE.md`, read 2026-11-13). Contributor rules live here instead of a root `AGENTS.md` so AI plugin hosts do not inject contributor instructions into end-user sessions (#224).
+Contributing coding agents follow these rules ([Claude Code memory](https://code.claude.com/docs/en/memory) loads them through `CLAUDE.md`, read 2026-11-13). Root `AGENTS.md` summarizes these rules for Hero Agent contributor parity, and `buildPluginBundle` strips both `AGENTS.md` and `CLAUDE.md` from packaged plugin bundles (#224).
 
 ```mermaid
 flowchart LR
