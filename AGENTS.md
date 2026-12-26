@@ -2,7 +2,7 @@
 
 Instructions for coding agents and contributors working in `Colorado-Startups/linken`. Read [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) first.
 
-> Note: `buildPluginBundle` strips `AGENTS.md` and `CLAUDE.md` from packaged cross-host plugin bundles and `.mcpb` zips so end-user plugin installs stay clean (#224).
+> Note: Packaged `dist/linken-plugin/` and `.mcpb` bundles exclude `AGENTS.md` and `CLAUDE.md`. Direct GitHub repo-root plugin installs still read root `AGENTS.md` until the plugin moves into a subfolder (tracked in #224).
 
 | Topic | Rule |
 | --- | --- |
