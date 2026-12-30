@@ -83,7 +83,7 @@ jobs:
     needs: [test, bundle-plugin]
     permissions:
       contents: write
-    uses: Colorado-Startups/character-kit/.github/workflows/linux-build.yml@13d99e527be8ccaf31180a396a63ce7e428b4856 # main (ubuntu-24.04 + gstreamer + extra-release-artifact-pattern)
+    uses: Colorado-Startups/character-kit/.github/workflows/linux-build.yml@a87230faa604184bcb4c0a699b21f5fb86c2e5d5 # v1.9.0
     with:
       app-dir: desktop-linux
       tauri-cli: "2.13.0"
