@@ -1,6 +1,6 @@
 # Linken Wiki (released `v1.6.1`, `v1.5.2` preserved)
 
-Linken is an open-source Hero Agent from Colorado Startups. It runs in your own AI tool and can make mistakes, so check its work before anything posts ([`Colorado-Startups/brand@v5.10.0`](https://github.com/Colorado-Startups/brand/releases/tag/v5.10.0), Decision 147). Local-first LinkedIn MCP server and sunlit 3-Adventure 3D HUD framed as **The Lightbringer's Realm** (`$0` Apache-2.0 Linux & macOS OSS behind an explicit human Publish gate).
+Linken is an open-source Hero Agent from Colorado Startups. It runs in your own AI tool and can make mistakes, so check its work before anything posts ([`Colorado-Startups/brand@v6.1.0`](https://github.com/Colorado-Startups/brand/releases/tag/v6.1.0), Decisions 147 and 151 to 154; [`61797e5`](https://github.com/Colorado-Startups/brand/commit/61797e565d68f7ef5d9a32f456411a9963139d07), Decisions 155 and 156; docs head [`f52e518`](https://github.com/Colorado-Startups/brand/commit/f52e51812b95cf82a4bac42d84e92ac3d1a900e5)). Local-first LinkedIn MCP server and sunlit 3-Adventure 3D HUD framed as **The Lightbringer's Realm** (`$0` Apache-2.0 Linux & macOS OSS behind an explicit human Publish gate).
 
 This folder (`docs/wiki/`) in `Colorado-Startups/linken` is the canonical wiki source. `.github/workflows/wiki.yml` publishes changes on `main` automatically to the repository wiki tab.
 
@@ -91,7 +91,7 @@ Current status, priorities, and sequencing live only on [Project Board #9](https
 
 ## Canonical Character Art & Naming (Brand Decisions 141 & 147)
 
-Per Brand Decision 147 ([`Colorado-Startups/brand@v5.10.0`](https://github.com/Colorado-Startups/brand/releases/tag/v5.10.0)): **Linken is an open-source Hero Agent from Colorado Startups. It runs in your own AI tool and can make mistakes, so check its work before anything posts.**
+Per Brand ([`Colorado-Startups/brand@v6.1.0`](https://github.com/Colorado-Startups/brand/releases/tag/v6.1.0), Decisions 147 and 151 to 154; [`61797e5`](https://github.com/Colorado-Startups/brand/commit/61797e565d68f7ef5d9a32f456411a9963139d07), Decisions 155 and 156; docs head [`f52e518`](https://github.com/Colorado-Startups/brand/commit/f52e51812b95cf82a4bac42d84e92ac3d1a900e5)): **Linken is an open-source Hero Agent from Colorado Startups. It runs in your own AI tool and can make mistakes, so check its work before anything posts.**
 
 | Asset | Canonical Source |
 | --- | --- |
