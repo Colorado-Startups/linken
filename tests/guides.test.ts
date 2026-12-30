@@ -19,23 +19,27 @@ const EXPECTED_GUIDE_IDS = [
 ];
 
 const EXPECTED_HOST_IDS = [
-  'claude',
-  'openai',
-  'xai',
   'antigravity',
+  'anythingllm',
+  'claude',
+  'cline',
   'copilot',
   'devin',
-  'cursor',
-  'windsurf',
-  'zed',
-  'opencode',
+  'gemini',
   'goose',
-  'ollama',
-  'lmstudio',
   'hermes',
-  'openclaw',
   'jan',
-  'anythingllm',
+  'kilo',
+  'kiro',
+  'lmstudio',
+  'mistral-vibe',
+  'ollama',
+  'openai',
+  'openclaw',
+  'opencode',
+  'openhands',
+  'xai',
+  'zed',
 ];
 
 const EXCLUDED_CHINA_RE = /\b(deepseek|qwen|kimi|moonshot|zhipu|glm|minimax|baidu|alibaba|tencent|bytedance)\b/i;
@@ -105,7 +109,7 @@ test('buildHostRecipes emits recipes derived from official host docs', () => {
   const antigravity = byId.get('antigravity')!;
   assert.equal(antigravity.remoteCli, `agy mcp add --type http linken ${url}`);
   assert.equal(antigravity.stdioCli, 'agy mcp add linken -- npx -y @colorado-startups/linken');
-  assert.equal(antigravity.configPath, '~/.gemini/config/mcp_config.json');
+  assert.equal(antigravity.configPath, '~/.gemini/antigravity/mcp_config.json');
 
   const copilot = byId.get('copilot')!;
   assert.match(copilot.remoteStep, /Teams Dev Portal/);
@@ -116,15 +120,6 @@ test('buildHostRecipes emits recipes derived from official host docs', () => {
   assert.equal(devin.remoteCli, `devin mcp add -s user linken ${url}`);
   assert.equal(devin.stdioCli, 'devin mcp add -s user linken -- npx -y @colorado-startups/linken');
   assert.equal(devin.configPath, '~/.config/devin/mcp_config.json');
-
-  const cursor = byId.get('cursor')!;
-  assert.equal(cursor.configPath, '~/.cursor/mcp.json');
-  assert.match(cursor.stdioStep, /\.cursor-plugin\/plugin\.json/);
-
-  const windsurf = byId.get('windsurf')!;
-  assert.equal(windsurf.configPath, '~/.codeium/windsurf/mcp_config.json');
-  const windsurfRemote = JSON.parse(windsurf.remoteConfig!) as { mcpServers: { linken: { serverUrl: string } } };
-  assert.equal(windsurfRemote.mcpServers.linken.serverUrl, url);
 
   const zed = byId.get('zed')!;
   assert.equal(zed.configPath, '~/.config/zed/settings.json');
