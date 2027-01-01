@@ -59,7 +59,7 @@ jobs:
           config: quality/process/config.json
           quality-config: quality/config.json
 
-      - uses: actions/upload-pages-artifact@v5.0.0
+      - uses: actions/upload-pages-artifact@v5.0.1
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         with:
           path: quality/dist
