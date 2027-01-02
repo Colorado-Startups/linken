@@ -23,6 +23,7 @@ const EXPECTED_HOST_IDS = [
   'anythingllm',
   'claude',
   'cline',
+  'codex',
   'copilot',
   'devin',
   'gemini',
@@ -38,6 +39,7 @@ const EXPECTED_HOST_IDS = [
   'openclaw',
   'opencode',
   'openhands',
+  'warp',
   'xai',
   'zed',
 ];
